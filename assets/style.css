@@ -588,8 +588,17 @@ textarea.notes { width: 100%; resize: vertical; line-height: 1.6; font-size: 15p
 .filtre[aria-pressed="true"] { background: var(--blanc); border-color: var(--filet); color: var(--encre); }
 .section-taches { padding-top: 24px; }
 
-.tableau-taches { display: grid; grid-template-columns: repeat(4, minmax(250px, 1fr)); gap: 14px; align-items: stretch; overflow-x: auto; padding-bottom: 8px;
-  scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+/* Pas d'aimantation des colonnes sur ordinateur : avec une molette latérale (MX Master), le navigateur ramenait le tableau
+   sur la colonne la plus proche et on ne pouvait plus revenir à gauche. L'aimantation reste sur téléphone (balayage au doigt).
+   Barre de défilement toujours visible quand le tableau déborde (glisser la barre, ou Maj + molette). */
+.tableau-taches { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 14px; align-items: stretch; overflow-x: auto; padding-bottom: 10px;
+  overscroll-behavior-x: contain; }
+/* Chrome et Safari ignorent ::-webkit-scrollbar dès que scrollbar-width est posé : réglage standard pour Firefox seulement. */
+@supports not selector(::-webkit-scrollbar) { .tableau-taches { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--encre-3) 55%, transparent) transparent; } }
+.tableau-taches::-webkit-scrollbar { height: 10px; }
+.tableau-taches::-webkit-scrollbar-track { background: transparent; }
+.tableau-taches::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--encre-3) 45%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+.tableau-taches::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--encre-3) 75%, transparent); }
 .col-statut { --fond: #f7f6f3; --teinte: #8f8c85; background: var(--fond); border-radius: 12px; padding: 8px; display: grid; gap: 6px; align-content: start; scroll-snap-align: start;
   outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .15s, background .2s; }
 .col-statut.en-cours { --fond: #fdf6e7; --teinte: #d9822b; }
@@ -666,7 +675,8 @@ html[data-transition="carte"]::view-transition-old(root) { animation-name: fondu
 .agenda-large { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); column-gap: 28px; }
 .agenda-large li:nth-child(-n+3) { border-top: 0; }
 @media (max-width: 760px) {
-  .tableau-taches { grid-template-columns: repeat(4, 82vw); margin: 0 calc(-1 * var(--marge)); padding: 0 var(--marge) 8px; scroll-padding: 0 var(--marge); }
+  .tableau-taches { grid-template-columns: repeat(4, 82vw); margin: 0 calc(-1 * var(--marge)); padding: 0 var(--marge) 8px; scroll-padding: 0 var(--marge); scroll-snap-type: x proximity; scrollbar-width: none; }
+  .tableau-taches::-webkit-scrollbar { display: none; }
   .barre-vues .sep { display: none; }
 }
 

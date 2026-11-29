@@ -3782,7 +3782,7 @@
   }
   function enregistrerSignature(x, infos) {
     var maj = { infos: infos, html: signatureHtml(infos), texte: signatureTexte(infos), mis_a_jour: new Date().toISOString() };
-    return db.from("signatures").update(maj).eq("boite", x.boite).then(verifier).then(function () { x.infos = maj.infos; x.html = maj.html; x.texte = maj.texte; });
+    return db.from("signatures").update(maj).eq("boite", x.boite).then(verifier).then(function () { x.infos = maj.infos; x.html = maj.html; x.texte = maj.texte; delete x.essai; delete x.infosAvant; });
   }
   function prefixeSig(x) { return nomBoiteSig(x.boite).toLowerCase().replace(/[^a-z0-9]+/g, "-"); }
 
@@ -3800,7 +3800,42 @@
     var corps = x.infos && (x.infos.modele === "carte" || x.infos.modele === "evoalys") ? editeurSignature(x) : signatureFixe(x);
     return el("section", { class: "section signatures" }, [tete, el("div", { class: "sig-boites" }, [choix, el("span", { class: "sig-adresse", text: x.boite })]), corps]);
   }
-  // Palomano : signature en image fournie par l'enseigne ; seule la version texte se modifie
+  // Signature en image (fournie par l'enseigne) : l'image se remplace depuis le cockpit, ou la boîte passe à une
+  // signature modifiable (modèle « carte ») ; l'image est gardée dans infos.image_html pour pouvoir y revenir.
+  function htmlAvecImage(ancien, url, largeur, hauteur) {
+    var e = echapper, w = Math.min(largeur || 600, 600), h = largeur && hauteur ? Math.round(hauteur * w / largeur) : 0;
+    var d = new DOMParser().parseFromString("<body>" + (ancien || "") + "</body>", "text/html"), img = d.body.querySelector("img");
+    if (img) {
+      var wa = +img.getAttribute("width") || 0; if (wa) { w = wa; h = largeur && hauteur ? Math.round(hauteur * w / largeur) : 0; }
+      img.setAttribute("src", url); img.setAttribute("width", String(w));
+      if (h) img.setAttribute("height", String(h)); else img.removeAttribute("height");
+      img.style.width = w + "px"; img.style.height = h ? h + "px" : "auto";
+      return d.body.innerHTML;
+    }
+    return '<img src="' + e(url) + '" width="' + w + '"' + (h ? ' height="' + h + '"' : "") + ' alt="Signature" style="display:block;width:' + w + "px;height:" + (h ? h + "px" : "auto") + ';max-width:100%;border:0">';
+  }
+  function tailleImage(fichier) {
+    return new Promise(function (ok) {
+      var img = new Image(), url = URL.createObjectURL(fichier);
+      img.onload = function () { URL.revokeObjectURL(url); ok({ l: img.naturalWidth, h: img.naturalHeight }); };
+      img.onerror = function () { URL.revokeObjectURL(url); ok({ l: 0, h: 0 }); };
+      img.src = url;
+    });
+  }
+  // Informations de départ pour passer une signature en image à une signature modifiable (tirées de la version texte)
+  function infosDepuisImage(x) {
+    var garde = lireInfos(x).carte || {}, i = {};
+    var lignes = (x.texte || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+    Object.keys(garde).forEach(function (k) { i[k] = garde[k]; });
+    i.modele = "carte"; i.image_html = x.html || ""; i.image_texte = x.texte || "";
+    if (!i.nom) i.nom = lignes[0] || "";
+    if (!i.fonction && lignes[1] && !/@|\d{2}[ .]?\d{2}/.test(lignes[1])) i.fonction = lignes[1];
+    if (!i.marque) i.marque = nomBoiteSig(x.boite);
+    if (!i.couleur) i.couleur = "#111111";
+    if (!i.mail) i.mail = x.boite;
+    if (!i.telephone) { var t = (x.texte || "").match(/(?:\+33\s?|0)[1-9](?:[ .-]?\d{2}){4}/); if (t) i.telephone = t[0]; }
+    return i;
+  }
   function signatureFixe(x) {
     var zone = el("textarea", { class: "notes", rows: String(Math.min(9, (x.texte || "").split("\n").length + 1)), "aria-label": "Version texte " + x.boite });
     zone.value = x.texte || "";
@@ -3810,10 +3845,48 @@
         .then(function () { x.texte = zone.value.trim(); signaler("Signature enregistrée"); });
     } });
     zone.addEventListener("input", function () { bouton.disabled = zone.value.trim() === x.texte; });
+    var fichier = el("input", { type: "file", accept: "image/png,image/jpeg", hidden: true });
+    var etiquette = el("label", { class: "btn-plein petit" }, ["Remplacer l'image", fichier]);
+    fichier.addEventListener("change", function () {
+      var f = fichier.files[0]; if (!f) return;
+      if (!/^image\/(png|jpeg)$/.test(f.type)) { signaler("Choisissez une image PNG ou JPEG"); fichier.value = ""; return; }
+      if (f.size > 2 * 1024 * 1024) { signaler("Image trop lourde (2 Mo au plus)"); fichier.value = ""; return; }
+      etiquette.classList.add("attente");
+      tailleImage(f).then(function (t) {
+        return deposerImage("image-" + prefixeSig(x), f).then(function (url) {
+          var html = htmlAvecImage(x.html, url, t.l, t.h);
+          return db.from("signatures").update({ html: html, mis_a_jour: new Date().toISOString() }).eq("boite", x.boite).then(verifier)
+            .then(function () { x.html = html; signaler("Image de la signature " + nomBoiteSig(x.boite) + " remplacée"); dessiner(); });
+        });
+      }).catch(function () { etiquette.classList.remove("attente"); signaler("L'image n'a pas pu être remplacée"); });
+    });
     return el("div", { class: "sig-carte" }, [
-      el("div", { class: "sig-carte-tete" }, [el("h3", { text: "Aperçu" }), el("p", { text: "Signature en image fournie par " + nomBoiteSig(x.boite) + " : elle se change en remplaçant cette image." })]),
-      x.html ? cadreSignature(x.html) : null,
+      el("div", { class: "sig-carte-tete" }, [el("h3", { text: "Aperçu" }), el("p", { text: "Signature en image pour la boîte " + nomBoiteSig(x.boite) + ". Remplacez l'image par une nouvelle (PNG ou JPEG, à la bonne taille), ou passez à une signature que vous remplissez vous-même, comme les autres boîtes." })]),
+      x.html ? cadreSignature(x.html) : el("p", { class: "vide", text: "Pas encore d'image." }),
+      el("div", { class: "sig-actions" }, [etiquette,
+        el("button", { type: "button", class: "btn-contour", text: "Passer à une signature modifiable", onclick: function () {
+          x.infosAvant = x.infos; x.infos = infosDepuisImage(x); x.essai = true; dessiner();
+        } })]),
       el("details", { class: "signature-texte" }, [el("summary", { text: "Version texte (messageries sans mise en forme)" }), zone, bouton])]);
+  }
+  // Retour à la signature en image : l'image gardée revient, les informations remplies restent dans infos.carte pour plus tard
+  function blocRetourImage(x) {
+    var i = lireInfos(x); if (!i.image_html) return null;
+    if (x.essai) return el("div", { class: "sig-carte sig-retour" }, [
+      el("p", { text: "Rien n'est encore changé : remplissez vos informations puis cliquez sur « Enregistrer ». Jusque-là, la signature en image reste celle utilisée." }),
+      el("div", { class: "sig-actions" }, [el("button", { type: "button", class: "btn-contour petit", text: "Annuler, garder l'image", onclick: function () {
+        x.infos = x.infosAvant; delete x.essai; delete x.infosAvant; dessiner();
+      } })])]);
+    return el("div", { class: "sig-carte sig-retour" }, [
+      el("p", { text: "Cette boîte avait une signature en image. Vous pouvez y revenir à tout moment ; vos informations restent gardées." }),
+      el("div", { class: "sig-actions" }, [el("button", { type: "button", class: "btn-contour petit", text: "Revenir à la signature en image", onclick: function (ev) {
+        ev.currentTarget.disabled = true;
+        var carte = lireInfos(x); delete carte.image_html; delete carte.image_texte; carte.modele = "carte";
+        var maj = { infos: { modele: "image", carte: carte }, html: i.image_html, texte: i.image_texte || x.texte, mis_a_jour: new Date().toISOString() };
+        db.from("signatures").update(maj).eq("boite", x.boite).then(verifier).then(function () {
+          x.infos = maj.infos; x.html = maj.html; x.texte = maj.texte; signaler("Signature en image remise"); dessiner();
+        });
+      } })])]);
   }
   function editeurSignature(x) {
     var i0 = lireInfos(x), c = i0.couleur || "#204e99";
@@ -3909,7 +3982,7 @@
     ]);
     form.addEventListener("input", etat); form.addEventListener("change", etat);
     cLien.closest(".champ-reglage").hidden = !cAvis.checked;
-    return el("div", { class: "sig-editeur" }, [blocPhoto(x, function (photo) { var avant = JSON.parse(depart); avant.photo = photo; depart = JSON.stringify(avant); etat(); }), form]);
+    return el("div", { class: "sig-editeur" }, [blocRetourImage(x), blocPhoto(x, function (photo) { var avant = JSON.parse(depart); avant.photo = photo; depart = JSON.stringify(avant); etat(); }), form]);
   }
   function blocPhoto(x, apres) {
     var i = lireInfos(x), c = i.couleur || "#204e99";

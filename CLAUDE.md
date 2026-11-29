@@ -166,7 +166,8 @@ _partage/ranger.ts, envoyer depuis la bonne boîte avec sa signature HTML ; Outl
 - Mails dans chaque projet (rubrique `#<projet>/mails`) : `SOURCES_MAIL` dans app.js (boîte du projet + dossiers « Projets/… » de Gmail et Camp), retrouvés par leur nom. Evoa : pas de rubrique Mails, seulement le lien vers Evoalys (choix d'Antonin).
 - Signatures modifiables (Réglages › Signatures, comme la page Signature d'Evoalys) : `signatures.infos` (nom, fonction, téléphone, photo, avis Google,
   marque, couleur, logo, lignes, mentions) ; le cockpit en tire `html` et `texte` à l'enregistrement (`signatureHtml`, `signatureTexte`).
-  Modèles : `carte` (logo + filet couleur), `evoalys` (boîte Evoa : la carte d'Evoalys, photo en anneau `avatar` PNG), `image` (Palomano, image fixe).
+  Modèles : `carte` (logo + filet couleur), `evoalys` (boîte Evoa : la carte d'Evoalys, photo en anneau `avatar` PNG), `image` (Palomano : image remplaçable depuis la page, ou passage au modèle `carte` avec l'image gardée dans
+  `infos.image_html` / `image_texte` pour y revenir ; au retour, les informations remplies restent dans `infos.carte`).
   Photos et cartes en image déposées dans le stockage public `signatures` sous un nom unique (jamais remplacées).
 - Signature AR CONSEIL sur la boîte Gmail perso (logo `assets/marque/signature-ar-conseil.png`) ; l'ancienne est gardée dans `~/.cockpit/signature-gmail-avant-ar-conseil.json`.
 - Victor lit aussi la boîte Evoa (lecture seule, via le compte agenda Outlook qui a Mail.Read ; jamais triée ni rangée) : `lire-mails` prend les agendas Microsoft avec Mail.Read, et `jetonAcces` garde Mail.Read au renouvellement (repli sur les droits d'agenda si Microsoft refuse).

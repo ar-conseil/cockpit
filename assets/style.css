@@ -1312,7 +1312,11 @@ html[data-transition="jour"]::view-transition-new(root) { animation: 240ms ease-
 .sig-photo-texte { display: grid; gap: 10px; }
 .sig-photo-texte p { margin: 0; }
 .sig-photo label.btn-plein { cursor: pointer; }
-.sig-photo label.attente { opacity: .5; pointer-events: none; }
+.sig-photo label.attente, .sig-actions label.attente { opacity: .5; pointer-events: none; }
+.sig-actions label.btn-plein { cursor: pointer; }
+.sig-retour { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 14px 18px; background: var(--cote); }
+.sig-retour p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--encre-3); }
+@media (max-width: 700px) { .sig-retour { grid-template-columns: 1fr; } }
 .signature-apercu { width: 100%; min-height: 150px; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--filet); }
 .signature-texte summary { cursor: pointer; font-size: 13px; color: var(--encre-2); }
 .signature-texte[open] { display: grid; gap: 8px; }

@@ -1585,11 +1585,13 @@
         ]),
         quand ? el("time", { class: "lect-date", text: fmt(quand, { weekday: "short", day: "numeric", month: "short", year: quand.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined }) + " " + hm(quand) }) : null
       ]));
-      if ((d.pieces || []).length) zone.appendChild(el("ul", { class: "lect-pieces" }, d.pieces.map(function (p) {
-        var b = el("button", { type: "button", class: "lect-piece", title: "Télécharger " + p.nom, onclick: function () { telechargerPiece(m, p, b); } }, [
+      if ((d.pieces || []).length) zone.appendChild(el("ul", { class: "lect-pieces" }, d.pieces.map(function (p, n) {
+        var b = el("button", { type: "button", class: "lect-piece", title: (genrePiece(p) ? "Aperçu de " : "Ouvrir ") + p.nom, onclick: function () { ouvrirPiece(m, d.pieces, n); } }, [
           el("span", { class: "lect-piece-type", text: (p.nom.split(".").pop() || "").slice(0, 4).toUpperCase() || "FIC" }),
           el("span", { class: "lect-piece-nom", text: p.nom }), el("small", { text: taille(p.taille || 0) })]);
-        return el("li", {}, [b]);
+        var t = el("button", { type: "button", class: "lect-piece-dl", title: "Télécharger " + p.nom, "aria-label": "Télécharger " + p.nom, text: "↓",
+          onclick: function () { t.disabled = true; telechargerPiece(m, p).then(function () { t.disabled = false; }); } });
+        return el("li", { class: "lect-piece-case" }, [b, t]);
       })));
       if (d.html) {
         var distantes = /<img[^>]+src\s*=\s*["']?\s*https?:|url\(\s*['"]?https?:|background\s*=\s*["']?https?:/i.test(d.html);
@@ -1649,17 +1651,92 @@
     });
     return f;
   }
-  function telechargerPiece(m, p, b) {
-    var avant = b.querySelector(".lect-piece-nom").textContent;
-    b.disabled = true; b.querySelector(".lect-piece-nom").textContent = "Téléchargement…";
-    appelMessagerie({ action: "piece", boite: m.ref.boite, id: m.ref.id, piece: p.id, dossier: m.dossier }).then(function (x) {
+  // Pièces jointes : aperçu (images, PDF, texte, audio, vidéo) avec Télécharger ; contenu gardé le temps de la session
+  var PIECES = {};
+  function genrePiece(p, type) {
+    var t = String(type || p.type || "").toLowerCase(), ext = (String(p.nom || "").split(".").pop() || "").toLowerCase();
+    if (/^image\/(png|jpe?g|gif|webp|bmp|svg\+xml|avif)$/.test(t) || /^(png|jpe?g|gif|webp|bmp|svg|avif)$/.test(ext)) return "image";
+    if (t === "application/pdf" || ext === "pdf") return "pdf";
+    if (/^text\/(plain|csv)$/.test(t) || /^(txt|csv|log|md|ics|vcf)$/.test(ext)) return "texte";
+    if (/^audio\//.test(t) || /^(mp3|m4a|wav|ogg)$/.test(ext)) return "audio";
+    if (/^video\/(mp4|webm|quicktime)$/.test(t) || /^(mp4|webm|mov)$/.test(ext)) return "video";
+    return "";
+  }
+  function typeApercu(genre, p, type) {
+    var ext = (String(p.nom || "").split(".").pop() || "").toLowerCase();
+    if (genre === "pdf") return "application/pdf";
+    if (genre === "texte") return "text/plain;charset=utf-8";
+    if (genre === "image") return /^image\//.test(type) ? type : ext === "svg" ? "image/svg+xml" : "image/" + (ext === "jpg" ? "jpeg" : ext);
+    return type || "application/octet-stream";
+  }
+  function chargerPiece(m, p) {
+    var cle = m.ref.boite + "|" + m.ref.id + "|" + p.id;
+    if (!PIECES[cle]) PIECES[cle] = appelMessagerie({ action: "piece", boite: m.ref.boite, id: m.ref.id, piece: p.id, dossier: m.dossier }).then(function (x) {
       var bin = atob(x.contenu), o = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
-      var url = URL.createObjectURL(new Blob([o], { type: x.type || "application/octet-stream" }));
-      var a = el("a", { href: url, download: x.nom || p.nom }); document.body.appendChild(a); a.click(); a.remove();
+      var type = x.type || p.type || "", genre = genrePiece(p, type);
+      // Type imposé par le cockpit : un fichier qui se dit PDF ou image ne s'affiche jamais comme une page web
+      return { nom: x.nom || p.nom, genre: genre, octets: o, url: URL.createObjectURL(new Blob([o], { type: typeApercu(genre, p, type) })) };
+    }).catch(function (e) { delete PIECES[cle]; throw e; });
+    return PIECES[cle];
+  }
+  function telechargerPiece(m, p) {
+    return chargerPiece(m, p).then(function (f) {
+      var url = URL.createObjectURL(new Blob([f.octets], { type: "application/octet-stream" }));
+      var a = el("a", { href: url, download: f.nom }); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-    }).catch(function (e) { signaler("Pièce non téléchargée : " + e.message); })
-      .then(function () { b.disabled = false; b.querySelector(".lect-piece-nom").textContent = avant; });
+    }).catch(function (e) { signaler("Pièce non téléchargée : " + e.message); });
+  }
+  var apercuPiece = null;
+  function ouvrirPiece(m, pieces, n) {
+    var p = pieces[n];
+    if (!apercuPiece) {
+      apercuPiece = el("dialog", { class: "apercu-piece", "aria-label": "Pièce jointe" });
+      apercuPiece.addEventListener("click", function (ev) { if (ev.target === apercuPiece || ev.target.classList.contains("apercu-scene")) apercuPiece.close(); });
+      apercuPiece.addEventListener("keydown", function (ev) {
+        ev.stopPropagation();
+        if (ev.key === "ArrowLeft" && apercuPiece.precedent) apercuPiece.precedent();
+        else if (ev.key === "ArrowRight" && apercuPiece.suivant) apercuPiece.suivant();
+      });
+      apercuPiece.addEventListener("close", function () { apercuPiece.textContent = ""; apercuPiece.jeton = null; });
+      document.body.appendChild(apercuPiece);
+    }
+    var dlg = apercuPiece, jeton = {};
+    dlg.jeton = jeton;
+    dlg.precedent = n > 0 ? function () { ouvrirPiece(m, pieces, n - 1); } : null;
+    dlg.suivant = n < pieces.length - 1 ? function () { ouvrirPiece(m, pieces, n + 1); } : null;
+    var scene = el("div", { class: "apercu-scene" }, [el("p", { class: "apercu-msg", text: "Chargement…" })]);
+    var btnDl = el("button", { type: "button", class: "btn-plein", text: "Télécharger", onclick: function () { btnDl.disabled = true; telechargerPiece(m, p).then(function () { btnDl.disabled = false; }); } });
+    var btnOnglet = el("button", { type: "button", class: "btn-contour apercu-onglet", text: "Ouvrir dans un onglet" });
+    btnOnglet.hidden = true;
+    dlg.textContent = "";
+    dlg.appendChild(el("header", { class: "apercu-haut" }, [
+      el("div", { class: "apercu-titre" }, [el("b", { text: p.nom }), el("small", { text: taille(p.taille || 0) + (pieces.length > 1 ? "  ·  " + (n + 1) + " / " + pieces.length : "") })]),
+      pieces.length > 1 ? el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Pièce précédente", disabled: n <= 0, text: "←", onclick: function () { if (dlg.precedent) dlg.precedent(); } }) : null,
+      pieces.length > 1 ? el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Pièce suivante", disabled: n >= pieces.length - 1, text: "→", onclick: function () { if (dlg.suivant) dlg.suivant(); } }) : null,
+      btnOnglet, btnDl,
+      el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Fermer", text: "×", onclick: function () { dlg.close(); } })
+    ]));
+    dlg.appendChild(scene);
+    if (!dlg.open) dlg.showModal();
+    btnDl.focus();
+    chargerPiece(m, p).then(function (f) {
+      if (dlg.jeton !== jeton) return;
+      scene.textContent = "";
+      if (f.genre === "pdf" || f.genre === "image") { btnOnglet.hidden = false; btnOnglet.onclick = function () { window.open(f.url, "_blank"); }; }
+      if (f.genre === "image") scene.appendChild(el("img", { class: "apercu-image", src: f.url, alt: f.nom }));
+      else if (f.genre === "pdf") scene.appendChild(el("iframe", { class: "apercu-pdf", src: f.url, title: f.nom }));
+      else if (f.genre === "texte") scene.appendChild(el("pre", { class: "apercu-texte", text: new TextDecoder("utf-8").decode(f.octets.subarray(0, 400000)) }));
+      else if (f.genre === "audio") scene.appendChild(el("audio", { class: "apercu-audio", src: f.url, controls: true }));
+      else if (f.genre === "video") scene.appendChild(el("video", { class: "apercu-video", src: f.url, controls: true, playsinline: true }));
+      else scene.appendChild(el("div", { class: "apercu-vide" }, [
+        el("span", { class: "lect-piece-type", text: (f.nom.split(".").pop() || "").slice(0, 4).toUpperCase() || "FIC" }),
+        el("p", { text: "Pas d'aperçu possible pour ce type de fichier." }),
+        el("button", { type: "button", class: "btn-plein", text: "Télécharger", onclick: function () { telechargerPiece(m, p); } })]));
+    }).catch(function (e) {
+      if (dlg.jeton !== jeton) return;
+      scene.textContent = ""; scene.appendChild(el("p", { class: "apercu-msg", text: "Pièce non chargée : " + e.message }));
+    });
   }
 
   // Entrer dans un contexte (page Mails ou une source d'un projet) : la liste repart de zéro si on change de contexte

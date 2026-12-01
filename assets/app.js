@@ -1466,12 +1466,20 @@
         if (!ouverte) return;
         var liste = dossiersDe(b.email);
         if (!liste.length) { zone.appendChild(el("p", { class: "dossier-attente", text: "Dossiers…" })); return; }
-        zone.appendChild(el("ul", { class: "dossiers" }, liste.map(function (d) {
-          var segments = d.nom.split(/\s›\s|\//), actif = B.dossier ? B.dossier === d.id : d.type === "reception";
-          return el("li", {}, [el("button", { type: "button", class: "dossier " + d.type, "aria-current": actif ? "true" : null, title: d.nom,
+        // Sous-dossiers repliés : on ne voit que ceux du dossier ouvert (et de ses parents), comme dans Outlook.
+        var SEP = "\u0001", chemin = function (d) { return d.nom.split(/\s›\s|\//).map(function (s) { return s.trim(); }); };
+        var act = dossierActuel(), cleAct = act ? chemin(act).join(SEP) : "";
+        var cles = liste.map(function (d) { return chemin(d).join(SEP); });
+        var dedans = function (cle) { return cleAct === cle || cleAct.indexOf(cle + SEP) === 0; };
+        zone.appendChild(el("ul", { class: "dossiers" }, liste.map(function (d, k) {
+          var segments = chemin(d), cle = cles[k], actif = B.dossier ? B.dossier === d.id : d.type === "reception";
+          if (segments.length > 1 && !dedans(segments.slice(0, -1).join(SEP))) return null;
+          var parent = cles.some(function (c) { return c.indexOf(cle + SEP) === 0; });
+          return el("li", {}, [el("button", { type: "button", class: "dossier " + d.type + (parent ? " parent" + (dedans(cle) ? " deplie" : "") : ""), "aria-current": actif ? "true" : null, title: d.nom,
+            "aria-expanded": parent ? (dedans(cle) ? "true" : "false") : null,
             style: "--niveau:" + Math.min(segments.length - 1, 3), onclick: function () { choisir(b.email, d.type === "reception" ? "" : d.id); } }, [
             el("span", { text: segments[segments.length - 1] }), d.non_lus ? el("b", { text: String(d.non_lus) }) : d.type === "brouillons" && d.total ? el("small", { text: String(d.total) }) : null])]);
-        })));
+        }).filter(Boolean)));
       });
     }
     if (choix) {
@@ -3703,6 +3711,26 @@
     });
     ul.hidden = !rdvInvites.sugg.length;
   }
+  // Carnet d'adresses tiré de ce qui est déjà chargé : contacts des fiches clients et partenaires, invités des rendez-vous passés,
+  // membres de l'espace partagé. Complété par les expéditeurs des mails (contacts_mail), qui ne couvrent que 60 jours.
+  function contactsLocaux(q) {
+    var nq = normeTexte(q), vus = {}, l = [];
+    var ajoute = function (nom, email, poids) {
+      email = String(email || "").trim().toLowerCase();
+      if (!EMAIL_OK.test(email)) return;
+      if (vus[email]) { vus[email].poids += poids; if (!vus[email].nom && nom) vus[email].nom = nom; return; }
+      vus[email] = { nom: nom || "", email: email, poids: poids }; l.push(vus[email]);
+    };
+    (S.clients || []).forEach(function (c) {
+      var d = c.donnees || {};
+      if (c.email) ajoute(c.contact || c.nom, c.email, 3);
+      (d.contacts || []).forEach(function (k) { if (k && k.email) ajoute([k.nom, c.nom && k.nom !== c.nom ? "(" + c.nom + ")" : ""].filter(Boolean).join(" "), k.email, 3); });
+    });
+    (S.tousEvenements || S.evenements || []).forEach(function (e) { (e.invites || []).forEach(function (x) { ajoute("", x, 1); }); });
+    (S.membres || []).forEach(function (m) { if (m.email) ajoute(m.nom, m.email, 2); });
+    return l.filter(function (x) { return normeTexte(x.nom + " " + x.email).indexOf(nq) >= 0; })
+      .sort(function (a, b) { return b.poids - a.poids; });
+  }
   function preparerInvites(e, modifiable) {
     rdvInvites.deja = (e && e.invites) || []; rdvInvites.nouveaux = [];
     var champ = document.getElementById("rdv-invite"); champ.value = ""; champ.disabled = !modifiable;
@@ -3715,12 +3743,21 @@
       var q = champ.value.trim();
       if (/[,;\s]$/.test(champ.value) && EMAIL_OK.test(q.replace(/[,;]+$/, ""))) { ajouterInvite(q); return; }
       if (q.length < 2) { fermerSuggInvites(); return; }
+      var pasDeja = function (x) { return rdvInvites.nouveaux.indexOf(x.email) < 0 && rdvInvites.deja.indexOf(x.email) < 0; };
+      var montrer = function (liste) {
+        var vus = {};
+        rdvInvites.sugg = liste.filter(function (x) { if (!x || !x.email || vus[x.email] || !pasDeja(x)) return false; vus[x.email] = true; return true; }).slice(0, 8);
+        rdvInvites.index = rdvInvites.sugg.length ? 0 : -1; montrerSuggInvites();
+      };
+      var locaux = contactsLocaux(q);
+      montrer(locaux);   // tout de suite, sans attendre le serveur
       rdvInvites.minuterie = setTimeout(function () {
-        db.rpc("contacts_mail", { q: q, n: 6 }).then(function (r) {
+        db.rpc("contacts_mail", { q: q, n: 8 }).then(function (r) {
           if (champ.value.trim() !== q) return;
-          rdvInvites.sugg = (r.data || []).filter(function (x) { return rdvInvites.nouveaux.indexOf(x.email) < 0; });
-          rdvInvites.index = rdvInvites.sugg.length ? 0 : -1; montrerSuggInvites();
-        });
+          var mails = (r.data || []).map(function (x) { return { nom: x.nom || "", email: String(x.email || "").toLowerCase() }; });
+          // Un contact connu par son nom (fiche, mails) passe devant une simple adresse
+          montrer(locaux.filter(function (x) { return x.nom; }).concat(mails, locaux));
+        }, function () { /* hors ligne : les contacts locaux restent affichés */ });
       }, 180);
     });
     champ.addEventListener("keydown", function (ev) {
@@ -4041,6 +4078,7 @@
   }
   function choisirVue(v) { ecrirePref("vue-agenda", v); S.agCale = null; fermerFicheRdv(); avecTransition(dessiner, "jour"); }
   function nouveauRdv(debut, fin) {
+    if (S.agCreer === false) { signaler("Les agendas de ce projet sont en lecture seule : ajoutez ce rendez-vous dans son propre outil."); return; }
     if (!agendasEcriture().length) { signaler(S.invite ? "Aucun agenda de ce projet n'accepte les nouveaux rendez-vous." : "Connectez un compte Google ou Outlook dans Réglages › Agendas pour créer un rendez-vous."); return; }
     fermerFicheRdv(); ouvrirRdv(null, debut);
     if (fin && !document.getElementById("rdv-journee").checked) document.getElementById("rdv-fin").value = hm(fin);
@@ -4089,6 +4127,8 @@
   function agendaComplet(opts) {
     opts = opts || {};
     var vue = vueAgenda(), p = periodeAgenda(vue), projet = opts.projet || null;
+    // Dans un projet dont aucun agenda n'est modifiable (Evoa : iCal en lecture), on ne crée rien : sinon le rendez-vous irait dans un autre agenda
+    S.agCreer = !projet || agendasEcriture().some(function (g) { return g.activite_id === projet; });
     var evs = rdvAgenda(p.debut, p.fin, projet);
     var corps = vue === "mois" ? agxMois(p, evs) : vue === "planning" ? agxPlanning(p, evs)
       : agxGrille(vue === "jour" ? [debutJour(S.jour)] : [0, 1, 2, 3, 4, 5, 6].map(function (i) { return ajouterJours(p.debut, i); }), evs);
@@ -4162,7 +4202,7 @@
       return b;
     }) : [el("p", { class: "agx-vide", text: "Rien de prévu dans les 30 jours." })]));
     return el("aside", { class: "agx-cote" }, [
-      el("button", { type: "button", class: "btn-plein agx-nouveau", disabled: !agendasEcriture().length, onclick: function () { nouveauRdv(null); } }, [el("span", { text: "+" }), "Nouveau rendez-vous"]),
+      S.agCreer === false ? null : el("button", { type: "button", class: "btn-plein agx-nouveau", disabled: !agendasEcriture().length, onclick: function () { nouveauRdv(null); } }, [el("span", { text: "+" }), "Nouveau rendez-vous"]),
       mini, liste, avenir
     ]);
   }

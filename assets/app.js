@@ -441,7 +441,7 @@
     if (t.statut === "en-cours" || t.statut === "en-revision") meta.push(el("span", { text: STATUTS[t.statut] }));
     var client = t.client_id && S.clients.filter(function (c) { return c.id === t.client_id; })[0];
     if (client) meta.push(el("span", { text: client.nom }));
-    if (t.pour && (S.membres || []).length > 1 && nomMembre(t.pour)) meta.push(el("span", { class: "carte-pour" + (t.pour === S.moi ? " moi" : ""), text: "Pour " + nomMembre(t.pour) }));
+    var ppl = pastillePour(t); if (ppl) meta.push(ppl);
     return el("li", { class: "tache" + (t.statut === "fait" ? " faite" : "") + (t.priorite === "haute" ? " haute" : "") }, [
       caseTache(t),
       el("button", { type: "button", class: "intitule", title: "Modifier", onclick: function () { S.edition = t.id; dessiner(); } }, [
@@ -498,7 +498,40 @@
     });
     return f;
   }
+  // Tâches partagées (Harnes : Antonin, Yannick, Arnaud) : une couleur par personne, filtre « Tâches de… ».
+  var COULEURS_MEMBRES = ["#2f6fde", "#e0752d", "#1f9d6b", "#b5359b", "#c9a227", "#0f8fa8"];
+  function couleurMembre(id) {
+    var ms = (S.membres || []).slice().sort(function (x, y) { return (x.role === "proprietaire" ? 0 : 1) - (y.role === "proprietaire" ? 0 : 1) || String(x.cree_le || x.nom).localeCompare(String(y.cree_le || y.nom)); });
+    var i = ms.findIndex(function (m) { return m.user_id === id; });
+    return i < 0 ? "var(--encre-3)" : COULEURS_MEMBRES[i % COULEURS_MEMBRES.length];
+  }
+  function membresDuProjet(activiteId) {
+    return (S.membres || []).filter(function (m) { return m.role === "proprietaire" || !activiteId || (m.activites || []).indexOf(activiteId) >= 0; });
+  }
+  function pastillePour(t) {
+    if (!t.pour || !((S.membres || []).length > 1) || !nomMembre(t.pour)) return null;
+    var nom = nomMembre(t.pour);
+    return el("span", { class: "carte-pour", style: "--m:" + couleurMembre(t.pour) }, [el("i", { "aria-hidden": "true", text: nom.charAt(0).toUpperCase() }), nom.split(" ")[0]]);
+  }
+  // Barre « Tout le monde / Antonin / Yannick / Arnaud » ; une tâche créée pendant ce filtre est confiée à la personne choisie.
+  function filtrePersonnes(activiteId, ts) {
+    var ms = membresDuProjet(activiteId);
+    if (ms.length < 2) return null;
+    var actuel = S.filtrePour || "";
+    var bouton = function (id, nom, coul) {
+      var n = ts.filter(function (t) { return t.statut !== "fait" && (!id || (id === "personne" ? !t.pour : t.pour === id)); }).length;
+      return el("button", { type: "button", class: "puce-choix puce-personne" + (actuel === id ? " actif" : ""), style: coul ? "--m:" + coul : null, "aria-pressed": actuel === id ? "true" : "false",
+        onclick: function () { S.filtrePour = actuel === id ? "" : id; dessiner(); } }, [coul ? el("i", { "aria-hidden": "true" }) : null, nom, el("em", { text: String(n) })]);
+    };
+    return el("div", { class: "filtre-personnes groupe-choix", role: "group", "aria-label": "Tâches de" }, [bouton("", "Tout le monde")]
+      .concat(ms.map(function (m) { return bouton(m.user_id, (m.nom || "Membre").split(" ")[0], couleurMembre(m.user_id)); }), [bouton("personne", "Sans personne")]));
+  }
+  function filtrerPour(ts) {
+    var p = S.filtrePour || "";
+    return !p ? ts : ts.filter(function (t) { return p === "personne" ? !t.pour : t.pour === p; });
+  }
   function creerTache(t) {
+    if (S.filtrePour && S.filtrePour !== "personne" && t.pour === undefined) t.pour = S.filtrePour;
     return db.from("taches").insert(t).select().single().then(verifier).then(function (r) {
       S.taches.push(r.data); dessiner(); signaler("Ajoutée : " + t.titre);
     });
@@ -535,8 +568,8 @@
     if (t.priorite === "haute") meta.push(el("span", { class: "carte-prio", text: "Prioritaire" }));
     var client = t.client_id && S.clients.filter(function (c) { return c.id === t.client_id; })[0];
     if (client) meta.push(el("span", { text: client.nom }));
-    if (t.pour && (S.membres || []).length > 1 && nomMembre(t.pour)) meta.push(el("span", { class: "carte-pour" + (t.pour === S.moi ? " moi" : ""), text: "Pour " + nomMembre(t.pour) }));
-    var li = el("li", { class: "carte-tache" + (t.statut === "fait" ? " faite" : ""), style: "--vt:t-" + t.id + ";--c:" + couleur(t.activite_id) }, [
+    var pp = pastillePour(t); if (pp) meta.push(pp);
+    var li = el("li", { class: "carte-tache" + (t.statut === "fait" ? " faite" : "") + (pp ? " a-personne" : ""), style: "--vt:t-" + t.id + ";--c:" + couleur(t.activite_id) + (pp ? ";--m:" + couleurMembre(t.pour) : "") }, [
       el("button", { type: "button", class: "carte-titre", title: "Ouvrir (ou glisser vers une autre colonne)", onclick: function () {
         if (Date.now() - (S.finGlisse || 0) < 350) return;
         S.edition = t.id; dessiner();
@@ -2466,12 +2499,14 @@
           ]);
         }) : [el("li", { class: "vide", text: "Aucun rendez-vous classé dans ce projet." })])
       ]);
-    var tachesProjet = S.taches.filter(function (t) { return t.activite_id === a.id; });
+    var tachesToutes = S.taches.filter(function (t) { return t.activite_id === a.id; });
+    var barrePersonnes = filtrePersonnes(a.id, tachesToutes);
+    var tachesProjet = barrePersonnes ? filtrerPour(tachesToutes) : tachesToutes;
     var sectionFrise = el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Aujourd'hui dans ce projet" })]), frise(n, a.id)]);
     // Les tâches d'abord, comme un tableau Notion ; en liste, elles partagent la largeur avec l'agenda.
     if (rub === "taches") f.appendChild(el("section", { class: "section", id: "s-taches" }, vueT === "tableau"
-      ? [enteteTaches, tableauTaches(tachesProjet, { activite: a.id })]
-      : [enteteTaches, listeNotion(tachesProjet, {}), champAjout(a.id, null, "+ Ajouter une tâche (sans date)")]));
+      ? [enteteTaches, barrePersonnes, tableauTaches(tachesProjet, { activite: a.id })]
+      : [enteteTaches, barrePersonnes, listeNotion(tachesProjet, {}),champAjout(a.id, null, "+ Ajouter une tâche (sans date)")]));
     if (rub === "mails") f.appendChild(vueBoite(a));
     if (rub === "agenda") { f.appendChild(sectionFrise); f.appendChild(el("section", { class: "section" }, [blocAgenda])); }
     if (rub === "clients") f.appendChild(sectionClients(a));
@@ -2707,7 +2742,7 @@
     };
     var groupes = [
       groupe(relances.length > 1 ? "relances à faire" : "relance à faire", "relance", relances, function (c) { return (c.prochaine_action || "Relancer") + " · " + quand(lireJour(c.prochaine_action_le)); }),
-      groupe(absents.length > 1 ? "partenaires sans place au prochain match" : "partenaire sans place au prochain match", "absent", absents, function (c) { return "pas encore inscrit"; }),
+      groupe(absents.length > 1 ? "partenaires sans place au prochain match" : "partenaire sans place au prochain match", "absent", absents, function (c) { return presencePartenaire(c).dans_appli === false ? "pas de compte dans l'appli du club" : "pas encore inscrit"; }),
       groupe(fins.length > 1 ? "contrats qui se terminent" : "contrat qui se termine", "fin", fins, function (c) { return "fin le " + fmt(lireJour(c.donnees.cloture), { day: "numeric", month: "long" }); }),
       groupe(oublies.length > 1 ? "partenaires sans nouvelles depuis 30 jours" : "partenaire sans nouvelles depuis 30 jours", "oubli", oublies, function (c) { var d = dernierEchange(c); return d ? "dernier échange le " + fmt(d, { day: "numeric", month: "short" }) : "aucun échange noté"; })
     ].filter(Boolean);
@@ -2726,8 +2761,8 @@
           el("span", { class: "part-nom" }, [el("b", { text: c.nom }), el("small", { text: [d.entreprise && d.entreprise.ville, (d.contacts || [])[0] && d.contacts[0].nom].filter(Boolean).join(" · ") || (statut === "prospect" ? "Prospect" : "") })]),
           el("span", { class: "part-pack" }, [d.pack ? el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }) : null]),
           el("span", { class: "part-montant", text: argent(+c.montant) }),
-          el("span", { class: "part-presence" }, [p && p.match ? el("span", { class: "presence " + (p.places_prochain ? "oui" : "non"), title: "Prochain match : " + p.match,
-            text: p.places_prochain ? p.places_prochain + (p.places_prochain > 1 ? " places" : " place") : "Pas inscrit" }) : null]),
+          el("span", { class: "part-presence" }, [p && p.match ? el("span", { class: "presence " + (p.places_prochain ? "oui" : p.dans_appli === false ? "hors" : "non"), title: "Prochain match : " + p.match,
+            text: p.places_prochain ? p.places_prochain + (p.places_prochain > 1 ? " places" : " place") : p.dans_appli === false ? "Pas dans l'appli" : "Pas inscrit" }) : null]),
           el("span", { class: "part-action" + (j != null && j < 0 ? " retard" : j === 0 ? " auj" : "") }, [
             el("span", { text: c.prochaine_action || (c.prochaine_action_le ? "Relancer" : "") }), c.prochaine_action_le ? el("em", { text: quand(lireJour(c.prochaine_action_le)) }) : null]),
           el("span", { class: "part-etape " + statut, text: c.etape || "—" })
@@ -2805,8 +2840,9 @@
           el("div", { class: "panneau-puces" }, [d.pack ? el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }) : null,
             el("span", { class: "part-etape " + (estAbandonne(c) ? "perdu" : estSigne(c) ? "signe" : "prospect"), text: c.etape || "Sans étape" }),
             c.montant ? el("span", { class: "panneau-montant", text: fmtN.format(Math.round(+c.montant)) + " €" }) : null,
-            p && p.match ? el("span", { class: "presence " + (p.places_prochain ? "oui" : "non"), text: p.places_prochain ? "Inscrit au prochain match" : "Pas inscrit au prochain match" }) : null,
-            p && p.comptes != null ? el("span", { class: "panneau-appli", text: p.comptes + (p.comptes > 1 ? " comptes" : " compte") + " dans l'appli" }) : null])]),
+            p && p.match ? el("span", { class: "presence " + (p.places_prochain ? "oui" : p.dans_appli === false ? "hors" : "non"), title: p.match,
+              text: p.places_prochain ? p.places_prochain + (p.places_prochain > 1 ? " places" : " place") + " au prochain match" : p.dans_appli === false ? "Pas dans l'appli du club" : "Pas inscrit au prochain match" }) : null,
+            p && p.dans_appli ? el("span", { class: "panneau-appli", text: p.comptes + (p.comptes > 1 ? " comptes" : " compte") + " dans l'appli" + (p.places_vip ? " · " + p.places_vip + " places VIP par match" : "") }) : null])]),
         el("button", { type: "button", class: "btn-icone fermer-panneau", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
       ]),
       el("nav", { class: "panneau-onglets" }, onglets.map(function (o) {
@@ -3920,6 +3956,8 @@
     if (S.filtreTaches && !activite(S.filtreTaches)) S.filtreTaches = "";
     var filtre = S.filtreTaches || "", vue = lirePref("vue-taches", "tableau");
     var ts = S.taches.filter(function (t) { return !filtre || t.activite_id === filtre; });
+    var barrePersonnes = filtrePersonnes(filtre, ts);
+    if (barrePersonnes) ts = filtrerPour(ts);
     var ouvertes = ts.filter(function (t) { return t.statut !== "fait"; });
     var retard = ouvertes.filter(function (t) { return t.echeance && t.echeance < iso; }).length;
     var jour = ouvertes.filter(function (t) { return t.echeance === iso; }).length;
@@ -3936,6 +3974,7 @@
     });
     f.appendChild(el("nav", { class: "barre-rubriques barre-vues", "aria-label": "Vues des tâches" }, [el("div", { class: "rubriques" }, [commutateurVue("vue-taches", vue), el("span", { class: "sep" })].concat(filtres))]));
     f.appendChild(el("section", { class: "section section-taches" }, [
+      barrePersonnes,
       vue === "liste" ? listeNotion(ts, { projet: !filtre }) : tableauTaches(ts, { projet: !filtre, activite: filtre, choixProjet: !filtre })
     ]));
     return f;
@@ -5305,7 +5344,7 @@
   // Membres du cockpit : le propriétaire voit tout ; un invité (ex. Yannick pour Harnes) ne voit que ses projets.
   // Les règles de la base font la vraie séparation ; ici on retire seulement ce qu'un invité ne peut pas utiliser.
   function chargerMembres() {
-    return Promise.all([db.rpc("est_proprietaire"), db.from("membres").select("user_id, nom, role, activites"), db.auth.getSession()]).then(function (r) {
+    return Promise.all([db.rpc("est_proprietaire"), db.from("membres").select("user_id, nom, role, activites, cree_le"), db.auth.getSession()]).then(function (r) {
       S.invite = r[0].data === false;
       S.membres = r[1].data || [];
       S.moi = r[2].data && r[2].data.session ? r[2].data.session.user.id : null;

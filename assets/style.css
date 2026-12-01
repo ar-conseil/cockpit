@@ -1962,7 +1962,7 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 /* Membre invité (ex. Yannick pour Harnes) : pas de mails, de Victor, de réglages ni de relecture des agendas */
 .mode-invite #dis-victor, .mode-invite #victor-reponse, .mode-invite #nav-bas-victor, .mode-invite #nav-bas a[data-route="boite"],
 .mode-invite #btn-synchro, .mode-invite #lien-reglages { display: none !important; }
-.carte-meta .carte-pour { color: var(--encre-2); }
+.carte-meta .carte-pour { color: var(--encre-2); }  /* remplacé plus bas : couleur par personne */
 .carte-meta .carte-pour.moi { color: var(--bleu, #2e7dd1); background: color-mix(in srgb, #2e7dd1 10%, transparent); }
 .cases-projets { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 12px; }
 .case-projet { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
@@ -2063,3 +2063,13 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
   .panneau-part { width: 100vw; border-left: 0; }
   .panneau-part-cadre { z-index: 70; }
 }
+.presence.hors { background: var(--survol); color: var(--encre-3); }
+
+/* Tâches partagées : une couleur par personne (Antonin, Yannick, Arnaud…) */
+.carte-pour, .carte-meta .carte-pour, .carte-meta .carte-pour.moi { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 2px; border-radius: 999px;
+  font: 600 12px var(--sans); color: var(--m); background: color-mix(in srgb, var(--m) 12%, transparent); }
+.carte-pour i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--m); color: #fff; font: 700 10px var(--sans); font-style: normal; }
+.carte-tache.a-personne { box-shadow: inset 3px 0 0 var(--m); }
+.filtre-personnes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; width: fit-content; max-width: 100%; }
+.puce-personne i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--m); margin-right: 6px; }
+.puce-personne.actif { box-shadow: inset 0 0 0 1.5px var(--m, var(--encre)); }

@@ -2761,10 +2761,6 @@
     var actifs = clients.filter(function (c) { return !estAbandonne(c); });
     var relances = actifs.filter(function (c) { return c.prochaine_action_le && c.prochaine_action_le <= auj; });
     var fins = actifs.filter(function (c) { var f = (c.donnees || {}).cloture; return estSigne(c) && f && f >= auj && f <= dans60; });
-    var oublies = actifs.filter(function (c) {
-      if (!estSigne(c) || relances.indexOf(c) >= 0 || fins.indexOf(c) >= 0) return false;
-      var d = dernierEchange(c); return !d || Date.now() - d > 30 * JOUR;
-    });
     var absents = actifs.filter(function (c) { var p = presencePartenaire(c); return estSigne(c) && p && p.match && !p.places_prochain; });
     var groupe = function (titre, cls, cs, detail) {
       if (!cs.length) return null;
@@ -2778,10 +2774,10 @@
     var groupes = [
       groupe(relances.length > 1 ? "relances à faire" : "relance à faire", "relance", relances, function (c) { return (c.prochaine_action || "Relancer") + " · " + quand(lireJour(c.prochaine_action_le)); }),
       groupe(absents.length > 1 ? "partenaires sans place au prochain match" : "partenaire sans place au prochain match", "absent", absents, function (c) { return presencePartenaire(c).dans_appli === false ? "pas de compte dans l'appli du club" : "pas encore inscrit"; }),
-      groupe(fins.length > 1 ? "contrats qui se terminent" : "contrat qui se termine", "fin", fins, function (c) { return "fin le " + fmt(lireJour(c.donnees.cloture), { day: "numeric", month: "long" }); }),
-      groupe(oublies.length > 1 ? "partenaires sans nouvelles depuis 30 jours" : "partenaire sans nouvelles depuis 30 jours", "oubli", oublies, function (c) { var d = dernierEchange(c); return d ? "dernier échange le " + fmt(d, { day: "numeric", month: "short" }) : "aucun échange noté"; })
+      groupe(fins.length > 1 ? "contrats qui se terminent" : "contrat qui se termine", "fin", fins, function (c) { return "fin le " + fmt(lireJour(c.donnees.cloture), { day: "numeric", month: "long" }); })
     ].filter(Boolean);
-    if (!groupes.length) return el("div", { class: "a-faire-partenaires calme", style: "--c:" + a.couleur }, [el("p", { text: "Rien d'urgent : toutes les relances sont à jour." })]);
+    // « Sans nouvelles depuis 30 jours » retiré (Antonin, 01/12 : inutile). Rien d'urgent : pas de bandeau du tout.
+    if (!groupes.length) return null;
     return el("div", { class: "a-faire-partenaires", style: "--c:" + a.couleur }, [el("p", { class: "etiquette", text: "À faire" }), el("div", { class: "a-faire-grille" }, groupes)]);
   }
   function listePartenaires(a, clients, etapes) {

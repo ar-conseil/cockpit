@@ -1970,3 +1970,7 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .bandeau-lien { padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, #3b9a62 9%, var(--blanc)); box-shadow: inset 0 0 0 1px color-mix(in srgb, #3b9a62 25%, transparent); gap: 10px; }
 .bandeau-lien p { margin: 0; font-size: 14px; }
 .bandeau-lien input { flex: 1; font: 12px var(--mono); }
+
+/* Choix du mot de passe (première connexion d'un invité, mot de passe oublié) */
+#form-mdp h1 { font-size: clamp(26px, 7vw, 34px); line-height: 1.1; margin-bottom: 14px; }
+#form-mdp .logo-mdp { width: 56px; height: 56px; border-radius: 14px; margin-bottom: 18px; }

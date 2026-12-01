@@ -227,6 +227,18 @@ Une couleur par membre (`couleurMembre`, propriétaire d'abord puis ordre d'invi
 Barre `filtrePersonnes` (Tout le monde / chaque membre / Sans personne, `S.filtrePour`) sur la rubrique Tâches d'un projet partagé
 et sur `#taches` ; une tâche créée pendant le filtre d'une personne lui est confiée (`creerTache`).
 
+## Boîte mail et agenda des invités (1er décembre 2026)
+Page « Mes comptes » (`#mes-comptes`, menu d'un invité) et fonction `mes-comptes` (session du membre seulement). Un invité relie
+Google ou Outlook par `agenda-connexion` (usage « membre » : agenda et boîte en un seul accord, état signé avec son id),
+sa boîte IONOS (IMAP testé, mot de passe dans Vault : `compte_mdp_poser` / `compte_mdp_lire`, service_role seulement) ou un lien iCal.
+`comptes_agenda.membre_id` et `agendas.membre_id` : vide = propriétaire. RLS : chacun ne voit que ses comptes (le propriétaire non plus
+ne voit pas ceux des invités) ; un agenda de membre n'entre dans le projet (activite_id) que s'il le coche (« partager ») ; décoché, ses
+rendez-vous sont effacés du cockpit. Seul son membre écrit dans son agenda (agenda-ecrire). Ses rendez-vous restent hors d'« Aujourd'hui »
+des autres (`rdvAMoi`), de Victor (`victor_contexte`, `victor_evenements`, victor.py, assistant, ajouter-tache) et des chevauchements.
+Mails : rubrique Mails du projet avec SES boîtes seulement (`messagerie` choisit les comptes selon la session ; IMAP paramétré par
+`boiteImap(acces)`). Victor, tri, recherche, congé, signatures ne lisent jamais les comptes « membre ».
+Google : gmail.modify est un droit « restreint » ; tant que l'appli Google est en test, ajouter l'adresse de l'invité aux testeurs.
+
 ## Première connexion d'un invité
 Réglages › Partage donne un lien vers le cockpit `?bienvenue=<jeton>` (jeton tiré du lien Supabase) : page « Choisis ton mot de passe »
 (`#form-mdp`), `verifyOtp({ token_hash, type: "recovery" })` seulement au clic, puis `updateUser`. Les aperçus de lien des messageries

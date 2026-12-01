@@ -35,8 +35,10 @@ Deno.serve(async (req) => {
     ev = data;
   }
   const agendaId = (ev?.agenda_id as string) ?? b.agenda_id;
-  const { data: ag } = await db.from("agendas").select("id, externe_id, ecriture, activite_id, compte_id, comptes_agenda(*)").eq("id", agendaId).single();
+  const { data: ag } = await db.from("agendas").select("id, externe_id, ecriture, activite_id, compte_id, membre_id, comptes_agenda(*)").eq("id", agendaId).single();
   if (!ag) return json({ erreur: "agenda introuvable" }, 404);
+  // Agenda personnel d'un membre invité (partagé dans un projet) : lui seul y écrit, ni les autres membres ni Victor
+  if (ag.membre_id && qui?.id !== ag.membre_id) return json({ erreur: "c'est l'agenda d'un autre membre : lecture seule" }, 403);
   if (qui && !(peutVoir(qui, ag.activite_id) && (!ev || peutVoir(qui, (ev.activite_forcee ?? ev.activite_id) as string))
     && (b.activite_forcee == null || peutVoir(qui, b.activite_forcee)))) return json({ erreur: "agenda réservé" }, 403);
   if (!ag.compte_id || !ag.ecriture) return json({ erreur: "cet agenda est en lecture seule (adresse iCal ou droits insuffisants)" }, 400);
@@ -51,7 +53,7 @@ Deno.serve(async (req) => {
     const projet = (b.activite_forcee ?? ev?.activite_forcee ?? ev?.activite_id ?? ag.activite_id) as string | null;
     const invites = (Array.isArray(b.invites) ? b.invites : []).map((x: unknown) => String(x).trim().toLowerCase())
       .filter((x: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).slice(0, 20);
-    const parHarnes = invites.length > 0 && projet === "harnes-volley" && !!Deno.env.get("IONOS_EMAIL");
+    const parHarnes = invites.length > 0 && projet === "harnes-volley" && !ag.membre_id && !!Deno.env.get("IONOS_EMAIL");
     const visio = b.teams ? "teams" : b.visio === "meet" || b.visio === "teams" ? b.visio : b.visio === null ? null : undefined, sortie: { visio?: string | null } = {};
     const id = await ecrireRdv(compte, await jetonAcces(db, compte), ag.externe_id!, action, (ev?.externe_id as string) ?? null,
       action === "supprimer" ? undefined : { titre: b.titre, debut: b.debut, fin: b.fin, journee: !!b.journee, lieu: b.lieu ?? null, visio, invites: parHarnes ? undefined : invites,

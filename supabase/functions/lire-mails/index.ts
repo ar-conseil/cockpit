@@ -96,7 +96,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const corps = await req.json().catch(() => ({}));
   const depuis = new Date(Math.max(Date.parse(corps.depuis ?? "") || 0, Date.now() - 72 * 3600e3));
-  const { data: tous } = await db.from("comptes_agenda").select("*");
+  const { data: tous } = await db.from("comptes_agenda").select("*").in("usage", ["agenda", "mail"]);   // jamais les comptes des membres invités
   // Boîtes connectées pour les mails, plus les agendas Outlook qui ont reçu la lecture des mails (Evoa : lecture seule, jamais rangée)
   const mailsDe = new Set((tous ?? []).filter((c) => c.usage === "mail").map((c) => c.email.toLowerCase()));
   const comptes = (tous ?? []).filter((c) => c.usage === "mail"

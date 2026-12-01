@@ -62,7 +62,7 @@ def contexte():
             'fin', to_char(e.fin at time zone 'Europe/Paris', 'YYYY-MM-DD"T"HH24:MI'), 'journee', e.journee,
             'projet', coalesce(e.activite_forcee, e.activite_id), 'lieu', e.lieu) order by e.debut), '[]')
           from evenements e join agendas g on g.id = e.agenda_id, j
-          where g.actif and not e.annule and e.fin > (j.d::timestamp at time zone 'Europe/Paris')
+          where g.actif and g.membre_id is null and not e.annule and e.fin > (j.d::timestamp at time zone 'Europe/Paris')
             and e.debut < ((j.d + 2)::timestamp at time zone 'Europe/Paris')),
         'taches', (select coalesce(json_agg(json_build_object('titre', t.titre, 'projet', t.activite_id, 'echeance', t.echeance,
             'priorite', t.priorite, 'statut', t.statut) order by t.echeance nulls last), '[]')
@@ -97,7 +97,7 @@ def creneaux_orias(jour, maintenant):
       select e.titre, to_char(e.debut at time zone 'Europe/Paris', 'HH24:MI') d, to_char(e.fin at time zone 'Europe/Paris', 'HH24:MI') f,
              (e.debut at time zone 'Europe/Paris')::date dj, (e.fin at time zone 'Europe/Paris')::date fj
       from evenements e join agendas g on g.id = e.agenda_id
-      where g.actif and not e.annule and not e.journee and e.fin - e.debut < interval '10 hours'  -- pas les séjours de plusieurs jours
+      where g.actif and g.membre_id is null and not e.annule and not e.journee and e.fin - e.debut < interval '10 hours'  -- pas les séjours de plusieurs jours
         and e.fin > ('{jour}'::timestamp at time zone 'Europe/Paris') and e.debut < (('{jour}'::date + 1)::timestamp at time zone 'Europe/Paris')""")
     occupe, deja = [], 0
     for e in evs:
@@ -127,7 +127,7 @@ def creneaux_orias(jour, maintenant):
 
 def poser_orias(jour, blocs):
     ag = sql("""select g.id from agendas g join comptes_agenda c on c.id = g.compte_id
-                where c.fournisseur = 'google' and g.externe_id = c.email and g.ecriture limit 1""")
+                where c.fournisseur = 'google' and c.usage = 'agenda' and g.externe_id = c.email and g.ecriture limit 1""")
     if not ag:
         print("Victor : pas d'agenda Google modifiable pour les créneaux ORIAS", file=sys.stderr)
         return []
@@ -161,7 +161,7 @@ def publier(fichier):
       select e.titre, coalesce(e.activite_forcee, e.activite_id) projet, e.journee,
              to_char(e.debut at time zone 'Europe/Paris', 'HH24:MI') debut, to_char(e.fin at time zone 'Europe/Paris', 'HH24:MI') fin
       from evenements e join agendas g on g.id = e.agenda_id
-      where g.actif and not e.annule and e.fin - e.debut < interval '10 hours'
+      where g.actif and g.membre_id is null and not e.annule and e.fin - e.debut < interval '10 hours'
         and e.fin > ('{jour}'::timestamp at time zone 'Europe/Paris')
         and e.debut < (('{jour}'::date + 1)::timestamp at time zone 'Europe/Paris')
       order by e.journee desc, e.debut""")

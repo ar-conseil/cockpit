@@ -1860,6 +1860,18 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .bandeau-lien p { margin: 0; font-size: 14px; }
 .bandeau-lien input { flex: 1; font: 12px var(--mono); }
 
+/* Mes comptes (membre invité) : sa boîte et son agenda */
+.formulaire-compte { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 4px; }
+.formulaire-compte .rangee { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.formulaire-compte .rangee input { flex: 1 1 220px; min-width: 0; }
+.ajout-ical { margin-top: 14px; }
+.ajout-ical summary { cursor: pointer; font-size: 14px; color: var(--encre-2); padding: 6px 0; }
+.ajout-ical[open] summary { margin-bottom: 8px; }
+.boite-a-relier { max-width: 560px; margin: 24px auto; padding: 28px; text-align: center; border-radius: 14px;
+  background: var(--blanc); box-shadow: inset 0 0 0 1px var(--trait, #e7e5e0); }
+.boite-a-relier h2 { margin: 0 0 8px; }
+.boite-a-relier p { margin: 0 0 16px; color: var(--encre-2); }
+
 /* ---------- Agenda (#agenda et rubrique Agenda des projets) : une vraie application d'agenda ---------- */
 .agx { --g: 64px; --bleu: #2f6fdb; position: relative; display: grid; grid-template-columns: 268px minmax(0, 1fr); margin: 14px 0 0;
   height: calc(100vh - var(--haut-nav, 48px) - 40px); min-height: 600px; background: var(--blanc); border: 1px solid var(--filet); border-radius: 16px; overflow: hidden;

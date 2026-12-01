@@ -42,7 +42,7 @@ const outlookPret = async (c: Compte) => peutRegler(c) || await jetonMicrosoft(c
 // Boîtes où le congé peut répondre, et ce qui manque pour les autres
 // deno-lint-ignore no-explicit-any
 async function boites(db: any): Promise<Boite[]> {
-  const comptes = ((await db.from("comptes_agenda").select("*")).data ?? []) as Compte[];
+  const comptes = ((await db.from("comptes_agenda").select("*").in("usage", ["agenda", "mail"])).data ?? []) as Compte[];
   const mails = comptes.filter((c) => c.usage === "mail");
   const sortie: Boite[] = [];
   for (const c of mails) sortie.push({ email: c.email, nom: nom(c.email), fournisseur: c.fournisseur, compte: c,

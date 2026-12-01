@@ -3711,6 +3711,26 @@
     });
     ul.hidden = !rdvInvites.sugg.length;
   }
+  // Carnet d'adresses tiré de ce qui est déjà chargé : contacts des fiches clients et partenaires, invités des rendez-vous passés,
+  // membres de l'espace partagé. Complété par les expéditeurs des mails (contacts_mail), qui ne couvrent que 60 jours.
+  function contactsLocaux(q) {
+    var nq = normeTexte(q), vus = {}, l = [];
+    var ajoute = function (nom, email, poids) {
+      email = String(email || "").trim().toLowerCase();
+      if (!EMAIL_OK.test(email)) return;
+      if (vus[email]) { vus[email].poids += poids; if (!vus[email].nom && nom) vus[email].nom = nom; return; }
+      vus[email] = { nom: nom || "", email: email, poids: poids }; l.push(vus[email]);
+    };
+    (S.clients || []).forEach(function (c) {
+      var d = c.donnees || {};
+      if (c.email) ajoute(c.contact || c.nom, c.email, 3);
+      (d.contacts || []).forEach(function (k) { if (k && k.email) ajoute([k.nom, c.nom && k.nom !== c.nom ? "(" + c.nom + ")" : ""].filter(Boolean).join(" "), k.email, 3); });
+    });
+    (S.tousEvenements || S.evenements || []).forEach(function (e) { (e.invites || []).forEach(function (x) { ajoute("", x, 1); }); });
+    (S.membres || []).forEach(function (m) { if (m.email) ajoute(m.nom, m.email, 2); });
+    return l.filter(function (x) { return normeTexte(x.nom + " " + x.email).indexOf(nq) >= 0; })
+      .sort(function (a, b) { return b.poids - a.poids; });
+  }
   function preparerInvites(e, modifiable) {
     rdvInvites.deja = (e && e.invites) || []; rdvInvites.nouveaux = [];
     var champ = document.getElementById("rdv-invite"); champ.value = ""; champ.disabled = !modifiable;
@@ -3723,12 +3743,21 @@
       var q = champ.value.trim();
       if (/[,;\s]$/.test(champ.value) && EMAIL_OK.test(q.replace(/[,;]+$/, ""))) { ajouterInvite(q); return; }
       if (q.length < 2) { fermerSuggInvites(); return; }
+      var pasDeja = function (x) { return rdvInvites.nouveaux.indexOf(x.email) < 0 && rdvInvites.deja.indexOf(x.email) < 0; };
+      var montrer = function (liste) {
+        var vus = {};
+        rdvInvites.sugg = liste.filter(function (x) { if (!x || !x.email || vus[x.email] || !pasDeja(x)) return false; vus[x.email] = true; return true; }).slice(0, 8);
+        rdvInvites.index = rdvInvites.sugg.length ? 0 : -1; montrerSuggInvites();
+      };
+      var locaux = contactsLocaux(q);
+      montrer(locaux);   // tout de suite, sans attendre le serveur
       rdvInvites.minuterie = setTimeout(function () {
-        db.rpc("contacts_mail", { q: q, n: 6 }).then(function (r) {
+        db.rpc("contacts_mail", { q: q, n: 8 }).then(function (r) {
           if (champ.value.trim() !== q) return;
-          rdvInvites.sugg = (r.data || []).filter(function (x) { return rdvInvites.nouveaux.indexOf(x.email) < 0; });
-          rdvInvites.index = rdvInvites.sugg.length ? 0 : -1; montrerSuggInvites();
-        });
+          var mails = (r.data || []).map(function (x) { return { nom: x.nom || "", email: String(x.email || "").toLowerCase() }; });
+          // Un contact connu par son nom (fiche, mails) passe devant une simple adresse
+          montrer(locaux.filter(function (x) { return x.nom; }).concat(mails, locaux));
+        }, function () { /* hors ligne : les contacts locaux restent affichés */ });
       }, 180);
     });
     champ.addEventListener("keydown", function (ev) {

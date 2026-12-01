@@ -5,6 +5,7 @@
 // Appelée avec le jeton de l'utilisateur connecté (contrôlé ici ; déployée avec --no-verify-jwt comme les autres).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { ecrireRdv, jetonAcces, type Compte } from "../_partage/fournisseurs.ts";
+import { membre, peutVoir } from "../_partage/acces.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cle-synchro",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
@@ -16,10 +17,9 @@ Deno.serve(async (req) => {
   const jeton = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   // Le site passe la session de l'utilisateur ; Victor (routine du Mac) passe la clé de synchro.
   const parCle = !!Deno.env.get("CLE_SYNCHRO") && req.headers.get("x-cle-synchro") === Deno.env.get("CLE_SYNCHRO");
-  if (!parCle) {
-    const { data: u } = await db.auth.getUser(jeton);
-    if (!u?.user) return json({ erreur: "non autorisé" }, 401);
-  }
+  // Un membre invité (ex. Yannick pour Harnes) n'écrit que dans les agendas de ses projets (contrôlé plus bas).
+  const qui = parCle ? null : await membre(db, jeton);
+  if (!parCle && !qui) return json({ erreur: "non autorisé" }, 401);
 
   const b = await req.json().catch(() => ({}));
   // Dates au format ISO strict (« 2026-11-16 16:30:00+00 » venu de la base devient « 2026-11-16T16:30:00.000Z »)
@@ -37,6 +37,8 @@ Deno.serve(async (req) => {
   const agendaId = (ev?.agenda_id as string) ?? b.agenda_id;
   const { data: ag } = await db.from("agendas").select("id, externe_id, ecriture, activite_id, compte_id, comptes_agenda(*)").eq("id", agendaId).single();
   if (!ag) return json({ erreur: "agenda introuvable" }, 404);
+  if (qui && !(peutVoir(qui, ag.activite_id) && (!ev || peutVoir(qui, (ev.activite_forcee ?? ev.activite_id) as string))
+    && (b.activite_forcee == null || peutVoir(qui, b.activite_forcee)))) return json({ erreur: "agenda réservé" }, 403);
   if (!ag.compte_id || !ag.ecriture) return json({ erreur: "cet agenda est en lecture seule (adresse iCal ou droits insuffisants)" }, 400);
 
   if (action !== "supprimer") {

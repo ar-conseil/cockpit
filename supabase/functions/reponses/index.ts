@@ -6,6 +6,7 @@
 // Seule une réponse au statut « brouillon » peut partir ; chaque envoi est noté (statut envoye, envoye_le).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { abandonnerBrouillon, envoyerBrouillon, modifierBrouillon } from "../_partage/reponses.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -18,7 +19,7 @@ Deno.serve(async (req) => {
   // Clé d'essai temporaire (CLE_TACHE_ESSAI) : tests de modifier / abandonner sans session du site ; jamais d'envoi avec elle
   const essai = !!Deno.env.get("CLE_TACHE_ESSAI") && req.headers.get("x-cle-tache") === Deno.env.get("CLE_TACHE_ESSAI");
   if (!essai) {
-    const { data: u } = await db.auth.getUser((req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+    const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
     if (!u?.user) return json({ erreur: "non autorisé" }, 401);
   } else if (b.action === "envoyer") return json({ erreur: "pas d'envoi avec la clé d'essai" }, 403);
 

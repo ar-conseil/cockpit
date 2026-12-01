@@ -16,6 +16,7 @@ import { connexionImap, enTete } from "../_partage/mails.ts";
 import { analyser } from "../_partage/mime.ts";
 import { messageHtml } from "../_partage/reponses.ts";
 import { enteteUtf8, envoyerSmtp } from "../_partage/smtp.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -465,7 +466,7 @@ async function ecrire(db: any, b: any, envoyer: boolean) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const { data: u } = await db.auth.getUser((req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+  const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
   if (!u?.user) return json({ erreur: "non autorisé" }, 401);
   const b = await req.json().catch(() => ({}));
   try {

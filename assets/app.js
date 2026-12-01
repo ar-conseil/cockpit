@@ -382,7 +382,7 @@
       lienCote("#", !S.route, [icone("aujourdhui"), el("span", { text: "Aujourd'hui" })], tachesDuJour(iso).filter(function (t) { return t.statut !== "fait"; }).length, "0"),
       lienCote("#taches", S.route === "taches", [icone("taches"), el("span", { text: "Tâches" })], nbT, "B"),
       lienCote("#agenda", S.route === "agenda", [icone("agendas"), el("span", { text: "Agenda" })], 0, "A"),
-      lienCote("#boite", ROUTES_MAILS.indexOf(S.route) >= 0, [icone("boite"), el("span", { text: "Mails" })], S.messagerieNonLus || 0, "M")
+      S.invite ? null : lienCote("#boite", ROUTES_MAILS.indexOf(S.route) >= 0, [icone("boite"), el("span", { text: "Mails" })], S.messagerieNonLus || 0, "M")
     ]));
     var lr = document.getElementById("lien-reglages");
     if (lr) { if (S.route === "reglages") lr.setAttribute("aria-current", "page"); else lr.removeAttribute("aria-current"); }
@@ -441,6 +441,7 @@
     if (t.statut === "en-cours" || t.statut === "en-revision") meta.push(el("span", { text: STATUTS[t.statut] }));
     var client = t.client_id && S.clients.filter(function (c) { return c.id === t.client_id; })[0];
     if (client) meta.push(el("span", { text: client.nom }));
+    if (t.pour && (S.membres || []).length > 1 && nomMembre(t.pour)) meta.push(el("span", { class: "carte-pour" + (t.pour === S.moi ? " moi" : ""), text: "Pour " + nomMembre(t.pour) }));
     return el("li", { class: "tache" + (t.statut === "fait" ? " faite" : "") + (t.priorite === "haute" ? " haute" : "") }, [
       caseTache(t),
       el("button", { type: "button", class: "intitule", title: "Modifier", onclick: function () { S.edition = t.id; dessiner(); } }, [
@@ -464,7 +465,10 @@
     var cP = el("select", { "aria-label": "Priorité" }, [["haute", "Haute"], ["moyenne", "Normale"], ["basse", "Basse"]].map(function (p) { return el("option", { value: p[0], selected: p[0] === t.priorite, text: p[1] }); }));
     var cS = el("select", { "aria-label": "Statut" }, Object.keys(STATUTS).map(function (s) { return el("option", { value: s, selected: s === t.statut, text: STATUTS[s] }); }));
     var cN = el("input", { type: "text", value: t.notes || "", placeholder: "Note", "aria-label": "Note" });
-    f.append(cT, el("div", { class: "rangee" }, [cA, cD, cP, cS]), cN, el("div", { class: "rangee" }, [
+    // Plusieurs membres (ex. Yannick sur Harnes) : la tâche peut être confiée à l'un d'eux
+    var cPour = (S.membres || []).length > 1 ? el("select", { "aria-label": "Pour qui" }, [el("option", { value: "", text: "Pour personne en particulier" })]
+      .concat(S.membres.map(function (m) { return el("option", { value: m.user_id, selected: m.user_id === t.pour, text: "Pour " + (m.nom || "membre") }); }))) : null;
+    f.append(cT, el("div", { class: "rangee" }, [cA, cD, cP, cS, cPour]), cN, el("div", { class: "rangee" }, [
       el("button", { type: "submit", class: "btn-plein", text: "Enregistrer" }),
       el("button", { type: "button", class: "btn-texte", text: "Annuler", onclick: function () { S.edition = null; dessiner(); } }),
       el("button", { type: "button", class: "btn-texte danger", text: "Supprimer", onclick: function () {
@@ -476,6 +480,7 @@
     f.addEventListener("submit", function (ev) {
       ev.preventDefault();
       var maj = { titre: cT.value.trim(), activite_id: cA.value, echeance: cD.value || null, priorite: cP.value, statut: cS.value, notes: cN.value.trim() || null };
+      if (cPour) maj.pour = cPour.value || null;
       Object.assign(t, maj); S.edition = null;
       db.from("taches").update(maj).eq("id", t.id).then(verifier); dessiner();
     });
@@ -530,6 +535,7 @@
     if (t.priorite === "haute") meta.push(el("span", { class: "carte-prio", text: "Prioritaire" }));
     var client = t.client_id && S.clients.filter(function (c) { return c.id === t.client_id; })[0];
     if (client) meta.push(el("span", { text: client.nom }));
+    if (t.pour && (S.membres || []).length > 1 && nomMembre(t.pour)) meta.push(el("span", { class: "carte-pour" + (t.pour === S.moi ? " moi" : ""), text: "Pour " + nomMembre(t.pour) }));
     var li = el("li", { class: "carte-tache" + (t.statut === "fait" ? " faite" : ""), style: "--vt:t-" + t.id + ";--c:" + couleur(t.activite_id) }, [
       el("button", { type: "button", class: "carte-titre", title: "Ouvrir (ou glisser vers une autre colonne)", onclick: function () {
         if (Date.now() - (S.finGlisse || 0) < 350) return;
@@ -2253,7 +2259,7 @@
     return [
       { id: "taches", nom: "Tâches", icone: "taches" },
       { id: "agenda", nom: "Agenda", icone: "agendas" },
-      sourcesMail(a).length ? { id: "mails", nom: "Mails", icone: "mails" } : null,
+      sourcesMail(a).length && !S.invite ? { id: "mails", nom: "Mails", icone: "mails" } : null,
       avecClients ? { id: "clients", nom: r.titre_clients || "Clients", icone: "clients" } : null,
       r.recommandations ? { id: "recos", nom: "Recommandations", icone: "recos" } : null,
       r.production ? { id: "production", nom: "Production", icone: "factures" } : null, // Evoa : la production est la facturation
@@ -4564,8 +4570,62 @@
     { id: "agendas", nom: "Agendas", texte: "Les comptes Google et Outlook dont le cockpit lit et modifie les rendez-vous." },
     { id: "boites", nom: "Boîtes mail", texte: "Les boîtes que Victor lit et range chaque matin, et depuis lesquelles tu écris dans Mails." },
     { id: "signatures", nom: "Signatures", texte: "La signature ajoutée aux mails écrits depuis chaque boîte." },
-    { id: "victor", nom: "Victor", texte: "Ton assistant : ce qu'il fait chaque jour, et la dictée par Wispr Flow." }
+    { id: "victor", nom: "Victor", texte: "Ton assistant : ce qu'il fait chaque jour, et la dictée par Wispr Flow." },
+    { id: "partage", nom: "Partage", texte: "Les personnes qui ont accès à un projet (ex. Harnes Volley) : elles ne voient que ce projet." }
   ];
+  function sectionPartage() {
+    var invites = (S.membres || []).filter(function (m) { return m.role === "invite"; });
+    var appel = function (corps) {
+      return db.functions.invoke("membres", { body: corps }).then(function (r) {
+        var d = r.data || {}; if (r.error || d.erreur) throw new Error(d.erreur || (r.error && r.error.message) || "erreur");
+        return d;
+      });
+    };
+    var montrerLien = function (nom, lien) {
+      S.lienPartage = { nom: nom, lien: lien }; dessiner();
+    };
+    var lignes = invites.map(function (m) {
+      var projets = (m.activites || []).map(function (id) { var a = activite(id); return a ? a.nom : id; }).join(", ");
+      return ligneReglage(m.nom || "Membre", "Accès : " + (projets || "aucun projet"), el("div", { class: "rangee" }, [
+        el("button", { type: "button", class: "btn-contour", text: "Nouveau lien", onclick: function () {
+          appel({ action: "lien", user_id: m.user_id }).then(function (d) { montrerLien(m.nom, d.lien); }).catch(function (e) { signaler("Lien impossible : " + e.message); });
+        } }),
+        el("button", { type: "button", class: "btn-texte danger", text: "Retirer l'accès", onclick: function () {
+          if (!confirm("Retirer l'accès de " + (m.nom || "ce membre") + " ? Son compte sera supprimé ; ses tâches restent.")) return;
+          appel({ action: "retirer", user_id: m.user_id }).then(function () { signaler("Accès retiré"); return chargerMembres(); }).then(dessiner).catch(function (e) { signaler("Impossible : " + e.message); });
+        } })
+      ]));
+    });
+    var nom = el("input", { type: "text", placeholder: "Prénom et nom", "aria-label": "Nom", required: true });
+    var email = el("input", { type: "email", placeholder: "Adresse e-mail", "aria-label": "Adresse e-mail", required: true });
+    var cases = S.activites.map(function (a) {
+      return el("label", { class: "case-projet" }, [el("input", { type: "checkbox", value: a.id }), " " + a.nom]);
+    });
+    var form = el("form", { class: "fiche invitation" }, [el("div", { class: "rangee" }, [nom, email]), el("div", { class: "cases-projets" }, cases),
+      el("button", { type: "submit", class: "btn-plein", text: "Créer l'accès" })]);
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var activites = cases.map(function (c) { return c.querySelector("input"); }).filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+      if (!activites.length) { signaler("Choisis au moins un projet"); return; }
+      appel({ action: "inviter", nom: nom.value.trim(), email: email.value.trim(), activites: activites })
+        .then(function (d) { return chargerMembres().then(function () { montrerLien(nom.value.trim(), d.lien); }); })
+        .catch(function (e) { signaler("Accès impossible : " + e.message); });
+    });
+    var lien = S.lienPartage;
+    return el("div", { class: "reglages-sections" }, [
+      lien ? el("section", { class: "section bandeau-lien" }, [
+        el("p", { text: "Lien de première connexion pour " + (lien.nom || "ce membre") + " : envoie-le-lui toi-même (SMS, WhatsApp). Il choisira son mot de passe en l'ouvrant. Le lien ne sert qu'une fois et expire vite : en cas de souci, demande un nouveau lien." }),
+        el("div", { class: "rangee" }, [el("input", { type: "text", readonly: true, value: lien.lien, "aria-label": "Lien" }),
+          el("button", { type: "button", class: "btn-plein", text: "Copier", onclick: function () { navigator.clipboard.writeText(lien.lien).then(function () { signaler("Lien copié"); }); } }),
+          el("button", { type: "button", class: "btn-texte", text: "Fermer", onclick: function () { S.lienPartage = null; dessiner(); } })])
+      ]) : null,
+      el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Personnes invitées" })]),
+        lignes.length ? el("ul", { class: "liste-reglages" }, lignes) : el("p", { class: "vide", text: "Personne pour l'instant." })]),
+      el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Donner un accès" })]),
+        el("p", { class: "aside", text: "La personne ne verra que les projets cochés : leurs tâches, rendez-vous, partenaires ou clients, chiffres et notes. Jamais tes mails, tes autres projets ni Victor." }),
+        form])
+    ]);
+  }
   function ongletReglages() { return ONGLETS_REGLAGES.filter(function (x) { return x.id === S.rubrique; })[0] || ONGLETS_REGLAGES[0]; }
   function ligneReglage(titre, texte, controle) {
     return el("li", { class: "ligne-reglage" }, [el("div", {}, [el("b", { text: titre }), texte ? el("span", { text: texte }) : null]), controle || null]);
@@ -4777,6 +4837,7 @@
     else if (o.id === "boites") f.appendChild(sectionBoitesMail());
     else if (o.id === "signatures") f.appendChild(sectionSignatures());
     else if (o.id === "victor") { f.appendChild(sectionVictor()); f.appendChild(sectionWispr()); }
+    else if (o.id === "partage") f.appendChild(sectionPartage());
     return f;
   }
 
@@ -4846,6 +4907,7 @@
     if (!db) return;
     var a = activite(S.route);
     if (S.route && !a && S.route !== "reglages" && S.route !== "boite" && S.route !== "taches" && S.route !== "agenda" && S.route !== "mails" && S.route !== "recherche" && S.route !== "reponses") S.route = "";
+    if (S.invite && (ROUTES_MAILS.indexOf(S.route) >= 0 || S.route === "reglages" || (a && S.rubrique === "mails"))) { S.route = a ? a.id : ""; S.rubrique = ""; a = activite(S.route); }
     // Un redessin (temps réel, relecture toutes les 5 min) ne doit pas faire remonter les listes qui défilent.
     var cote = document.querySelector(".cote"), coteScroll = cote ? cote.scrollTop : 0, defilements = memoriserDefilements();
     dessinerNav();
@@ -5022,9 +5084,23 @@
     if (canal) { db.removeChannel(canal); canal = null; }
   }
   var afficheDepuisCache = false, cockpitOuvert = false;
+  // Membres du cockpit : le propriétaire voit tout ; un invité (ex. Yannick pour Harnes) ne voit que ses projets.
+  // Les règles de la base font la vraie séparation ; ici on retire seulement ce qu'un invité ne peut pas utiliser.
+  function chargerMembres() {
+    return Promise.all([db.rpc("est_proprietaire"), db.from("membres").select("user_id, nom, role, activites"), db.auth.getSession()]).then(function (r) {
+      S.invite = r[0].data === false;
+      S.membres = r[1].data || [];
+      S.moi = r[2].data && r[2].data.session ? r[2].data.session.user.id : null;
+      document.documentElement.classList.toggle("mode-invite", S.invite);
+      var nomEspace = document.querySelector(".espace-nom small");
+      if (nomEspace && S.invite) nomEspace.textContent = nomMembre(S.moi) || "Invité";
+    }).catch(function () { S.invite = false; S.membres = []; });
+  }
+  function nomMembre(id) { var m = (S.membres || []).filter(function (x) { return x.user_id === id; })[0]; return m ? (m.nom || "Membre") : null; }
   function ouvrirCockpit() {
     if (cockpitOuvert) return;
     cockpitOuvert = true;
+    chargerMembres().then(function () { if (S.invite) dessiner(); });
     ecranConnexion.hidden = true; barre.hidden = false; app.hidden = false;
     if (afficheDepuisCache) { chargerTout().then(function (change) { if (change && !enSaisie()) dessinerFond(); abonner(); }); return; }
     app.textContent = "";

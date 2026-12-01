@@ -10,6 +10,7 @@ import { jetonAcces, jetonMicrosoft, minuitParis, peutRegler, type Compte } from
 import { connexionImap, enTete } from "../_partage/mails.ts";
 import { messageHtml } from "../_partage/reponses.ts";
 import { base64Lignes, enteteUtf8, envoyerSmtp } from "../_partage/smtp.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cle-synchro",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -176,7 +177,7 @@ Deno.serve(async (req) => {
   const db = createClient(SUPABASE, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const parCle = !!Deno.env.get("CLE_SYNCHRO") && req.headers.get("x-cle-synchro") === Deno.env.get("CLE_SYNCHRO");
   if (!parCle) {
-    const { data: u } = await db.auth.getUser((req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+    const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
     if (!u?.user) return json({ erreur: "non autorisé" }, 401);
   }
   const b = await req.json().catch(() => ({}));

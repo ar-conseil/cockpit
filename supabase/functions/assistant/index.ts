@@ -10,6 +10,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.4.0";
 import { jetonAcces, type Compte } from "../_partage/fournisseurs.ts";
 import { rangerMail as rangerMailPartage } from "../_partage/ranger.ts";
 import { notifier } from "../_partage/notifier.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const db = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -164,7 +165,7 @@ Deno.serve(async (req) => {
   let auth = req.headers.get("authorization") ?? "";
   const cleWispr = Deno.env.get("CLE_WISPR") ?? "", parWispr = !!cleWispr && req.headers.get("x-cle-wispr") === cleWispr;
   if (!parWispr) {
-    const { data: u } = await db.auth.getUser(auth.replace(/^Bearer\s+/i, ""));
+    const { data: u } = await proprietaire(db, auth.replace(/^Bearer\s+/i, ""));
     if (!u?.user) return json({ erreur: "non autorisé" }, 401);
   } else auth = "";
   const corps = await req.json().catch(() => ({}));

@@ -41,27 +41,58 @@ Deno.serve(async (req) => {
         .replace(/\b(sas|sasu|sarl|eurl|sa|sci|groupe|ets|etablissements)\b/g, "").replace(/[^a-z0-9]+/g, "");
       const parNom = new Map(club.entreprises.map((e) => [cle(e.nom), e]));
       const { data: fiches } = await db.from("clients").select("id, nom, etape, donnees").eq("activite_id", PROJET);
+      // Rapprochement (2 décembre 2026) : 1. entreprise choisie à la main dans la fiche (donnees.appli_nom) ;
+      // 2. même nom (raison sociale comprise) ; 3. un nom contient l'autre, ou même premier mot, à condition
+      // qu'une seule entreprise et une seule fiche correspondent (sinon on laisse le choix à la main).
+      const mot1 = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+        .replace(/\b(sas|sasu|sarl|eurl|sa|sci|groupe|ets|etablissements|le|la|les|l|cabinet|societe|ste)\b/g, " ").split(/[^a-z0-9]+/).filter((x) => x.length >= 4)[0] ?? "";
+      // deno-lint-ignore no-explicit-any
+      const nomsFiche = (f: any) => [f.nom, f.donnees?.entreprise?.nom].filter(Boolean) as string[];
+      const proches = (n: string, e: string) => {
+        const a = cle(n), b = cle(e);
+        return (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))) || (mot1(n) !== "" && mot1(n) === mot1(e));
+      };
+      const lien = new Map<string, string>();   // fiche -> clé de l'entreprise de l'appli
+      for (const f of fiches ?? []) {
+        const manuel = f.donnees?.appli_nom ? cle(f.donnees.appli_nom) : "";
+        if (manuel && parNom.has(manuel)) { lien.set(f.id, manuel); continue; }
+        const exact = nomsFiche(f).map(cle).find((x) => parNom.has(x));
+        if (exact) lien.set(f.id, exact);
+      }
+      const pris = new Set(lien.values());
+      for (const f of fiches ?? []) {
+        if (lien.has(f.id) || f.donnees?.appli_nom) continue;
+        const cands = club.entreprises.filter((e) => !pris.has(cle(e.nom)) && nomsFiche(f).some((n) => proches(n, e.nom)));
+        if (cands.length !== 1) continue;
+        const rivales = (fiches ?? []).filter((g) => !lien.has(g.id) && nomsFiche(g).some((n) => proches(n, cands[0].nom)));
+        if (rivales.length === 1) { lien.set(f.id, cle(cands[0].nom)); pris.add(cle(cands[0].nom)); }
+      }
       const vus = new Set<string>();
       let maj = 0;
       for (const f of fiches ?? []) {
         // deno-lint-ignore no-explicit-any
         const d = (f.donnees ?? {}) as Record<string, any>;
-        const candidats = [f.nom, d.entreprise?.nom].filter(Boolean).map((x: string) => cle(x));
-        const k = candidats.find((x) => parNom.has(x));
+        const k = lien.get(f.id);
         const e = k ? parNom.get(k)! : null;
         if (k) vus.add(k);
         const signe = /sign|factur|encaiss/i.test(f.etape ?? "");
         if (signe) appli.signes++;
         if (e && e.comptes > 0 && signe) appli.dans_appli++;
         if (e && e.places_prochain > 0 && signe) appli.inscrits++;
-        const nouveau = e ? { dans_appli: true, comptes: e.comptes, places_vip: e.places_vip, places_prochain: e.places_prochain, match: club.match?.nom ?? null, debut: club.match?.debut ?? null }
+        const nouveau = e ? { dans_appli: e.comptes > 0, comptes: e.comptes, places_vip: e.places_vip, places_prochain: e.places_prochain, match: club.match?.nom ?? null, debut: club.match?.debut ?? null }
           : signe ? { dans_appli: false, comptes: 0, places_prochain: 0, match: club.match?.nom ?? null, debut: club.match?.debut ?? null } : null;
         if (JSON.stringify(d.appli ?? null) === JSON.stringify(nouveau)) continue;
         const donnees = { ...d }; if (nouveau) donnees.appli = nouveau; else delete donnees.appli;
         await db.from("clients").update({ donnees }).eq("id", f.id); maj++;
       }
-      bilan.appli = { match: club.match?.nom ?? null, fiches_mises_a_jour: maj, ...appli,
-        sans_fiche: club.entreprises.filter((e) => !vus.has(cle(e.nom))).map((e) => e.nom) };
+      const sansFiche = club.entreprises.filter((e) => !vus.has(cle(e.nom))).map((e) => e.nom).sort((x, y) => x.localeCompare(y, "fr"));
+      bilan.appli = { match: club.match?.nom ?? null, fiches_mises_a_jour: maj, ...appli, sans_fiche: sansFiche };
+      // Pour la fiche : entreprises de l'appli que la synchro n'a pas reconnues (choix à la main), et le prochain match
+      const { data: act } = await db.from("activites").select("reglages").eq("id", PROJET).single();
+      const appliClub = { match: club.match?.nom ?? null, debut: club.match?.debut ?? null, sans_fiche: sansFiche };
+      if (JSON.stringify(act?.reglages?.appli_club ?? null) !== JSON.stringify(appliClub)) {
+        await db.from("activites").update({ reglages: { ...(act?.reglages ?? {}), appli_club: appliClub } }).eq("id", PROJET);
+      }
     } catch (e) { bilan.appli = { erreur: e instanceof Error ? e.message : String(e) }; }
   } else bilan.appli = "lien avec l'appli du club pas encore posé";
 

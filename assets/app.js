@@ -1861,24 +1861,26 @@
     }
     var mode = o.mode || "nouveau", m = o.m || null, d = o.d || {}, boites = listeBoites(), moi = miennes();
     var de = el("select", { "aria-label": "Envoyer depuis" }, boites.map(function (x) { return el("option", { value: x.email, text: x.nom + " · " + x.email }); }));
-    de.value = m ? m.ref.boite : (B.boite !== "tout" ? B.boite : boites[0].email);
+    de.value = m ? m.ref.boite : o.de || (B.boite !== "tout" ? B.boite : boites[0].email);
     var expediteur = courriels(d.de || (m && m.de))[0] || "";
     var pasMoi = function (l) { return l.filter(function (x, i) { return moi.indexOf(x) < 0 && l.indexOf(x) === i; }); };
     var versA = [], versCc = [];
     if (mode === "repondre") versA = moi.indexOf(expediteur) >= 0 ? courriels(d.a || (m && m.a)) : [expediteur];
     if (mode === "repondre_tous") { versA = pasMoi([expediteur].concat(courriels(d.a || (m && m.a)))); versCc = pasMoi(courriels(d.cc)).filter(function (x) { return versA.indexOf(x) < 0; }); }
     if (mode === "brouillon") { versA = courriels(d.a); versCc = courriels(d.cc); }
+    if (mode === "nouveau" && o.a) versA = courriels(o.a); // mail préparé (ex. envoi d'une facture)
     var objetOrigine = d.objet || (m && m.objet) || "";
     var objetInitial = mode === "repondre" || mode === "repondre_tous" ? (/^\s*(re|rép|réf)\s*:/i.test(objetOrigine) ? objetOrigine : "Re: " + objetOrigine)
-      : mode === "transferer" ? (/^\s*(tr|fwd?)\s*:/i.test(objetOrigine) ? objetOrigine : "Tr : " + objetOrigine) : mode === "brouillon" ? objetOrigine : "";
+      : mode === "transferer" ? (/^\s*(tr|fwd?)\s*:/i.test(objetOrigine) ? objetOrigine : "Tr : " + objetOrigine) : mode === "brouillon" ? objetOrigine : o.objet || "";
     var champ = function (val, place, label) { return el("input", { type: "text", value: val, placeholder: place, "aria-label": label, list: "redaction-contacts", autocomplete: "off" }); };
     var a = champ(versA.join(", "), "Destinataires (séparés par une virgule)", "À");
     var cc = champ(versCc.join(", "), "Copie", "Cc"), cci = champ("", "Copie cachée", "Cci");
     var objet = el("input", { type: "text", value: objetInitial, placeholder: "Objet", "aria-label": "Objet" });
     var texte = el("textarea", { rows: "12", placeholder: "Ton message… (la signature de la boîte est ajoutée automatiquement)", "aria-label": "Message" });
     if (mode === "brouillon") texte.value = d.texte || "";
+    if (mode === "nouveau" && o.texte) texte.value = o.texte;
     var contacts = el("datalist", { id: "redaction-contacts" }), info = el("p", { class: "redaction-info" });
-    var pieces = [], listePieces = el("ul", { class: "redaction-pieces" });
+    var pieces = (o.pieces || []).slice(), listePieces = el("ul", { class: "redaction-pieces" });
     var fichier = el("input", { type: "file", multiple: true, hidden: true, onchange: function () { ajouterFichiers(fichier.files); fichier.value = ""; } });
     var brouillonId = null, pret = Promise.resolve(), change = false;
     if (mode === "brouillon" && m) pret = appelMessagerie({ action: "brouillon_de", boite: m.ref.boite, id: m.ref.id, dossier: m.dossier })
@@ -1958,6 +1960,7 @@
       occupe(true); envoyer.textContent = "Envoi…";
       pret.then(function () { return appelMessagerie(corps("envoyer")); }).then(function () {
         fermer(); signaler("Envoyé depuis " + nomBoite(de.value));
+        if (o.apresEnvoi) o.apresEnvoi({ a: a.value, objet: objet.value, boite: de.value });
         if (["brouillons", "envoyes"].indexOf(typeActuel()) >= 0) chargerBoite();
       }).catch(function (e) { occupe(false); envoyer.textContent = "Envoyer"; majInfo("Non envoyé : " + e.message); });
     } }, [
@@ -2382,7 +2385,7 @@
       avecClients ? { id: "clients", nom: r.titre_clients || "Clients", icone: "clients" } : null,
       r.recommandations ? { id: "recos", nom: "Recommandations", icone: "recos" } : null,
       r.production ? { id: "production", nom: "Production", icone: "factures" } : null, // Evoa : la production est la facturation
-      r.factures && !r.production ? { id: "factures", nom: "Factures", icone: "factures" } : null,
+      r.factures && !r.production ? { id: "factures", nom: FACTURATION[a.id] ? "Facturation" : "Factures", icone: "factures" } : null,
       kpisProjet(a).length ? { id: "chiffres", nom: "Chiffres", icone: "chiffres" } : null,
       { id: "notes", nom: "Notes", icone: "notes" }
     ].filter(Boolean);
@@ -3552,6 +3555,209 @@
     db.from("factures").update(maj).eq("id", f.id).then(verifier);
     dessiner();
   }
+  // ---------- Facturation dans Tiime (Berkay, Wealthy) : la facture est faite par Tiime, le mail part de la boîte perso ----------
+  // Modèles par défaut (sans donnée personnelle : destinataires et textes propres à Antonin sont dans activites.reglages.facturation).
+  var FACTURATION = {
+    berkay: { client: "berkay", parAffaire: true, tva: "TVA 20 %, comme les factures Berkay précédentes",
+      objet: "Commission d'apporteur d'affaire - {affaire}",
+      ligne: "Commission d’apporteur d’affaires Acquisition d’un immeuble (conformément aux conditions convenues)",
+      mail_objet: "FACTURE {PRENOM}",
+      mail_texte: "Bonjour,\n\nComme convenu, je t'envoie ci-jointe la facture n°{numero} correspondant à ma commission d'apporteur d'affaires sur l'acquisition de l'immeuble de {affaire}.\n\nMontant : {ht} HT, soit {ttc} TTC.\n\nLe règlement est à réception, par virement sur le compte indiqué sur la facture.\n\nMerci encore pour ta confiance sur ce dossier. N'hésite pas si tu as la moindre question.\n\nBien à toi," },
+    wealthy: { client: "wealthy", parMois: true, tva: "TVA non facturée (opération exonérée), comme les factures Wealthy précédentes",
+      objet: "Commission d’intermédiation",
+      ligne: "Présentation, constitution du dossier, accompagnement à la souscription Période de prestation : du {debut} au {fin}",
+      mail_objet: "FACTURE {MOIS}",
+      mail_texte: "Bonjour,\n\nTu trouveras ci-joint ma facture correspondant aux prestations réalisées en {mois} {annee}.\n\nN’hésite pas si tu as la moindre question ou besoin de précisions.\n\nÀ bientôt,\n\nAntonin" }
+  };
+  var MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  function modeleFacturation(a) { var m = FACTURATION[a.id]; return m ? Object.assign({}, m, reglages(a).facturation || {}) : null; }
+  function euros(v) { return new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(+v || 0) + " €"; }
+  function remplir(modele, v) { return String(modele || "").replace(/\{(\w+)\}/g, function (t, k) { return v[k] != null ? v[k] : t; }); }
+  function appelFacturer(corps) {
+    return db.functions.invoke("facturer", { body: corps }).then(function (r) {
+      if (r.error && r.error.context && typeof r.error.context.json === "function") return r.error.context.json().then(function (j) { throw new Error(j.erreur || r.error.message); });
+      if (r.error) throw r.error;
+      if (r.data && r.data.erreur) throw new Error(r.data.erreur);
+      return r.data;
+    });
+  }
+  function urlPdf(b64) {
+    var bin = atob(b64), oct = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([oct], { type: "application/pdf" }));
+  }
+  var dlgFacture = null;
+  function ouvrirFacturation(a) {
+    var mod = modeleFacturation(a);
+    if (!mod) return;
+    if (!dlgFacture) {
+      dlgFacture = el("dialog", { class: "redaction facturation", "aria-label": "Nouvelle facture" });
+      dlgFacture.addEventListener("cancel", function (ev) { ev.preventDefault(); if (dlgFacture.quitter) dlgFacture.quitter(); });
+      document.body.appendChild(dlgFacture);
+    }
+    var dlg = dlgFacture, brouillon = null, url = null, valeurs = null;
+    var auj = new Date(), moisDefaut = auj.getDate() >= 20 ? auj : new Date(auj.getFullYear(), auj.getMonth() - 1, 1);
+    var cAffaire = el("input", { type: "text", list: "facturation-affaires", placeholder: "ex. Prénom NOM de l'investisseur", "aria-label": "Affaire" });
+    var affaires = el("datalist", { id: "facturation-affaires" }, S.clients.filter(function (c) { return c.activite_id === a.id; }).map(function (c) { return el("option", { value: c.nom }); }));
+    var cMois = el("input", { type: "month", value: moisDefaut.getFullYear() + "-" + pad(moisDefaut.getMonth() + 1), "aria-label": "Mois facturé" });
+    var cObjet = el("input", { type: "text", "aria-label": "Objet de la facture" });
+    var cLigne = el("textarea", { rows: "3", "aria-label": "Désignation" });
+    var cMontant = el("input", { type: "number", step: "0.01", min: "0", placeholder: "0,00", "aria-label": "Montant HT" });
+    var cDate = el("input", { type: "date", value: isoJour(auj), "aria-label": "Date d'émission" });
+    var info = el("p", { class: "redaction-info" });
+    var periode = function () {
+      var p = (cMois.value || "").split("-"), an = +p[0], mo = +p[1];
+      if (!an || !mo) return null;
+      var fin = new Date(an, mo, 0);
+      return { debut: "01/" + pad(mo) + "/" + an, fin: pad(fin.getDate()) + "/" + pad(mo) + "/" + an, mois: MOIS_FR[mo - 1], annee: String(an) };
+    };
+    var vars = function () {
+      var p = periode() || {}, aff = cAffaire.value.trim();
+      return { affaire: aff, PRENOM: (aff.split(/\s+/)[0] || "").toUpperCase(), debut: p.debut, fin: p.fin,
+        mois: p.mois ? p.mois.charAt(0).toUpperCase() + p.mois.slice(1) : "", MOIS: (p.mois || "").toUpperCase(), annee: p.annee || "" };
+    };
+    var auto = { objet: true, ligne: true };
+    var majAuto = function () {
+      var v = vars();
+      if (auto.objet) cObjet.value = remplir(mod.objet, v).replace(/\s+-\s*$/, "");
+      if (auto.ligne) cLigne.value = remplir(mod.ligne, v);
+    };
+    cObjet.addEventListener("input", function () { auto.objet = false; });
+    cLigne.addEventListener("input", function () { auto.ligne = false; });
+    cAffaire.addEventListener("input", majAuto); cMois.addEventListener("input", majAuto);
+    majAuto();
+    var corps = el("div", { class: "facturation-corps" });
+    var titre = el("b", { text: "Nouvelle facture " + a.nom });
+    var fermer = function () { dlg.quitter = null; if (url) URL.revokeObjectURL(url); dlg.close(); };
+    var abandonner = function () {
+      if (brouillon) { var id = brouillon; brouillon = null; appelFacturer({ action: "supprimer", id: id }).catch(function (e) { signaler("Brouillon Tiime non supprimé : " + e.message); }); }
+      fermer();
+    };
+    dlg.quitter = abandonner;
+    var ligneChamp = function (label, champ) { return el("label", { class: "redaction-champ" }, [el("span", { text: label }), champ]); };
+
+    // Étape 1 : la saisie
+    function etapeSaisie() {
+      titre.textContent = "Nouvelle facture " + a.nom;
+      corps.textContent = "";
+      corps.appendChild(el("form", { class: "facturation-form", onsubmit: function (ev) {
+        ev.preventDefault();
+        var prix = +cMontant.value;
+        if (mod.parAffaire && !cAffaire.value.trim()) { info.textContent = "Indique l'affaire (le nom de l'investisseur)."; cAffaire.focus(); return; }
+        if (!(prix > 0)) { info.textContent = "Indique le montant HT."; cMontant.focus(); return; }
+        valeurs = vars();
+        info.textContent = "Tiime prépare le brouillon…";
+        ev.target.querySelector("button[type=submit]").disabled = true;
+        appelFacturer({ action: "brouillon", client: mod.client, titre: cObjet.value.trim(), ligne: cLigne.value.trim(), prix: prix, date: cDate.value })
+          .then(function (r) { brouillon = r.facture.id; etapeApercu(r); })
+          .catch(function (e) { info.textContent = "Brouillon non créé : " + e.message; ev.target.querySelector("button[type=submit]").disabled = false; });
+      } }, [
+        mod.parAffaire ? ligneChamp("Affaire", cAffaire) : null, mod.parAffaire ? affaires : null,
+        mod.parMois ? ligneChamp("Mois", cMois) : null,
+        ligneChamp("Objet", cObjet),
+        ligneChamp("Désignation", cLigne),
+        el("div", { class: "rangee champs" }, [
+          el("label", {}, [el("span", { text: "Montant HT €" }), cMontant]),
+          el("label", {}, [el("span", { text: "Date d'émission" }), cDate])]),
+        el("p", { class: "vide", text: mod.tva + ". Client, adresse, IBAN et mentions repris de la dernière facture dans Tiime." }),
+        info,
+        el("footer", { class: "redaction-pied" }, [
+          el("button", { type: "button", class: "btn-contour", text: "Annuler", onclick: abandonner }),
+          el("span", { class: "redaction-espace" }),
+          el("button", { type: "submit", class: "btn-plein", text: "Voir l'aperçu" })])
+      ]));
+      info.textContent = "Rien n'est validé à cette étape : Tiime fait un brouillon, sans numéro.";
+      (mod.parAffaire ? cAffaire : cMontant).focus();
+    }
+    // Étape 2 : l'aperçu du brouillon Tiime
+    function etapeApercu(r) {
+      if (url) URL.revokeObjectURL(url);
+      url = urlPdf(r.pdf);
+      titre.textContent = "Aperçu (brouillon Tiime)";
+      corps.textContent = "";
+      var valider = el("button", { type: "button", class: "btn-plein", text: "Valider la facture" });
+      var corriger = el("button", { type: "button", class: "btn-contour", text: "Corriger" });
+      corps.appendChild(el("iframe", { class: "facturation-pdf", src: url, title: "Aperçu de la facture" }));
+      corps.appendChild(info);
+      info.textContent = "Total : " + euros(r.facture.ht) + " HT, " + euros(r.facture.ttc) + " TTC. En validant, Tiime donne le numéro définitif : la facture ne pourra plus être supprimée (seulement annulée par un avoir).";
+      corps.appendChild(el("footer", { class: "redaction-pied" }, [
+        el("button", { type: "button", class: "btn-contour", text: "Abandonner", onclick: abandonner }), corriger,
+        el("span", { class: "redaction-espace" }), valider]));
+      corriger.onclick = function () {
+        var id = brouillon; brouillon = null;
+        appelFacturer({ action: "supprimer", id: id }).catch(function () { /* brouillon resté dans Tiime : sans numéro, sans conséquence */ });
+        etapeSaisie();
+      };
+      valider.onclick = function () {
+        valider.disabled = true; corriger.disabled = true; valider.textContent = "Validation…";
+        appelFacturer({ action: "valider", id: brouillon }).then(function (v) {
+          brouillon = null; dlg.quitter = fermer;
+          if (v.ligne) { S.factures = S.factures.filter(function (x) { return x.id !== v.ligne.id; }); S.factures.unshift(v.ligne); dessiner(); }
+          etapeFinale(v);
+        }).catch(function (e) { valider.disabled = false; corriger.disabled = false; valider.textContent = "Valider la facture"; info.textContent = "Non validée : " + e.message; });
+      };
+    }
+    // Étape 3 : facture validée, mail prêt
+    function etapeFinale(v) {
+      if (url) URL.revokeObjectURL(url);
+      url = urlPdf(v.pdf);
+      var f = v.facture, n = f.numero;
+      var nomFichier = "Facture_" + String(n).padStart(6, "0") + "_AR_CONSEIL_" + String(f.client || a.nom).toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "") + ".pdf";
+      titre.textContent = "Facture n° " + n + " validée";
+      corps.textContent = "";
+      corps.appendChild(el("iframe", { class: "facturation-pdf", src: url, title: "Facture n° " + n }));
+      info.textContent = "La facture est dans Tiime et dans la rubrique Factures. Le mail est prêt : tu le relis, puis tu cliques sur Envoyer.";
+      corps.appendChild(info);
+      var preparer = function () {
+        var x = Object.assign({}, valeurs || {}, { numero: n, ht: euros(f.ht), ttc: euros(f.ttc) });
+        var piece = { nom: nomFichier, type: "application/pdf", taille: Math.round(v.pdf.length * 3 / 4), contenu: v.pdf };
+        fermer();
+        ecrireMail({ mode: "nouveau", de: BOITES.gmail.email, a: mod.mail_a || "", objet: remplir(mod.mail_objet, x), texte: remplir(mod.mail_texte, x), pieces: [piece],
+          apresEnvoi: function (envoi) {
+            var ligne = v.ligne && S.factures.filter(function (y) { return y.id === v.ligne.id; })[0];
+            if (ligne) majFacture(ligne, { notes: ((ligne.notes || "") + " Envoyée le " + fmt(new Date(), { day: "numeric", month: "long" }) + " à " + envoi.a + ".").trim() }, a);
+            // Le destinataire est retenu pour la prochaine facture
+            if (!mod.mail_a && envoi.a) {
+              var r = Object.assign({}, a.reglages || {}); r.facturation = Object.assign({}, r.facturation || {}, { mail_a: envoi.a });
+              a.reglages = r; db.from("activites").update({ reglages: r }).eq("id", a.id).then(verifier);
+            }
+          } });
+      };
+      corps.appendChild(el("footer", { class: "redaction-pied" }, [
+        el("a", { class: "btn-contour", href: url, download: nomFichier, text: "Télécharger le PDF" }),
+        el("span", { class: "redaction-espace" }),
+        el("button", { type: "button", class: "btn-contour", text: "Fermer", onclick: fermer }),
+        el("button", { type: "button", class: "btn-plein", text: "Préparer le mail", onclick: preparer })]));
+    }
+    dlg.textContent = "";
+    dlg.appendChild(el("div", { class: "redaction-form" }, [
+      el("header", { class: "redaction-haut" }, [titre,
+        el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Fermer", text: "×", onclick: function () { dlg.quitter(); } })]),
+      corps]));
+    if (!dlg.open) dlg.showModal();
+    etapeSaisie();
+  }
+  // Modèle du mail d'envoi, modifiable (destinataire, objet, texte), gardé dans activites.reglages.facturation
+  function reglagesMailFacture(a) {
+    var mod = modeleFacturation(a);
+    var cA = el("input", { type: "text", value: mod.mail_a || "", placeholder: "Adresse du destinataire", "aria-label": "Destinataire" });
+    var cO = el("input", { type: "text", value: mod.mail_objet, "aria-label": "Objet du mail" });
+    var cT = el("textarea", { rows: "9", "aria-label": "Texte du mail" }); cT.value = mod.mail_texte;
+    var form = el("form", { class: "fiche facturation-modele" }, [
+      el("label", {}, [el("span", { text: "Destinataire" }), cA]),
+      el("label", {}, [el("span", { text: "Objet" }), cO]),
+      el("label", {}, [el("span", { text: "Texte (la signature de la boîte est ajoutée toute seule)" }), cT]),
+      el("p", { class: "vide", text: "Mots remplacés : {numero}, {ht}, {ttc}" + (FACTURATION[a.id].parAffaire ? ", {affaire}, {PRENOM}" : ", {mois}, {MOIS}, {annee}") + "." }),
+      el("div", { class: "rangee" }, [el("button", { type: "submit", class: "btn-plein", text: "Enregistrer le modèle" })])]);
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var r = Object.assign({}, a.reglages || {});
+      r.facturation = Object.assign({}, r.facturation || {}, { mail_a: cA.value.trim(), mail_objet: cO.value.trim() || FACTURATION[a.id].mail_objet, mail_texte: cT.value.trim() || FACTURATION[a.id].mail_texte });
+      a.reglages = r;
+      db.from("activites").update({ reglages: r }).eq("id", a.id).then(verifier).then(function () { signaler("Modèle du mail enregistré"); });
+    });
+    return el("details", { class: "facturation-reglages" }, [el("summary", { text: "Modèle du mail d'envoi" }), form]);
+  }
   function sectionFactures(a) {
     var liste = facturesDe(a).sort(function (x, y) {
       var ordre = { "a-emettre": 0, "emise": 1, "payee": 2, "annulee": 3 };
@@ -3584,14 +3790,16 @@
       el("tbody", {}, lignes)
     ])]) : el("p", { class: "vide", text: "Aucune facture pour l'instant." });
     return el("section", { class: "section", id: "s-factures" }, [
-      el("div", { class: "entete" }, [el("h2", { text: "Factures" }), el("p", { class: "aside", text: "prochain numéro : " + numeroSuivant() })]),
+      el("div", { class: "entete" }, [el("h2", { text: FACTURATION[a.id] ? "Facturation" : "Factures" }),
+        FACTURATION[a.id] ? el("button", { type: "button", class: "btn-plein", text: "Faire une facture", onclick: function () { ouvrirFacturation(a); } })
+          : el("p", { class: "aside", text: "prochain numéro : " + numeroSuivant() })]),
       el("div", { class: "resume-factures" }, [
         el("div", {}, [el("span", { class: "etiquette", text: "À émettre" }), el("b", { text: argent(r.aEmettre) })]),
         el("div", { class: r.nbRetard ? "alerte" : "" }, [el("span", { class: "etiquette", text: "À encaisser" }), el("b", { text: argent(r.attente) }),
           r.nbRetard ? el("small", { text: "dont " + argent(r.retard) + " en retard (" + r.nbRetard + ")" }) : null]),
         el("div", {}, [el("span", { class: "etiquette", text: "Encaissé en " + new Date().getFullYear() }), el("b", { text: argent(r.paye) })])
       ]),
-      tableau, ajout
+      tableau, FACTURATION[a.id] ? reglagesMailFacture(a) : ajout
     ]);
   }
   function formFacture(f, a) {

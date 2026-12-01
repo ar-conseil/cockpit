@@ -2209,3 +2209,19 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .filtre-personnes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; width: fit-content; max-width: 100%; }
 .puce-personne i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--m); margin-right: 6px; }
 .puce-personne.actif { box-shadow: inset 0 0 0 1.5px var(--m, var(--encre)); }
+
+/* Facturation dans Tiime : fenêtre en trois étapes, saisie, aperçu, facture validée */
+.facturation { width: min(820px, 100vw); }
+.facturation .redaction-champ { grid-template-columns: 110px minmax(0, 1fr); }
+.facturation .redaction-champ textarea { grid-column: 2; min-height: 0; padding: 9px 0; font-size: 14px; }
+.facturation .rangee.champs { padding: 10px 18px; }
+.facturation .vide { padding: 0 18px; margin: 0 0 8px; }
+.facturation-pdf { display: block; width: 100%; height: min(70vh, 760px); border: 0; border-bottom: 1px solid var(--filet); background: #fff; }
+.facturation .redaction-pied a.btn-contour { display: inline-flex; align-items: center; text-decoration: none; }
+.entete .btn-plein { margin-left: auto; }
+.facturation-reglages { margin-top: 18px; }
+.facturation-reglages summary { cursor: pointer; color: var(--encre-3); font-size: 13.5px; }
+.facturation-reglages .fiche { margin-top: 10px; display: grid; gap: 10px; }
+.facturation-reglages label { display: grid; gap: 4px; }
+.facturation-reglages label span { font-size: 12.5px; color: var(--encre-3); }
+@media (max-width: 640px) { .facturation-pdf { height: 60dvh; } .facturation .redaction-champ { grid-template-columns: 84px minmax(0, 1fr); } }

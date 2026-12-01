@@ -2635,7 +2635,7 @@
         el("div", { class: "groupe-choix" }, [["tous", "Tous"], ["partenaires", "Partenaires"], ["prospects", "Prospects"]].map(function (x) {
           return bouton(x[0], x[1], filtre === x[0], function () { S.filtrePart = x[0]; dessiner(); });
         })),
-        el("div", { class: "groupe-choix" }, [["financier", "Financiers"], ["services", "En services"]].map(function (x) {
+        el("div", { class: "groupe-choix" }, [["financier", "Financiers"], ["services", "Services"]].map(function (x) {
           return bouton(x[0], x[1], nature === x[0], function () { S.filtreNature = nature === x[0] ? "" : x[0]; dessiner(); });
         })),
         el("div", { class: "groupe-choix" }, [bouton("relance", "À relancer", aRelancer, function () { S.filtreRelance = !aRelancer; dessiner(); })])
@@ -2790,7 +2790,7 @@
     return el("div", { class: "a-faire-partenaires", style: "--c:" + a.couleur }, [el("p", { class: "etiquette", text: "À faire" }), el("div", { class: "a-faire-grille" }, groupes)]);
   }
   // Nature du partenariat : argent versé (financier), prestations ou produits fournis au club (services), ou les deux
-  var NATURES = { financier: "Financier", services: "En services", mixte: "Mixte" };
+  var NATURES = { financier: "Financier", services: "Services", mixte: "Mixte" };
   function natureDe(c) { var n = (c.donnees || {}).nature; return n === "services" || n === "mixte" ? n : n === "financier" || estSigne(c) ? "financier" : ""; }
   function jamaisContacte(c) { return !estAbandonne(c) && !dernierEchange(c) && !c.prochaine_action_le; }
   // À relancer : relance prévue arrivée à échéance, ou personne n'a encore noté d'échange avec lui

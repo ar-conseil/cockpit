@@ -1974,3 +1974,92 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 /* Choix du mot de passe (première connexion d'un invité, mot de passe oublié) */
 #form-mdp h1 { font-size: clamp(26px, 7vw, 34px); line-height: 1.1; margin-bottom: 14px; }
 #form-mdp .logo-mdp { width: 56px; height: 56px; border-radius: 14px; margin-bottom: 18px; }
+
+/* ---------- Suivi des partenaires (Harnes) : bandeau À faire, liste épurée, fiche sur le côté ---------- */
+.a-faire-partenaires { margin: 4px 0 18px; padding: 14px 16px 16px; border: 1px solid var(--filet); border-radius: 14px; background: var(--blanc);
+  box-shadow: inset 3px 0 0 var(--c); }
+.a-faire-partenaires.calme { padding: 12px 16px; color: var(--encre-3); font-size: 14px; }
+.a-faire-partenaires.calme p { margin: 0; }
+.a-faire-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 22px; margin-top: 6px; }
+.a-faire-titre { margin: 0 0 6px; font-size: 13px; color: var(--encre-2); }
+.a-faire-titre b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; font: 600 12px var(--mono);
+  background: color-mix(in srgb, var(--k, var(--c)) 14%, transparent); color: var(--k, var(--c)); margin-right: 4px; }
+.a-faire-groupe.relance { --k: #d0342c; } .a-faire-groupe.absent { --k: #b7791f; } .a-faire-groupe.fin { --k: #6a4fe0; } .a-faire-groupe.oubli { --k: #8f8c85; }
+.a-faire-groupe ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.a-faire-groupe li button { display: grid; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--encre); font: 500 14px var(--sans); }
+.a-faire-groupe li button:hover { background: var(--survol); }
+.a-faire-groupe li small { color: var(--encre-3); font-size: 12.5px; font-weight: 400; }
+.a-faire-groupe li.plus { padding: 4px 8px; font-size: 12.5px; color: var(--encre-3); }
+
+.liste-part-cadre { border: 1px solid var(--filet); border-radius: 14px; background: var(--blanc); overflow: hidden; }
+.ligne-part, .entete-part { display: grid; grid-template-columns: 36px minmax(160px, 2.2fr) 110px 100px 120px minmax(150px, 1.8fr) 120px; align-items: center; gap: 12px; }
+.entete-part { padding: 10px 16px; font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--encre-3); border-bottom: 1px solid var(--filet); }
+.entete-part .nb, .part-montant { text-align: right; }
+.liste-part { list-style: none; margin: 0; padding: 0; }
+.liste-part > li { border-bottom: 1px solid var(--filet); }
+.liste-part > li:last-child { border-bottom: 0; }
+.liste-part > li.vide { padding: 18px 16px; color: var(--encre-3); }
+.ligne-part { display: block; }
+.ligne-part-btn { display: grid; grid-template-columns: inherit; grid-template-columns: 36px minmax(160px, 2.2fr) 110px 100px 120px minmax(150px, 1.8fr) 120px; align-items: center; gap: 12px;
+  width: 100%; padding: 10px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: var(--encre); font: 400 14px var(--sans); transition: background .12s; }
+.ligne-part-btn:hover, .ligne-part.ouverte .ligne-part-btn { background: var(--survol); }
+.ligne-part.abandon { opacity: .55; }
+.part-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font: 600 12px var(--sans); letter-spacing: .02em;
+  background: color-mix(in srgb, var(--c) 12%, var(--blanc)); color: var(--c); }
+.part-nom { display: grid; min-width: 0; }
+.part-nom b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-nom small { color: var(--encre-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-montant { font: 500 13.5px var(--mono); }
+.part-action { display: grid; min-width: 0; font-size: 13.5px; color: var(--encre-2); }
+.part-action span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-action em { font-style: normal; font-size: 12.5px; color: var(--encre-3); }
+.part-action.retard em { color: #d0342c; font-weight: 600; } .part-action.auj em { color: #b7791f; font-weight: 600; }
+.part-etape { justify-self: start; padding: 3px 9px; border-radius: 999px; font: 500 12px var(--sans); white-space: nowrap; background: var(--survol); color: var(--encre-2); }
+.part-etape.signe { background: color-mix(in srgb, #1f8a4c 13%, transparent); color: #1f7a44; }
+.part-etape.perdu { background: transparent; color: var(--encre-3); text-decoration: line-through; }
+.presence { padding: 3px 9px; border-radius: 999px; font: 500 12px var(--sans); white-space: nowrap; }
+.presence.oui { background: color-mix(in srgb, #1f8a4c 13%, transparent); color: #1f7a44; }
+.presence.non { background: color-mix(in srgb, #b7791f 14%, transparent); color: #9a6516; }
+.pied-part { margin: 0; padding: 12px 16px; border-top: 1px solid var(--filet); font-size: 13.5px; color: var(--encre-3); }
+.pied-part b { font: 600 14px var(--mono); color: var(--encre); }
+
+.panneau-part-cadre { position: fixed; inset: 0; z-index: 60; }
+.panneau-voile { position: absolute; inset: 0; background: rgb(15 15 15 / .28); animation: fondu .2s ease; }
+.panneau-part { position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); display: flex; flex-direction: column; background: var(--papier);
+  border-left: 1px solid var(--filet); box-shadow: -24px 0 60px rgb(0 0 0 / .14); animation: glisse-panneau .25s var(--doux); }
+@keyframes glisse-panneau { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fondu { from { opacity: 0; } }
+.panneau-tete { display: flex; justify-content: space-between; gap: 12px; padding: calc(18px + env(safe-area-inset-top, 0px)) 22px 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 9%, var(--papier)), var(--papier)); }
+.panneau-tete h3 { margin: 2px 0 8px; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.panneau-tete .surtitre { margin: 0; font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); }
+.panneau-puces { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.panneau-montant { font: 600 13px var(--mono); padding: 3px 9px; border-radius: 999px; background: var(--survol); }
+.panneau-appli { font-size: 12px; color: var(--encre-3); padding: 3px 4px; }
+.fermer-panneau { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid var(--filet); border-radius: 10px; background: var(--blanc); cursor: pointer; font-size: 22px; line-height: 1; color: var(--encre-2); }
+.panneau-onglets { display: flex; gap: 4px; padding: 0 22px; border-bottom: 1px solid var(--filet); }
+.panneau-onglets button { border: 0; background: none; padding: 10px 10px 11px; font: 500 14px var(--sans); color: var(--encre-3); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.panneau-onglets button.actif { color: var(--encre); border-bottom-color: var(--c); font-weight: 600; }
+.panneau-corps { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px calc(28px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 14px; align-content: start; }
+.panneau-corps .champ-nom { display: none; }
+.noter-echange { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); }
+.noter-echange textarea { resize: vertical; }
+.noter-echange .etiquette { margin: 6px 0 0; }
+.raccourcis-dates { display: flex; flex-wrap: wrap; gap: 6px; }
+.noter-echange .btn-plein { justify-self: start; margin-top: 4px; }
+.contreparties { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.contreparties li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--blanc); border: 1px solid var(--filet); }
+.contreparties li.vide { border-style: dashed; color: var(--encre-3); background: none; }
+.contreparties label { flex: 1; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.contreparties li.faite label span { color: var(--encre-3); text-decoration: line-through; }
+.contreparties small { color: #1f7a44; font-size: 12px; white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .entete-part { display: none; }
+  .ligne-part-btn { grid-template-columns: 34px 1fr auto; grid-template-areas: "av nom etape" "av action montant" "av presence presence"; gap: 2px 10px; padding: 12px 14px; }
+  .part-avatar { grid-area: av; align-self: start; } .part-nom { grid-area: nom; } .part-etape { grid-area: etape; justify-self: end; }
+  .part-action { grid-area: action; } .part-montant { grid-area: montant; } .part-pack { display: none; }
+  .part-presence { grid-area: presence; } .part-presence:empty { display: none; }
+  .panneau-part { width: 100vw; border-left: 0; }
+  .panneau-part-cadre { z-index: 70; }
+}

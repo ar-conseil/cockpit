@@ -198,13 +198,17 @@ _partage/ranger.ts, envoyer depuis la bonne boîte avec sa signature HTML ; Outl
   boîte les a reçus (`peutRegler`).
 
 
-## Page Agenda (`#agenda`, touche A, 1er décembre 2026)
-Tous les agendas réunis (comptes Google, Outlook et adresses iCal), vues Semaine / Mois / Liste (Liste par défaut sur téléphone,
-préférence `cockpit.vue-agenda`). Boutons d'agenda pour masquer ou réafficher un agenda (`cockpit.agendas-masques`, sur l'appareil).
-Clic sur un créneau libre = nouveau rendez-vous ; clic sur un rendez-vous = fiche habituelle (modifier, supprimer) ; à la souris,
-glisser un rendez-vous le déplace (quarts d'heure, d'un jour à l'autre de la semaine) et tirer son bas change la fin : `agenda-ecrire`
-action « modifier » avec titre et lieu repris tels quels. Au doigt, pas de glisser (un appui ouvre la fiche). Agendas iCal : lecture seule.
-Le chargement couvre aussi le mois entier de la date choisie (`lireTout`). Onglet « Agenda » aussi dans la barre du bas du téléphone.
+## Agenda (`#agenda`, touche A, refait le 1er décembre 2026)
+Module `agendaComplet(opts)` dans app.js (classes `.agx-*`), utilisé par `#agenda` et par la rubrique `#<projet>/agenda`
+(`opts.projet` : seulement les agendas du projet ; c'est ce que voient les invités, sans les adresses des comptes).
+Panneau latéral (Nouveau rendez-vous, mini-calendrier, agendas groupés par compte avec case à cocher `cockpit.agendas-masques`,
+« À venir ») qui glisse sur téléphone ; vues Jour / Semaine / Mois / Planning (30 jours, défaut sur téléphone ; préférence
+`cockpit.vue-agenda`, l'ancienne valeur « liste » = planning). Une couleur par agenda (`couleurAgenda` : couleur du projet pour son
+premier agenda, sinon `PALETTE_AGENDAS`). Clic sur un rendez-vous = fiche rapide `.agx-fiche` (Rejoindre, Modifier, Supprimer).
+À la souris : glisser sur un créneau libre crée un rendez-vous de cette durée ; glisser un rendez-vous le déplace (quarts d'heure,
+d'un jour à l'autre) et tirer son bas change la fin : `agenda-ecrire` « modifier » avec titre et lieu repris tels quels. Au doigt :
+un appui crée une heure ou ouvre la fiche. Agendas iCal : lecture seule. Chevauchements : un rendez-vous s'élargit sur les colonnes
+libres, classe `serre` quand c'est étroit. Le chargement couvre le mois entier (`lireTout`). Onglet « Agenda » dans la barre du bas.
 
 ## Partenaires Harnes gérés dans le cockpit (1er décembre 2026)
 HubSpot n'est plus lu : `sync-harnes` ne fait plus que Billetweb, l'agenda des matchs et les chiffres. Rubrique `#harnes-volley/clients`

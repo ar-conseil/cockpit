@@ -1391,6 +1391,10 @@ img.espace-logo { width: 32px; height: 32px; border-radius: 9px; display: block;
   .nav-bas a[aria-current="page"] svg { stroke: #6a4fe0; }
   .nav-bas #nav-bas-victor svg { stroke: #6a4fe0; }
   main { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)) !important; }
+  /* Le bas du menu (Réglages, Quitter) passait sous la barre d'onglets */
+  .cote { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .cote-bas { flex-direction: column; align-items: stretch; gap: 2px; }
+  .cote-bas .direct, .cote-bas .btn-texte { justify-content: flex-start; text-align: left; padding: 10px 8px; }
   .ajout-mobile { display: none !important; }
   .toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
 }

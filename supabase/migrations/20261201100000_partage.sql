@@ -3,6 +3,8 @@
 -- (ex. Harnes Volley : partenaires, suivis, tâches, rendez-vous classés dans le projet, chiffres et notes).
 -- Tout le reste (mails, comptes, Victor, factures, réglages…) reste réservé au propriétaire.
 
+begin;
+
 create table public.membres (
   user_id uuid primary key references auth.users(id) on delete cascade,
   role text not null check (role in ('proprietaire', 'invite')),
@@ -107,3 +109,5 @@ create or replace function public.wispr_etat() returns json language sql securit
     'erreur', (select erreur from wispr_connexion),
     'recues', (select count(*) from wispr_vues where pour_victor and vue_le > now() - interval '7 days')) end
 $$;
+
+commit;

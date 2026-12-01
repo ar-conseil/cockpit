@@ -92,7 +92,7 @@ function creneauxOrias(evs: Ev[], jour: string, maintenant: number) {
 }
 
 async function poserOrias(jour: string, blocs: [number, number][]) {
-  const { data: comptes } = await db.from("comptes_agenda").select("id, email").eq("fournisseur", "google");
+  const { data: comptes } = await db.from("comptes_agenda").select("id, email").eq("fournisseur", "google").eq("usage", "agenda");
   const { data: ags } = await db.from("agendas").select("id, compte_id, externe_id").eq("ecriture", true);
   const ag = (ags ?? []).find((g) => (comptes ?? []).some((c) => c.id === g.compte_id && c.email === g.externe_id));
   if (!ag) { console.error("Victor : pas d'agenda Google modifiable pour l'ORIAS"); return []; }

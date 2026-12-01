@@ -176,7 +176,7 @@
     var depuis = ajouterJours(new Date(), -14).toISOString();
     return Promise.all([
       db.from("activites").select("*").order("ordre"),
-      db.from("agendas").select("id, nom, activite_id, compte_id, ecriture, actif, derniere_synchro, derniere_erreur, nb_evenements").order("nom"),
+      db.from("agendas").select("id, nom, activite_id, compte_id, membre_id, ecriture, actif, derniere_synchro, derniere_erreur, nb_evenements").order("nom"),
       db.from("evenements").select("*").gte("fin", debut).lte("debut", fin).order("debut"),
       db.from("taches").select("*").or("statut.neq.fait,fait_le.gte." + depuis),
       db.from("clients").select("*").order("nom"),
@@ -234,7 +234,17 @@
       S.briefing = r[9].data; S.propositions = r[10].data || []; S.recommandations = r[11].data || []; S.production = r[12].data || [];
       S.reponses = r[13].data || [];
       S.dictees = r[14].data || [];
+      verrouillerRdvMembres();
   }
+  // Agenda personnel d'un membre (partagé dans un projet) : lui seul le modifie. Pour les autres, ses rendez-vous sont en lecture,
+  // et ils ne comptent pas dans « Aujourd'hui » (ce ne sont pas les leurs) ; ils restent dans l'Agenda et les pages projet.
+  function agendaAutreMembre(g) { return !!(g && g.membre_id && g.membre_id !== S.moi); }
+  function verrouillerRdvMembres() {
+    if (!S.moi) return;
+    var parId = {}; (S.agendas || []).forEach(function (g) { parId[g.id] = g; });
+    (S.tousEvenements || []).forEach(function (e) { if (agendaAutreMembre(parId[e.agenda_id])) e.modifiable = false; });
+  }
+  function rdvAMoi(e) { return !agendaAutreMembre((S.agendas || []).filter(function (g) { return g.id === e.agenda_id; })[0]); }
   var redessinPrevu = null;
   function rechargerPuisDessiner() {
     clearTimeout(redessinPrevu);
@@ -258,13 +268,13 @@
   }
   function prochainRdv(act) {
     var n = new Date();
-    return S.evenements.filter(function (e) { return !e.journee && new Date(e.fin) > n && (!act || actEv(e) === act); })[0] || null;
+    return S.evenements.filter(rdvAMoi).filter(function (e) { return !e.journee && new Date(e.fin) > n && (!act || actEv(e) === act); })[0] || null;
   }
 
   // ---------- Planning d'une journée : rendez-vous + blocs de la semaine type dans les trous ----------
   function planJour(jour) {
     var debut = debutJour(jour), fin = ajouterJours(debut, 1);
-    var evs = S.evenements.filter(function (e) { return new Date(e.debut) < fin && new Date(e.fin) > debut; });
+    var evs = S.evenements.filter(rdvAMoi).filter(function (e) { return new Date(e.debut) < fin && new Date(e.fin) > debut; });
     var journee = evs.filter(function (e) { return e.journee; });
     var horaires = evs.filter(function (e) { return !e.journee; }).map(function (e) {
       var a = new Date(e.debut), b = new Date(e.fin);
@@ -382,7 +392,8 @@
       lienCote("#", !S.route, [icone("aujourdhui"), el("span", { text: "Aujourd'hui" })], tachesDuJour(iso).filter(function (t) { return t.statut !== "fait"; }).length, "0"),
       lienCote("#taches", S.route === "taches", [icone("taches"), el("span", { text: "Tâches" })], nbT, "B"),
       lienCote("#agenda", S.route === "agenda", [icone("agendas"), el("span", { text: "Agenda" })], 0, "A"),
-      S.invite ? null : lienCote("#boite", ROUTES_MAILS.indexOf(S.route) >= 0, [icone("boite"), el("span", { text: "Mails" })], S.messagerieNonLus || 0, "M")
+      S.invite ? null : lienCote("#boite", ROUTES_MAILS.indexOf(S.route) >= 0, [icone("boite"), el("span", { text: "Mails" })], S.messagerieNonLus || 0, "M"),
+      S.invite ? lienCote("#mes-comptes", S.route === "mes-comptes", [icone("boite"), el("span", { text: "Mes comptes" })], 0) : null
     ]));
     var lr = document.getElementById("lien-reglages");
     if (lr) { if (S.route === "reglages") lr.setAttribute("aria-current", "page"); else lr.removeAttribute("aria-current"); }
@@ -402,7 +413,7 @@
     fil.textContent = "";
     fil.append(el("a", { href: "#", text: "AR CONSEIL" }), el("span", { class: "fil-sep", text: "/" }),
       a ? (S.rubrique ? el("a", { class: "fil-page", href: "#" + a.id }, [iconeProjet(a), a.nom]) : el("span", { class: "fil-page" }, [iconeProjet(a), a.nom]))
-        : el("span", { class: "fil-page", text: S.route === "boite" ? "Mails" : S.route === "taches" ? "Tâches" : S.route === "agenda" ? "Agenda" : S.route === "reglages" ? "Réglages" : S.route === "mails" ? "Tri des boîtes" : S.route === "recherche" ? "Rechercher un mail" : S.route === "reponses" ? "Réponses" : "Aujourd'hui" }));
+        : el("span", { class: "fil-page", text: S.route === "boite" ? "Mails" : S.route === "taches" ? "Tâches" : S.route === "agenda" ? "Agenda" : S.route === "reglages" ? "Réglages" : S.route === "mes-comptes" ? "Mes comptes" : S.route === "mails" ? "Tri des boîtes" : S.route === "recherche" ? "Rechercher un mail" : S.route === "reponses" ? "Réponses" : "Aujourd'hui" }));
     var rubA = a && rubriquesDe(a).filter(function (x) { return x.id === S.rubrique; })[0];
     if (rubA) fil.append(el("span", { class: "fil-sep", text: "/" }), el("span", { class: "fil-page", text: rubA.nom }));
     if (S.route === "reglages") fil.append(el("span", { class: "fil-sep", text: "/" }), el("span", { class: "fil-page", text: ongletReglages().nom }));
@@ -764,7 +775,7 @@
     var n = new Date(), p = planJour(n), hN = hDec(n);
     var courant = p.horaires.filter(function (x) { return new Date(x.ev.debut) <= n && n < new Date(x.ev.fin); })[0];
     var bloc = !courant && p.blocs.filter(function (b) { return b.s <= hN && hN < b.e; })[0];
-    var suivant = S.evenements.filter(function (e) { return !e.journee && new Date(e.debut) > n; })[0];
+    var suivant = S.evenements.filter(rdvAMoi).filter(function (e) { return !e.journee && new Date(e.debut) > n; })[0];
     var morceaux = [];
     var mot = function (texte, act) { return el("em", { style: "--c:" + couleur(act), text: texte }); };
     if (courant) morceaux.push("En ce moment, ", mot(courant.ev.titre || "un rendez-vous", courant.activite), ", encore " + duree(new Date(courant.ev.fin) - n) + ". ");
@@ -929,7 +940,7 @@
     var n = new Date(), p = planJour(n), hN = hDec(n);
     var courant = p.horaires.filter(function (x) { return new Date(x.ev.debut) <= n && n < new Date(x.ev.fin); })[0];
     var bloc = !courant && p.blocs.filter(function (b) { return b.s <= hN && hN < b.e; })[0];
-    var suivant = S.evenements.filter(function (e) { return !e.journee && new Date(e.debut) > n; })[0];
+    var suivant = S.evenements.filter(rdvAMoi).filter(function (e) { return !e.journee && new Date(e.debut) > n; })[0];
     var lignes = [];
     if (courant) lignes.push(el("div", { class: "moment actuel", style: "--c:" + couleur(courant.activite) }, [
       el("span", { class: "etiquette", text: "En cours · encore " + duree(new Date(courant.ev.fin) - n) }),
@@ -1028,7 +1039,7 @@
   // Emploi du temps en direct (agenda du jour, sans doublon ni séjour de plusieurs jours) : jamais en retard sur l'agenda
   function planningDuJour() {
     var d0 = debutJour(new Date()), d1 = ajouterJours(d0, 1), maintenant = Date.now();
-    return S.evenements.filter(function (e) {
+    return S.evenements.filter(rdvAMoi).filter(function (e) {
       var deb = new Date(e.debut), fin = new Date(e.fin);
       return fin > d0 && deb < d1 && !e.journee && fin - deb < 10 * 3600e3;
     }).map(function (e) {
@@ -1313,9 +1324,10 @@
     "wealthy": [{ boite: BOITES.gmail.email, dossier: "Projets/Wealthy" }, { boite: BOITES.camp.email, dossier: "Projets/Wealthy" }],
     "perso": [{ boite: BOITES.gmail.email }]
   };
-  function sourcesMail(a) { return SOURCES_MAIL[a.id] || []; }
+  // Membre invité : seulement ses propres boîtes, dans chacun de ses projets
+  function sourcesMail(a) { return S.invite ? mesBoites().map(function (b) { return { boite: b.email }; }) : SOURCES_MAIL[a.id] || []; }
   function nomSource(x) { return x.dossier ? nomBoite(x.boite) + " › " + x.dossier.split("/").pop() : "Boîte " + nomBoite(x.boite); }
-  function listeBoites() { return B.boites.length ? B.boites : BOITES_DEFAUT; }
+  function listeBoites() { return S.invite ? mesBoites() : B.boites.length ? B.boites : BOITES_DEFAUT; }
   function nomBoite(email) { return (listeBoites().filter(function (x) { return x.email === email; })[0] || { nom: email }).nom; }
   function couleurBoite(email) { return couleur(boiteDe({ boite: nomBoite(email), ref: { boite: email, id: "" } }).projet); }
   function appelMessagerie(corps) {
@@ -1601,7 +1613,8 @@
         var x = dossiers.filter(function (y) { return y.id === deplacer.value; })[0]; if (!x) return;
         rangerDepuisAppli(m, x.type === "reception" ? "reception" : "deplacer", x.id, x.nom);
       } }, [el("option", { value: "", text: "Déplacer…" })].concat(dossiers.map(function (x) { return el("option", { value: x.id, text: x.nom }); })));
-      if (!dossiers.length) chargerDossiers(m.ref.boite).then(function (l) { if (l.length && zone.isConnected) montrer(d); });
+      // Dossiers pas encore lus : on les lit une fois (une boîte sans autre dossier que la réception ne doit pas relancer sans fin)
+      if (!dossiers.length && !B.dossiers[m.ref.boite]) chargerDossiers(m.ref.boite).then(function (l) { if (l.length && zone.isConnected) montrer(d); });
       var bouton = function (texte, classe, quand, titre) { return el("button", { type: "button", class: classe, text: texte, title: titre || null, onclick: quand }); };
       zone.appendChild(el("div", { class: "lect-outils" }, [
         d.brouillon ? bouton("Reprendre le brouillon", "btn-plein", function () { ecrireMail({ mode: "brouillon", m: m, d: d }); }) : null,
@@ -1644,7 +1657,13 @@
           bouton("Toujours pour cet expéditeur", "btn-texte", function () { B.imagesOk[courriels(d.de)[0]] = true; montrer(d); })]));
         zone.appendChild(cadreMail(d, distantes && permis));
       } else zone.appendChild(el("div", { class: "lecteur-texte lect-texte", text: d.texte || "(mail sans texte)" }));
-      zone.appendChild(el("div", { class: "lect-victor" }, [
+      zone.appendChild(el("div", { class: "lect-victor" }, S.invite ? [
+        // Membre invité : pas de Victor ; la tâche va dans le projet ouvert, à son nom
+        B.projet ? bouton("En faire une tâche", "btn-texte", function () {
+          creerTache({ titre: (m.objet || "Mail") + " – " + nomSeul(m.de), activite_id: B.projet.a.id, priorite: "moyenne", pour: S.moi, echeance: isoJour(new Date()) });
+        }) : null,
+        d.lien ? el("a", { class: "btn-texte", href: d.lien, target: "_blank", rel: "noopener", text: "Ouvrir dans " + nomWeb(m) + " ↗" }) : null
+      ] : [
         bouton("Répondre avec Victor", "btn-texte", function () { fermerLecteurBoite(); direAVictor("Réponds à " + nomSeul(m.de) + " au sujet de « " + (m.objet || "") + " » : ", false); }),
         bouton("En faire une tâche", "btn-texte", function () { fermerLecteurBoite(); direAVictor("Ajoute une tâche : " + (m.objet || ""), false); }),
         d.lien ? el("a", { class: "btn-texte", href: d.lien, target: "_blank", rel: "noopener", text: "Ouvrir dans " + nomWeb(m) + " ↗" }) : null
@@ -1801,6 +1820,13 @@
     });
   }
   function vueBoite(a) {
+    if (a && S.invite && !sourcesMail(a).length) {
+      return el("section", { class: "section boite-a-relier" }, [
+        el("h2", { text: "Ta boîte mail ici" }),
+        el("p", { text: S.mesComptes ? "Relie ta boîte (adresse du club, Gmail ou Outlook) pour lire et envoyer tes mails depuis le cockpit. Tu es seul à la voir." : "Chargement…" }),
+        S.mesComptes ? el("a", { class: "btn-plein", href: "#mes-comptes", text: "Relier ma boîte" }) : null
+      ]);
+    }
     var f = document.createDocumentFragment(), sources = a ? sourcesMail(a) : [];
     if (a) {
       var i = Math.min(+lirePref("mails-" + a.id, "0") || 0, Math.max(0, sources.length - 1));
@@ -1887,7 +1913,7 @@
       el("label", { class: "redaction-champ" }, [el("span", { text: "Cc" }), cc]),
       el("label", { class: "redaction-champ" }, [el("span", { text: "Cci" }), cci])]);
     var majInfo = function (t) {
-      info.textContent = t || ("Signé avec ta signature " + nomBoite(de.value) + ". " + (mode === "transferer" && (d.pieces || []).length ? "Les pièces jointes du mail d'origine partent avec. " : "")
+      info.textContent = t || ((S.invite ? "" : "Signé avec ta signature " + nomBoite(de.value) + ". ") + (mode === "transferer" && (d.pieces || []).length ? "Les pièces jointes du mail d'origine partent avec. " : "")
         + (mode === "brouillon" && (d.pieces || []).length ? "Les pièces jointes du brouillon ne sont pas reprises : ajoute-les de nouveau. " : "") + "Rien ne part avant ton clic sur Envoyer.");
     };
     de.addEventListener("change", function () { majInfo(); });
@@ -2378,7 +2404,7 @@
     return [
       { id: "taches", nom: "Tâches", icone: "taches" },
       { id: "agenda", nom: "Agenda", icone: "agendas" },
-      sourcesMail(a).length && !S.invite ? { id: "mails", nom: "Mails", icone: "mails" } : null,
+      sourcesMail(a).length || S.invite ? { id: "mails", nom: "Mails", icone: "mails" } : null,
       avecClients ? { id: "clients", nom: r.titre_clients || "Clients", icone: "clients" } : null,
       r.recommandations ? { id: "recos", nom: "Recommandations", icone: "recos" } : null,
       r.production ? { id: "production", nom: "Production", icone: "factures" } : null, // Evoa : la production est la facturation
@@ -3633,7 +3659,7 @@
 
   // ---------- Rendez-vous : fenêtre de création / modification (écrit dans Google ou Outlook) ----------
   var dlgRdv = document.getElementById("rdv"), rdvCourant = null;
-  function agendasEcriture() { return S.agendas.filter(function (g) { return g.actif && g.ecriture && g.compte_id; }); }
+  function agendasEcriture() { return S.agendas.filter(function (g) { return g.actif && g.ecriture && g.compte_id && !agendaAutreMembre(g); }); }
   function ouvrirRdv(e, jour) {
     rdvCourant = e || null;
     var $ = function (id) { return document.getElementById(id); };
@@ -4105,7 +4131,7 @@
       el("p", { class: "agx-fiche-quand" }, [el("span", { class: "cap", text: fmt(a, { weekday: "long", day: "numeric", month: "long" }) }), el("b", { text: plage(e) })]),
       e.lieu && !(lien && e.lieu === lien) ? el("p", { class: "agx-fiche-ligne lieu", text: e.lieu.split("\n")[0] }) : null,
       lien ? el("a", { class: "agx-rejoindre", href: lien, target: "_blank", rel: "noopener", text: "Rejoindre " + nomVisio(lien) }) : null,
-      el("p", { class: "agx-fiche-ligne agenda" }, [el("u", { style: "background:" + c }), (g ? g.nom : "Agenda") + (compte && !S.invite ? " · " + nomCompte(compte) :g && !g.compte_id ? " · iCal" : "")]),
+      el("p", { class: "agx-fiche-ligne agenda" }, [el("u", { style: "background:" + c }), (g ? g.nom : "Agenda") + (agendaAutreMembre(g) ? " · agenda de " + (nomMembre(g.membre_id) || "l'équipe") : compte && !S.invite ? " · " + nomCompte(compte) : g && !g.compte_id ? " · iCal" : "")]),
       actEv(e) ? el("p", { class: "agx-fiche-ligne" }, [pastilleProjet(actEv(e))]) : null,
       (e.invites || []).length ? el("p", { class: "agx-fiche-ligne invites", text: e.invites.length + " invité" + (e.invites.length > 1 ? "s" : "") + " : " + e.invites.slice(0, 3).join(", ") + (e.invites.length > 3 ? "…" : "") }) : null,
       el("div", { class: "agx-fiche-actions" }, modif ? [
@@ -4177,11 +4203,12 @@
     if (projet) actifs = actifs.filter(function (g) { return g.activite_id === projet || (S.tousEvenements || []).some(function (e) { return e.agenda_id === g.id && actEv(e) === projet; }); });
     var groupes = {};
     actifs.forEach(function (g) {
-      var c = compteDe(g), cle = c ? (c.fournisseur === "google" ? "Google" : "Outlook") + " · " + nomCompte(c) : "Abonnements iCal";
+      var c = compteDe(g), cle = agendaAutreMembre(g) ? "Agenda de " + (nomMembre(g.membre_id) || "l'équipe")
+        : g.membre_id ? "Partagés par moi" : c ? (c.fournisseur === "google" ? "Google" : "Outlook") + " · " + nomCompte(c) : "Abonnements iCal";
       (groupes[cle] = groupes[cle] || []).push(g);
     });
     var liste = el("div", { class: "agx-agendas" }, [el("p", { class: "agx-etiquette", text: projet ? "Agendas du projet" : "Mes agendas" })].concat(Object.keys(groupes).map(function (cle) {
-      return el("div", { class: "agx-groupe" }, [S.invite ? null : el("p", { class: "agx-compte", text: cle, title: cle })].concat(groupes[cle].map(function (g) {
+      return el("div", { class: "agx-groupe" }, [S.invite && !groupes[cle][0].membre_id ? null : el("p", { class: "agx-compte", text: cle, title: cle })].concat(groupes[cle].map(function (g) {
         var vu = masques.indexOf(g.id) < 0, lecture = !(g.ecriture && g.compte_id);
         return el("button", { type: "button", class: "agx-agenda", role: "checkbox", "aria-checked": vu ? "true" : "false", style: "--c:" + couleurAgenda(g),
           title: (vu ? "Masquer" : "Afficher") + " « " + g.nom + " »" + (lecture ? " (lecture seule)" : "") + (g.derniere_erreur ? "\nErreur de lecture : " + g.derniere_erreur : ""),
@@ -5010,6 +5037,117 @@
     { id: "victor", nom: "Victor", texte: "Ton assistant : ce qu'il fait chaque jour, et la dictée par Wispr Flow." },
     { id: "partage", nom: "Partage", texte: "Les personnes qui ont accès à un projet (ex. Harnes Volley) : elles ne voient que ce projet." }
   ];
+  // ---------- Mes comptes (membre invité) : sa boîte mail et son agenda, à lui seul ----------
+  function appelMesComptes(corps) {
+    return db.functions.invoke("mes-comptes", { body: corps }).then(function (r) {
+      if (r.error && r.error.context && typeof r.error.context.json === "function") return r.error.context.json().then(function (j) { throw new Error(j.erreur || r.error.message); });
+      if (r.error) throw r.error;
+      if (r.data && r.data.erreur) throw new Error(r.data.erreur);
+      return r.data;
+    });
+  }
+  function chargerMesComptes() {
+    if (!S.invite) return Promise.resolve();
+    return appelMesComptes({ action: "lister" }).then(function (d) { S.mesComptes = d; })
+      .catch(function (e) { S.mesComptes = S.mesComptes || { comptes: [], agendas: [], projets: [], erreur: e.message }; });
+  }
+  function majMesComptes(promesse, ok) {
+    S.mesComptesEnCours = true; dessiner();
+    return promesse.then(function (d) {
+      S.mesComptesEnCours = false; if (d && d.comptes) S.mesComptes = d; if (ok) signaler(ok);
+      return chargerTout().then(dessiner);
+    }).catch(function (e) { S.mesComptesEnCours = false; dessiner(); signaler(e.message); });
+  }
+  function vueMesComptes() {
+    var m = S.mesComptes || { comptes: [], agendas: [], projets: [] }, f = document.createDocumentFragment();
+    var projet = (m.projets || [])[0], nomProjet = projet ? projet.nom : "le projet";
+    f.appendChild(el("header", { class: "tete-reglages" }, [
+      el("p", { class: "surtitre", text: "Mon espace" }), el("h1", { text: "Mes comptes" }),
+      el("p", { class: "chapo", text: "Ta boîte mail et ton agenda dans le cockpit. Ta boîte n'est visible que par toi. Ton agenda n'apparaît pour l'équipe que si tu le partages." })]));
+    if (S.message) f.appendChild(el("p", { class: "bandeau", role: "status", text: S.message }));
+    if (!S.mesComptes) f.appendChild(el("p", { class: "vide", text: "Chargement…" }));
+    if (m.erreur) f.appendChild(el("p", { class: "bandeau retard", text: "Lecture impossible : " + m.erreur }));
+
+    // Comptes reliés
+    var comptes = el("ul", { class: "agenda" }, m.comptes.length ? m.comptes.map(function (c) {
+      var genre = c.fournisseur === "google" ? "Gmail et Google Agenda" : c.fournisseur === "microsoft" ? "Outlook : mails et agenda" : "Boîte IONOS (mails)";
+      return el("li", { class: "compte" }, [
+        el("span", { class: "fournisseur", text: c.fournisseur === "google" ? "G" : c.fournisseur === "microsoft" ? "O" : "@" }),
+        el("div", {}, [el("b", { text: c.email }), el("span", { class: c.derniere_erreur ? "retard" : "", text: c.derniere_erreur ? "Erreur : " + c.derniere_erreur : genre })]),
+        el("button", { type: "button", class: "btn-texte danger", text: "Retirer", onclick: function () {
+          if (!confirm("Retirer " + c.email + " du cockpit ? Rien n'est supprimé dans ta boîte ni dans ton agenda.")) return;
+          majMesComptes(appelMesComptes({ action: "retirer", compte_id: c.id }), "Compte retiré");
+        } })
+      ]);
+    }) : [el("li", { class: "vide", text: "Aucun compte relié pour l'instant." })]);
+
+    var email = el("input", { type: "email", placeholder: "prenom.nom@harnes-volleyball.fr", "aria-label": "Adresse de ta boîte IONOS", required: true, autocomplete: "username" });
+    var mdp = el("input", { type: "password", placeholder: "Mot de passe de la boîte", "aria-label": "Mot de passe de la boîte", required: true, autocomplete: "current-password" });
+    var formIonos = el("form", { class: "fiche formulaire-compte" }, [el("div", { class: "rangee" }, [email, mdp]),
+      el("button", { type: "submit", class: "btn-plein", text: S.mesComptesEnCours ? "Vérification…" : "Relier ma boîte", disabled: !!S.mesComptesEnCours })]);
+    formIonos.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      majMesComptes(appelMesComptes({ action: "ionos", email: email.value.trim(), mdp: mdp.value }), "Boîte reliée : tes mails sont dans la rubrique Mails");
+    });
+
+    var nomIcal = el("input", { type: "text", placeholder: "Nom (ex. Mon agenda)", "aria-label": "Nom de l'agenda" });
+    var urlIcal = el("input", { type: "url", placeholder: "Adresse iCal (https://… ou webcal://…)", "aria-label": "Adresse iCal", required: true });
+    var formIcal = el("form", { class: "fiche formulaire-compte" }, [el("div", { class: "rangee" }, [nomIcal, urlIcal]),
+      el("button", { type: "submit", class: "btn-contour", text: "Ajouter l'agenda", disabled: !!S.mesComptesEnCours })]);
+    formIcal.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      majMesComptes(appelMesComptes({ action: "ical", nom: nomIcal.value.trim(), url: urlIcal.value.trim() }), "Agenda ajouté : coche-le pour le partager");
+    });
+
+    // Agendas : partagés ou non
+    var lignes = (m.agendas || []).map(function (g) {
+      var compte = m.comptes.filter(function (c) { return c.id === g.compte_id; })[0];
+      var coche = el("input", { type: "checkbox", class: "coche", checked: !!g.actif, disabled: !!S.mesComptesEnCours, "aria-label": "Partager « " + g.nom + " » avec l'équipe", onchange: function (ev) {
+        majMesComptes(appelMesComptes({ action: "partager", agenda_id: g.id, actif: ev.target.checked }),
+          ev.target.checked ? "« " + g.nom + " » est partagé avec " + nomProjet : "« " + g.nom + " » n'est plus partagé");
+      } });
+      return el("tr", {}, [
+        el("td", {}, [coche]),
+        el("th", { scope: "row", text: g.nom }),
+        el("td", { text: compte ? compte.email : "Lien iCal" }),
+        el("td", {}, [el("span", { class: "puce" + (g.ecriture && g.compte_id ? " gagne" : ""), text: g.ecriture && g.compte_id ? "Modifiable" : "Lecture seule" })]),
+        el("td", { class: g.derniere_erreur ? "retard" : "suite", text: !g.actif ? "privé" : g.derniere_erreur ? "Erreur : " + g.derniere_erreur : g.derniere_synchro ? (g.nb_evenements || 0) + " RDV · " + hm(new Date(g.derniere_synchro)) : "en attente" }),
+        el("td", {}, [g.ical ? el("button", { type: "button", class: "btn-texte danger", text: "Retirer", onclick: function () {
+          if (!confirm("Retirer l'agenda « " + g.nom + " » ?")) return;
+          majMesComptes(appelMesComptes({ action: "retirer", agenda_id: g.id }), "Agenda retiré");
+        } }) : null])
+      ]);
+    });
+
+    f.appendChild(el("div", { class: "reglages-sections" }, [
+      el("section", { class: "section" }, [
+        el("div", { class: "entete" }, [el("h2", { text: "Relier un compte" }),
+          el("p", { class: "aside", text: "Google ou Outlook : un seul accord donne ta boîte mail et ton agenda." })]),
+        el("div", { class: "liens-boutons rangee" }, [
+          el("button", { type: "button", class: "btn-contour", text: "Relier un compte Google", onclick: function () { connecter("google"); } }),
+          el("button", { type: "button", class: "btn-contour", text: "Relier Outlook / Microsoft 365", onclick: function () { connecter("microsoft"); } })
+        ]),
+        comptes
+      ]),
+      el("section", { class: "section" }, [
+        el("div", { class: "entete" }, [el("h2", { text: "Boîte du club (IONOS)" }),
+          el("p", { class: "aside", text: "Pour une adresse @harnes-volleyball.fr. Le mot de passe est vérifié auprès d'IONOS puis gardé chiffré sur le serveur ; il n'est jamais réaffiché dans le cockpit." })]),
+        formIonos
+      ]),
+      el("section", { class: "section" }, [
+        el("div", { class: "entete" }, [el("h2", { text: "Mes agendas" }),
+          el("p", { class: "aside", text: "Coche ceux que l'équipe de " + nomProjet + " peut voir. Les autres restent privés." })]),
+        lignes.length ? el("div", { class: "tableau-defile", style: "--c:var(--encre)" }, [el("table", { class: "affaires" }, [
+          el("thead", {}, [el("tr", {}, ["Partagé", "Agenda", "Compte", "Droits", "État", ""].map(function (t) { return el("th", { scope: "col", text: t }); }))]),
+          el("tbody", {}, lignes)])]) : el("p", { class: "vide", text: "Aucun agenda : relie un compte Google ou Outlook, ou ajoute un lien iCal (iPhone, IONOS…)." }),
+        el("details", { class: "ajout-ical" }, [el("summary", { text: "Ajouter un agenda par lien iCal" }), formIcal])
+      ])
+    ]));
+    return f;
+  }
+  // Boîtes du membre invité : celles de ses comptes (Google, Outlook, IONOS)
+  function mesBoites() { return ((S.mesComptes || {}).comptes || []).map(function (c) { return { email: c.email, nom: c.email }; }); }
+
   function sectionPartage() {
     var invites = (S.membres || []).filter(function (m) { return m.role === "invite"; });
     var appel = function (corps) {
@@ -5221,7 +5359,7 @@
     ]);
   }
   function sectionAgendasSuivis() {
-    var lignes = S.agendas.map(function (g) {
+    var lignes = S.agendas.filter(function (g) { return !g.membre_id; }).map(function (g) {
       var compte = S.comptes.filter(function (c) { return c.id === g.compte_id; })[0];
       var projet = el("select", { "aria-label": "Projet par défaut de " + g.nom, onchange: function (ev) {
         g.activite_id = ev.target.value || null; db.from("agendas").update({ activite_id: g.activite_id }).eq("id", g.id).then(verifier).then(function () { signaler("Projet par défaut enregistré : prochaine synchro dans une minute"); });
@@ -5346,8 +5484,9 @@
   function dessiner() {
     if (!db) return;
     var a = activite(S.route);
-    if (S.route && !a && S.route !== "reglages" && S.route !== "boite" && S.route !== "taches" && S.route !== "agenda" && S.route !== "mails" && S.route !== "recherche" && S.route !== "reponses") S.route = "";
-    if (S.invite && (ROUTES_MAILS.indexOf(S.route) >= 0 || S.route === "reglages" || (a && S.rubrique === "mails"))) { S.route = a ? a.id : ""; S.rubrique = ""; a = activite(S.route); }
+    if (S.route && !a && S.route !== "reglages" && S.route !== "boite" && S.route !== "taches" && S.route !== "agenda" && S.route !== "mails" && S.route !== "recherche" && S.route !== "reponses" && S.route !== "mes-comptes") S.route = "";
+    if (S.invite && (ROUTES_MAILS.indexOf(S.route) >= 0 || S.route === "reglages")) { S.route = a ? a.id : ""; S.rubrique = ""; a = activite(S.route); }
+    if (!S.invite && S.route === "mes-comptes") S.route = "";
     // Un redessin (temps réel, relecture toutes les 5 min) ne doit pas faire remonter les listes qui défilent.
     var cote = document.querySelector(".cote"), coteScroll = cote ? cote.scrollTop : 0, defilements = memoriserDefilements();
     dessinerNav();
@@ -5358,7 +5497,7 @@
     // Mails d'un projet : même largeur que les autres rubriques, pour que rien ne bouge en passant de l'une à l'autre.
     app.classList.toggle("large", S.route === "boite" || S.route === "agenda");
     if (!a && ROUTES_MAILS.indexOf(S.route) >= 0) app.appendChild(ongletsMails());
-    app.appendChild(a ? vueProjet(a) : S.route === "reglages" ? vueReglages() : S.route === "mails" ? vueMails() : S.route === "boite" ? vueBoite() : S.route === "recherche" ? vueRecherche() : S.route === "reponses" ? vueReponses() : S.route === "taches" ? vueTaches() : S.route === "agenda" ? vueAgendaPage() : vueAccueil());
+    app.appendChild(a ? vueProjet(a) : S.route === "reglages" ? vueReglages() : S.route === "mes-comptes" ? vueMesComptes() : S.route === "mails" ? vueMails() : S.route === "boite" ? vueBoite() : S.route === "recherche" ? vueRecherche() : S.route === "reponses" ? vueReponses() : S.route === "taches" ? vueTaches() : S.route === "agenda" ? vueAgendaPage() : vueAccueil());
     document.body.style.setProperty("--projet", a ? a.couleur : "var(--encre)");
     var chA = a && CHARTES[a.id];
     app.dataset.projet = a ? a.id : "";
@@ -5387,7 +5526,7 @@
       if (c && d.scrollWidth > d.clientWidth) d.scrollLeft = Math.max(0, c.offsetLeft - d.clientWidth / 3);
     });
     var rubT = a && rubriquesDe(a).filter(function (x) { return x.id === S.rubrique; })[0];
-    document.title = (a ? (rubT ? rubT.nom + " · " : "") + a.nom : S.route === "reglages" ? "Réglages · " + ongletReglages().nom : S.route === "mails" ? "Tri des boîtes" : S.route === "boite" ? "Mails" : S.route === "recherche" ? "Rechercher un mail" : S.route === "reponses" ? "Réponses" : S.route === "taches" ? "Tâches" : S.route === "agenda" ? "Agenda" : "Aujourd'hui") + " · AR CONSEIL";
+    document.title = (a ? (rubT ? rubT.nom + " · " : "") + a.nom : S.route === "reglages" ? "Réglages · " + ongletReglages().nom : S.route === "mes-comptes" ? "Mes comptes" : S.route === "mails" ? "Tri des boîtes" : S.route === "boite" ? "Mails" : S.route === "recherche" ? "Rechercher un mail" : S.route === "reponses" ? "Réponses" : S.route === "taches" ? "Tâches" : S.route === "agenda" ? "Agenda" : "Aujourd'hui") + " · AR CONSEIL";
     var hh = document.getElementById("horloge-haut"), mt = new Date(); hh.textContent = fmt(mt, { weekday: "long", day: "numeric", month: "long" }) + " · " + hm(mt);
     mesurerNav(); suivreRubriques();
   }
@@ -5538,6 +5677,8 @@
       document.documentElement.classList.toggle("mode-invite", S.invite);
       var nomEspace = document.querySelector(".espace-nom small");
       if (nomEspace && S.invite) nomEspace.textContent = nomMembre(S.moi) || "Invité";
+      verrouillerRdvMembres();
+      return chargerMesComptes();
     }).catch(function () { S.invite = false; S.membres = []; });
   }
   function nomMembre(id) { var m = (S.membres || []).filter(function (x) { return x.user_id === id; })[0]; return m ? (m.nom || "Membre") : null; }

@@ -5,6 +5,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { jetonAcces, type Compte } from "../_partage/fournisseurs.ts";
 import { base64, connexionImap, decoder, enTete, lireFetch } from "../_partage/mails.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
   // Session du cockpit, ou appel interne de l'assistant (clé de synchro)
   const interne = !!Deno.env.get("CLE_SYNCHRO") && req.headers.get("x-cle-synchro") === Deno.env.get("CLE_SYNCHRO");
   if (!interne) {
-    const { data: u } = await db.auth.getUser((req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+    const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
     if (!u?.user) return json({ erreur: "non autorisé" }, 401);
   }
   const b = await req.json().catch(() => ({}));

@@ -1904,3 +1904,15 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 :root[data-theme="dark"] .col-etape.perdu { --fond: #2a2221; }
 #s-clients, .partenaires-vue { min-width: 0; max-width: 100%; }
 .carte-meta > .hs-pack { background: var(--p); color: #fff; }
+
+/* Membre invité (ex. Yannick pour Harnes) : pas de mails, de Victor, de réglages ni de relecture des agendas */
+.mode-invite #dis-victor, .mode-invite #victor-reponse, .mode-invite #nav-bas-victor, .mode-invite #nav-bas a[data-route="boite"],
+.mode-invite #btn-synchro, .mode-invite #lien-reglages { display: none !important; }
+.carte-meta .carte-pour { color: var(--encre-2); }
+.carte-meta .carte-pour.moi { color: var(--bleu, #2e7dd1); background: color-mix(in srgb, #2e7dd1 10%, transparent); }
+.cases-projets { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 12px; }
+.case-projet { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.case-projet input { width: auto; margin: 0; }
+.bandeau-lien { padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, #3b9a62 9%, var(--blanc)); box-shadow: inset 0 0 0 1px color-mix(in srgb, #3b9a62 25%, transparent); gap: 10px; }
+.bandeau-lien p { margin: 0; font-size: 14px; }
+.bandeau-lien input { flex: 1; font: 12px var(--mono); }

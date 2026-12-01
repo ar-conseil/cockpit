@@ -4,6 +4,7 @@
 // Déployée avec --no-verify-jwt : le retour de Google / Microsoft n'a pas de jeton Supabase ; l'état signé fait foi.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { echangerCode, jetonAcces, listerAgendas, lireEtat, projetParDefaut, signerEtat, urlAutorisation, type Compte, type Fournisseur, type Usage } from "../_partage/fournisseurs.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const SITE = Deno.env.get("SITE_URL") ?? "https://ar-conseil.github.io/cockpit/";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cle-synchro",
@@ -17,7 +18,7 @@ Deno.serve(async (req) => {
 
   if (req.method === "POST") {
     const jeton = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-    const { data } = await db.auth.getUser(jeton);
+    const { data } = await proprietaire(db, jeton);
     if (!data?.user) return json({ erreur: "non autorisé" }, 401);
     const { fournisseur, usage } = await req.json().catch(() => ({}));
     const u: Usage = usage === "mail" ? "mail" : "agenda";

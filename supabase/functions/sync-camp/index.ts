@@ -3,6 +3,7 @@
 // et recalcule les chiffres du projet (activites.kpis) et la courbe des inscriptions (activites.serie).
 // Secrets : CAMP_CLE (clé partagée avec la variable COCKPIT_CLE du site Netlify).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { proprietaire } from "../_partage/acces.ts";
 
 const CLE_SYNCHRO = Deno.env.get("CLE_SYNCHRO") ?? "";
 const CAMP_CLE = Deno.env.get("CAMP_CLE") ?? "";
@@ -19,7 +20,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   if (!(CLE_SYNCHRO && req.headers.get("x-cle-synchro") === CLE_SYNCHRO)) {
     const jeton = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-    const { data } = jeton ? await db.auth.getUser(jeton) : { data: { user: null } };
+    const { data } = jeton ? await proprietaire(db, jeton) : { data: { user: null } };
     if (!data?.user) return json({ erreur: "non autorisé" }, 401);
   }
   if (!CAMP_CLE) return json({ erreur: "clé du camp manquante" }, 500);

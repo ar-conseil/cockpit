@@ -17,6 +17,7 @@ import { zodOutputFormat } from "npm:@anthropic-ai/sdk@1.4.0/helpers/zod";
 import { z } from "npm:zod@4.6.7";
 import { jetonAcces, organisateurAutre, type Compte } from "../_partage/fournisseurs.ts";
 import { deposerBrouillon, dernierMail, rediger, signatureDe } from "../_partage/reponses.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const CLE_TACHE = Deno.env.get("CLE_TACHE") ?? "";
 const URL_PROJET = Deno.env.get("SUPABASE_URL")!;
@@ -441,7 +442,7 @@ async function traiter(req: Request): Promise<Response> {
   // CLE_TACHE_ESSAI : clé temporaire pour tester sans toucher à celle du téléphone (posée puis retirée par l'API d'administration)
   // Depuis le cockpit (barre « Dis-le à Victor », dictée Wispr Flow ou clavier) : la session de l'utilisateur connecté suffit
   const parSession = !cle && !!req.headers.get("authorization") &&
-    !!(await db.auth.getUser((req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""))).data?.user;
+    !!(await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""))).data?.user;
   if (!parSession && !egal(CLE_TACHE, cle) && !egal(Deno.env.get("CLE_TACHE_ESSAI") ?? "", cle)) return sortie("Clé refusée : vérifier l'en-tête x-cle-tache du raccourci.", 401);
   const phrase = String(corps.texte ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
   if (!phrase) { // noté pour comprendre d'où vient le vide (champ absent, corps vide, dictée vide), sans contenu

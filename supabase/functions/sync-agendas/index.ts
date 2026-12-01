@@ -7,6 +7,7 @@ import ICAL from "npm:ical.js@2.1.0";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { extraireOccurrences } from "./ical.ts";
 import { jetonAcces, lienVisio, lireRdv, listerAgendas, projetParDefaut, type Compte } from "../_partage/fournisseurs.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const CLE_SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -28,7 +29,7 @@ Deno.serve(async (req) => {
   const parCron = CLE_SYNCHRO && req.headers.get("x-cle-synchro") === CLE_SYNCHRO;
   if (!parCron) {
     const jeton = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-    const { data } = jeton ? await db.auth.getUser(jeton) : { data: { user: null } };
+    const { data } = jeton ? await proprietaire(db, jeton) : { data: { user: null } };
     if (!data?.user) return json({ erreur: "non autorisé" }, 401);
   }
 

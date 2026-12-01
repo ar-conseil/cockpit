@@ -6,6 +6,7 @@
 // Secrets : BILLETWEB_USER / BILLETWEB_KEY (lecture). Aucune donnée personnelle de spectateur n'est stockée.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { jetonAcces, type Compte } from "../_partage/fournisseurs.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const CLE_SYNCHRO = Deno.env.get("CLE_SYNCHRO") ?? "";
 const BW = Deno.env.get("BILLETWEB_USER") && Deno.env.get("BILLETWEB_KEY")
@@ -21,7 +22,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   if (!(CLE_SYNCHRO && req.headers.get("x-cle-synchro") === CLE_SYNCHRO)) {
     const jeton = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-    const { data } = jeton ? await db.auth.getUser(jeton) : { data: { user: null } };
+    const { data } = jeton ? await proprietaire(db, jeton) : { data: { user: null } };
     if (!data?.user) return json({ erreur: "non autorisé" }, 401);
   }
   const bilan: Record<string, unknown> = {};

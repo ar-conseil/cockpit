@@ -3,6 +3,7 @@
 //  GET ?code&state (retour de Wispr) -> jetons enregistrés (wispr_connexion), puis retour à la page Agendas du cockpit.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { AUTORISATION, CLIENT_ID, JETON, MCP, PORTEE, RETOUR, formulaire } from "../_partage/wispr.ts";
+import { proprietaire } from "../_partage/acces.ts";
 
 const SITE = "https://ar-conseil.github.io/cockpit/";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -33,7 +34,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  const { data: u } = await db.auth.getUser((req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+  const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
   if (!u?.user) return json({ erreur: "non autorisé" }, 401);
   const b = await req.json().catch(() => ({}));
   if (b.action === "deconnecter") { await db.from("wispr_connexion").delete().eq("id", 1); return json({ ok: true }); }

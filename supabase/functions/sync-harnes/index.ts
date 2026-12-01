@@ -28,6 +28,42 @@ Deno.serve(async (req) => {
   const bilan: Record<string, unknown> = {};
 
   // ---------- 1. Partenaires : gérés directement dans le cockpit depuis le 1er décembre 2026 (HubSpot n'est plus lu) ----------
+  // Présence dans l'appli du club : comptes de l'entreprise et places réservées au prochain match à domicile.
+  // Fonction `cockpit-partenaires` du projet de l'appli (chiffres par entreprise seulement), rapprochée par le nom.
+  // Secrets : HVB_COCKPIT_URL (adresse de cette fonction) et HVB_COCKPIT_CLE (même valeur que COCKPIT_CLE côté appli).
+  const appli = { inscrits: 0, dans_appli: 0, signes: 0 };
+  if (Deno.env.get("HVB_COCKPIT_URL") && Deno.env.get("HVB_COCKPIT_CLE")) {
+    try {
+      const r = await fetch(Deno.env.get("HVB_COCKPIT_URL")!, { headers: { "x-cle-cockpit": Deno.env.get("HVB_COCKPIT_CLE")! } });
+      if (!r.ok) throw new Error(`appli du club ${r.status}`);
+      const club = await r.json() as { match: { nom: string; debut: string } | null; entreprises: { nom: string; pack: string | null; places_vip: number | null; comptes: number; places_prochain: number }[] };
+      const cle = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+        .replace(/\b(sas|sasu|sarl|eurl|sa|sci|groupe|ets|etablissements)\b/g, "").replace(/[^a-z0-9]+/g, "");
+      const parNom = new Map(club.entreprises.map((e) => [cle(e.nom), e]));
+      const { data: fiches } = await db.from("clients").select("id, nom, etape, donnees").eq("activite_id", PROJET);
+      const vus = new Set<string>();
+      let maj = 0;
+      for (const f of fiches ?? []) {
+        // deno-lint-ignore no-explicit-any
+        const d = (f.donnees ?? {}) as Record<string, any>;
+        const candidats = [f.nom, d.entreprise?.nom].filter(Boolean).map((x: string) => cle(x));
+        const k = candidats.find((x) => parNom.has(x));
+        const e = k ? parNom.get(k)! : null;
+        if (k) vus.add(k);
+        const signe = /sign|factur|encaiss/i.test(f.etape ?? "");
+        if (signe) appli.signes++;
+        if (e && e.comptes > 0 && signe) appli.dans_appli++;
+        if (e && e.places_prochain > 0 && signe) appli.inscrits++;
+        const nouveau = e ? { dans_appli: true, comptes: e.comptes, places_vip: e.places_vip, places_prochain: e.places_prochain, match: club.match?.nom ?? null, debut: club.match?.debut ?? null }
+          : signe ? { dans_appli: false, comptes: 0, places_prochain: 0, match: club.match?.nom ?? null, debut: club.match?.debut ?? null } : null;
+        if (JSON.stringify(d.appli ?? null) === JSON.stringify(nouveau)) continue;
+        const donnees = { ...d }; if (nouveau) donnees.appli = nouveau; else delete donnees.appli;
+        await db.from("clients").update({ donnees }).eq("id", f.id); maj++;
+      }
+      bilan.appli = { match: club.match?.nom ?? null, fiches_mises_a_jour: maj, ...appli,
+        sans_fiche: club.entreprises.filter((e) => !vus.has(cle(e.nom))).map((e) => e.nom) };
+    } catch (e) { bilan.appli = { erreur: e instanceof Error ? e.message : String(e) }; }
+  } else bilan.appli = "lien avec l'appli du club pas encore posé";
 
   // ---------- 2. Billetweb : billets par match à domicile ----------
   // deno-lint-ignore no-explicit-any
@@ -106,7 +142,10 @@ Deno.serve(async (req) => {
   if (prochain) kpis.push({ label: "Places · " + prochain.nom.replace(/^.*?HVB\s*vs\s*/i, "HVB vs ").slice(0, 40), valeur: prochain.places, unite: "",
     detail: `${new Date(Date.parse(prochain.debut + "Z")).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" })} · ${prochain.payees} payées (${euros(prochain.recette)}), ${prochain.invitations} invitations, ${prochain.scannees} scannées` });
   if (abonnes != null) kpis.push({ label: "Abonnés de la saison", valeur: abonnes, unite: "" });
-  const sources = ["Cockpit", BW && "Billetweb"].filter(Boolean);
+  if (typeof bilan.appli === "object" && !(bilan.appli as Record<string, unknown>).erreur && appli.signes) {
+    kpis.push({ label: "Partenaires inscrits au prochain match", valeur: appli.inscrits, unite: "", objectif: appli.signes, detail: `${appli.dans_appli} sur ${appli.signes} ont un compte dans l'appli` });
+  }
+  const sources = ["Cockpit", BW && "Billetweb", typeof bilan.appli === "object" && !(bilan.appli as Record<string, unknown>).erreur && "Appli du club"].filter(Boolean);
   await db.from("activites").update({ kpis, sources, mise_a_jour: new Date().toISOString() }).eq("id", PROJET);
   bilan.chiffres = kpis.length;
   return json({ ok: true, bilan });

@@ -441,7 +441,7 @@
     if (t.statut === "en-cours" || t.statut === "en-revision") meta.push(el("span", { text: STATUTS[t.statut] }));
     var client = t.client_id && S.clients.filter(function (c) { return c.id === t.client_id; })[0];
     if (client) meta.push(el("span", { text: client.nom }));
-    if (t.pour && (S.membres || []).length > 1 && nomMembre(t.pour)) meta.push(el("span", { class: "carte-pour" + (t.pour === S.moi ? " moi" : ""), text: "Pour " + nomMembre(t.pour) }));
+    var ppl = pastillePour(t); if (ppl) meta.push(ppl);
     return el("li", { class: "tache" + (t.statut === "fait" ? " faite" : "") + (t.priorite === "haute" ? " haute" : "") }, [
       caseTache(t),
       el("button", { type: "button", class: "intitule", title: "Modifier", onclick: function () { S.edition = t.id; dessiner(); } }, [
@@ -498,7 +498,40 @@
     });
     return f;
   }
+  // Tâches partagées (Harnes : Antonin, Yannick, Arnaud) : une couleur par personne, filtre « Tâches de… ».
+  var COULEURS_MEMBRES = ["#2f6fde", "#e0752d", "#1f9d6b", "#b5359b", "#c9a227", "#0f8fa8"];
+  function couleurMembre(id) {
+    var ms = (S.membres || []).slice().sort(function (x, y) { return (x.role === "proprietaire" ? 0 : 1) - (y.role === "proprietaire" ? 0 : 1) || String(x.cree_le || x.nom).localeCompare(String(y.cree_le || y.nom)); });
+    var i = ms.findIndex(function (m) { return m.user_id === id; });
+    return i < 0 ? "var(--encre-3)" : COULEURS_MEMBRES[i % COULEURS_MEMBRES.length];
+  }
+  function membresDuProjet(activiteId) {
+    return (S.membres || []).filter(function (m) { return m.role === "proprietaire" || !activiteId || (m.activites || []).indexOf(activiteId) >= 0; });
+  }
+  function pastillePour(t) {
+    if (!t.pour || !((S.membres || []).length > 1) || !nomMembre(t.pour)) return null;
+    var nom = nomMembre(t.pour);
+    return el("span", { class: "carte-pour", style: "--m:" + couleurMembre(t.pour) }, [el("i", { "aria-hidden": "true", text: nom.charAt(0).toUpperCase() }), nom.split(" ")[0]]);
+  }
+  // Barre « Tout le monde / Antonin / Yannick / Arnaud » ; une tâche créée pendant ce filtre est confiée à la personne choisie.
+  function filtrePersonnes(activiteId, ts) {
+    var ms = membresDuProjet(activiteId);
+    if (ms.length < 2) return null;
+    var actuel = S.filtrePour || "";
+    var bouton = function (id, nom, coul) {
+      var n = ts.filter(function (t) { return t.statut !== "fait" && (!id || (id === "personne" ? !t.pour : t.pour === id)); }).length;
+      return el("button", { type: "button", class: "puce-choix puce-personne" + (actuel === id ? " actif" : ""), style: coul ? "--m:" + coul : null, "aria-pressed": actuel === id ? "true" : "false",
+        onclick: function () { S.filtrePour = actuel === id ? "" : id; dessiner(); } }, [coul ? el("i", { "aria-hidden": "true" }) : null, nom, el("em", { text: String(n) })]);
+    };
+    return el("div", { class: "filtre-personnes groupe-choix", role: "group", "aria-label": "Tâches de" }, [bouton("", "Tout le monde")]
+      .concat(ms.map(function (m) { return bouton(m.user_id, (m.nom || "Membre").split(" ")[0], couleurMembre(m.user_id)); }), [bouton("personne", "Sans personne")]));
+  }
+  function filtrerPour(ts) {
+    var p = S.filtrePour || "";
+    return !p ? ts : ts.filter(function (t) { return p === "personne" ? !t.pour : t.pour === p; });
+  }
   function creerTache(t) {
+    if (S.filtrePour && S.filtrePour !== "personne" && t.pour === undefined) t.pour = S.filtrePour;
     return db.from("taches").insert(t).select().single().then(verifier).then(function (r) {
       S.taches.push(r.data); dessiner(); signaler("Ajoutée : " + t.titre);
     });
@@ -535,8 +568,8 @@
     if (t.priorite === "haute") meta.push(el("span", { class: "carte-prio", text: "Prioritaire" }));
     var client = t.client_id && S.clients.filter(function (c) { return c.id === t.client_id; })[0];
     if (client) meta.push(el("span", { text: client.nom }));
-    if (t.pour && (S.membres || []).length > 1 && nomMembre(t.pour)) meta.push(el("span", { class: "carte-pour" + (t.pour === S.moi ? " moi" : ""), text: "Pour " + nomMembre(t.pour) }));
-    var li = el("li", { class: "carte-tache" + (t.statut === "fait" ? " faite" : ""), style: "--vt:t-" + t.id + ";--c:" + couleur(t.activite_id) }, [
+    var pp = pastillePour(t); if (pp) meta.push(pp);
+    var li = el("li", { class: "carte-tache" + (t.statut === "fait" ? " faite" : "") + (pp ? " a-personne" : ""), style: "--vt:t-" + t.id + ";--c:" + couleur(t.activite_id) + (pp ? ";--m:" + couleurMembre(t.pour) : "") }, [
       el("button", { type: "button", class: "carte-titre", title: "Ouvrir (ou glisser vers une autre colonne)", onclick: function () {
         if (Date.now() - (S.finGlisse || 0) < 350) return;
         S.edition = t.id; dessiner();
@@ -2467,12 +2500,14 @@
           ]);
         }) : [el("li", { class: "vide", text: "Aucun rendez-vous classé dans ce projet." })])
       ]);
-    var tachesProjet = S.taches.filter(function (t) { return t.activite_id === a.id; });
+    var tachesToutes = S.taches.filter(function (t) { return t.activite_id === a.id; });
+    var barrePersonnes = filtrePersonnes(a.id, tachesToutes);
+    var tachesProjet = barrePersonnes ? filtrerPour(tachesToutes) : tachesToutes;
     var sectionFrise = el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Aujourd'hui dans ce projet" })]), frise(n, a.id)]);
     // Les tâches d'abord, comme un tableau Notion ; en liste, elles partagent la largeur avec l'agenda.
     if (rub === "taches") f.appendChild(el("section", { class: "section", id: "s-taches" }, vueT === "tableau"
-      ? [enteteTaches, tableauTaches(tachesProjet, { activite: a.id })]
-      : [enteteTaches, listeNotion(tachesProjet, {}), champAjout(a.id, null, "+ Ajouter une tâche (sans date)")]));
+      ? [enteteTaches, barrePersonnes, tableauTaches(tachesProjet, { activite: a.id })]
+      : [enteteTaches, barrePersonnes, listeNotion(tachesProjet, {}),champAjout(a.id, null, "+ Ajouter une tâche (sans date)")]));
     if (rub === "mails") f.appendChild(vueBoite(a));
     if (rub === "agenda") f.appendChild(el("section", { class: "section section-agenda" }, [agendaComplet({ projet: a.id })]));
     if (rub === "clients") f.appendChild(sectionClients(a));
@@ -2572,12 +2607,14 @@
         S.clients.push(res.data); S.ouvert = res.data.id; dessiner();
       });
     });
-    var liste = pm && vuePart === "tableau" ? tableauPartenaires(a, tri, etapes)
+    var liste = pm ? listePartenaires(a, tri, etapes)
       : r.champs ? tableauAffaires(a, tri, etapes)
       : el("ul", { class: "clients" }, tri.length ? tri.map(function (c) { return ligneClient(c, etapes, a); }) : [el("li", { class: "vide", text: "Aucun client pour l'instant." })]);
+    var panneau = null;
+    if (pm && S.ouvert) { var co = clients.filter(function (c) { return c.id === S.ouvert; })[0]; if (co) panneau = panneauPartenaire(co, etapes, a); }
     return el("section", { class: "section", id: "s-clients" }, [
       el("div", { class: "entete" }, [el("h2", { text: r.titre_clients || "Clients et suivis" }), el("p", { class: "aside", text: clients.length + (clients.length > 1 ? " fiches" : " fiche") })]),
-      pm && vuePart === "tableau" ? null : pipe, barre, pm ? ajout : null, liste, pm ? null : ajout
+      pm ? bandeauPartenaires(a, clients) : pipe, barre, pm ? ajout : null, liste, pm ? null : ajout, panneau
     ]);
   }
 
@@ -2676,6 +2713,145 @@
       ]) : null,
       tableau
     ]);
+  }
+
+  // ---------- Suivi des partenaires (Harnes, 1er décembre 2026) : bandeau « À faire », liste épurée, fiche sur le côté ----------
+  function dernierEchange(c) {
+    var s = S.suivis.filter(function (x) { return x.client_id === c.id; })[0];
+    return s ? (s.le ? new Date(s.le) : new Date()) : null;
+  }
+  // Présence au prochain match et comptes dans l'appli du club (données posées par sync-harnes dans donnees.appli)
+  function presencePartenaire(c) { var p = (c.donnees || {}).appli; return p && typeof p === "object" ? p : null; }
+  function bandeauPartenaires(a, clients) {
+    var auj = isoJour(new Date()), dans60 = isoJour(new Date(Date.now() + 60 * JOUR));
+    var actifs = clients.filter(function (c) { return !estAbandonne(c); });
+    var relances = actifs.filter(function (c) { return c.prochaine_action_le && c.prochaine_action_le <= auj; });
+    var fins = actifs.filter(function (c) { var f = (c.donnees || {}).cloture; return estSigne(c) && f && f >= auj && f <= dans60; });
+    var oublies = actifs.filter(function (c) {
+      if (!estSigne(c) || relances.indexOf(c) >= 0 || fins.indexOf(c) >= 0) return false;
+      var d = dernierEchange(c); return !d || Date.now() - d > 30 * JOUR;
+    });
+    var absents = actifs.filter(function (c) { var p = presencePartenaire(c); return estSigne(c) && p && p.match && !p.places_prochain; });
+    var groupe = function (titre, cls, cs, detail) {
+      if (!cs.length) return null;
+      return el("div", { class: "a-faire-groupe " + cls }, [
+        el("p", { class: "a-faire-titre" }, [el("b", { text: String(cs.length) }), " " + titre]),
+        el("ul", {}, cs.slice(0, 6).map(function (c) {
+          return el("li", {}, [el("button", { type: "button", onclick: function () { S.ouvert = c.id; S.ongletPart = "infos"; dessiner(); } }, [el("span", { text: c.nom }), el("small", { text: detail(c) })])]);
+        }).concat(cs.length > 6 ? [el("li", { class: "plus", text: "et " + (cs.length - 6) + " autres" })] : []))
+      ]);
+    };
+    var groupes = [
+      groupe(relances.length > 1 ? "relances à faire" : "relance à faire", "relance", relances, function (c) { return (c.prochaine_action || "Relancer") + " · " + quand(lireJour(c.prochaine_action_le)); }),
+      groupe(absents.length > 1 ? "partenaires sans place au prochain match" : "partenaire sans place au prochain match", "absent", absents, function (c) { return presencePartenaire(c).dans_appli === false ? "pas de compte dans l'appli du club" : "pas encore inscrit"; }),
+      groupe(fins.length > 1 ? "contrats qui se terminent" : "contrat qui se termine", "fin", fins, function (c) { return "fin le " + fmt(lireJour(c.donnees.cloture), { day: "numeric", month: "long" }); }),
+      groupe(oublies.length > 1 ? "partenaires sans nouvelles depuis 30 jours" : "partenaire sans nouvelles depuis 30 jours", "oubli", oublies, function (c) { var d = dernierEchange(c); return d ? "dernier échange le " + fmt(d, { day: "numeric", month: "short" }) : "aucun échange noté"; })
+    ].filter(Boolean);
+    if (!groupes.length) return el("div", { class: "a-faire-partenaires calme", style: "--c:" + a.couleur }, [el("p", { text: "Rien d'urgent : toutes les relances sont à jour." })]);
+    return el("div", { class: "a-faire-partenaires", style: "--c:" + a.couleur }, [el("p", { class: "etiquette", text: "À faire" }), el("div", { class: "a-faire-grille" }, groupes)]);
+  }
+  function listePartenaires(a, clients, etapes) {
+    var argent = function (v) { return v ? fmtN.format(Math.round(v)) + " €" : "—"; };
+    var lignes = clients.map(function (c) {
+      var d = c.donnees || {}, j = c.prochaine_action_le ? joursDepuis(lireJour(c.prochaine_action_le)) : null, p = presencePartenaire(c);
+      var initiales = c.nom.split(/\s+/).filter(Boolean).slice(0, 2).map(function (m) { return m.charAt(0); }).join("").toUpperCase();
+      var statut = estAbandonne(c) ? "perdu" : estSigne(c) ? "signe" : "prospect";
+      return el("li", { class: "ligne-part" + (S.ouvert === c.id ? " ouverte" : "") + (S.vientDeBouger === c.id ? " vient-de-bouger" : "") + (statut === "perdu" ? " abandon" : ""), "data-id": c.id }, [
+        el("button", { type: "button", class: "ligne-part-btn", onclick: function () { S.ouvert = c.id; S.ongletPart = S.ongletPart || "infos"; dessiner(); } }, [
+          el("span", { class: "part-avatar", "aria-hidden": "true", text: initiales }),
+          el("span", { class: "part-nom" }, [el("b", { text: c.nom }), el("small", { text: [d.entreprise && d.entreprise.ville, (d.contacts || [])[0] && d.contacts[0].nom].filter(Boolean).join(" · ") || (statut === "prospect" ? "Prospect" : "") })]),
+          el("span", { class: "part-pack" }, [d.pack ? el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }) : null]),
+          el("span", { class: "part-montant", text: argent(+c.montant) }),
+          el("span", { class: "part-presence" }, [p && p.match ? el("span", { class: "presence " + (p.places_prochain ? "oui" : p.dans_appli === false ? "hors" : "non"), title: "Prochain match : " + p.match,
+            text: p.places_prochain ? p.places_prochain + (p.places_prochain > 1 ? " places" : " place") : p.dans_appli === false ? "Pas dans l'appli" : "Pas inscrit" }) : null]),
+          el("span", { class: "part-action" + (j != null && j < 0 ? " retard" : j === 0 ? " auj" : "") }, [
+            el("span", { text: c.prochaine_action || (c.prochaine_action_le ? "Relancer" : "") }), c.prochaine_action_le ? el("em", { text: quand(lireJour(c.prochaine_action_le)) }) : null]),
+          el("span", { class: "part-etape " + statut, text: c.etape || "—" })
+        ])
+      ]);
+    });
+    var actifs = clients.filter(function (c) { return !estAbandonne(c); });
+    var total = actifs.reduce(function (s, c) { return s + (+c.montant || 0); }, 0);
+    return el("div", { class: "liste-part-cadre", style: "--c:" + a.couleur }, [
+      el("div", { class: "entete-part", "aria-hidden": "true" }, [el("span"), el("span", { text: "Partenaire" }), el("span", { text: "Pack" }), el("span", { class: "nb", text: "2026-2027" }),
+        el("span", { text: "Prochain match" }), el("span", { text: "Prochaine action" }), el("span", { text: "Étape" })]),
+      el("ul", { class: "liste-part" }, lignes.length ? lignes : [el("li", { class: "vide", text: "Aucune fiche pour ce filtre." })]),
+      el("p", { class: "pied-part" }, [el("b", { text: argent(total) }), " pour " + actifs.length + (actifs.length > 1 ? " fiches en cours" : " fiche en cours")])
+    ]);
+  }
+  function panneauPartenaire(c, etapes, a) {
+    var onglet = S.ongletPart || "infos";
+    var fermer = function () { S.ouvert = null; dessiner(); };
+    var corps = ficheClient(c, etapes, a);
+    var form = corps.querySelector("form.fiche");
+    var d = c.donnees || {};
+    // Historique : noter un échange et fixer la prochaine relance d'un seul geste
+    var hist = S.suivis.filter(function (s) { return s.client_id === c.id; });
+    var typeS = el("select", { "aria-label": "Type d'échange" }, ["appel", "mail", "rdv", "note"].map(function (t) { return el("option", { value: t, text: TYPES_SUIVI[t] }); }));
+    var texteS = el("textarea", { rows: "2", placeholder: "Ce qui s'est dit (ex. intéressé par le pack Or, rappeler après le conseil)", "aria-label": "Échange" });
+    var suite = el("input", { type: "text", value: c.prochaine_action || "", placeholder: "Prochaine action (ex. Envoyer la proposition)", "aria-label": "Prochaine action" });
+    var suiteLe = el("input", { type: "date", value: c.prochaine_action_le || "", "aria-label": "Date de la prochaine action" });
+    var raccourcis = el("div", { class: "raccourcis-dates" }, [["Demain", 1], ["Dans 1 semaine", 7], ["Dans 1 mois", 30]].map(function (x) {
+      return el("button", { type: "button", class: "puce-choix", text: x[0], onclick: function () { suiteLe.value = isoJour(new Date(Date.now() + x[1] * JOUR)); } });
+    }));
+    var formS = el("form", { class: "noter-echange" }, [el("div", { class: "rangee" }, [typeS]), texteS,
+      el("p", { class: "etiquette", text: "Et ensuite" }), el("div", { class: "rangee" }, [suite, suiteLe]), raccourcis,
+      el("button", { type: "submit", class: "btn-plein", text: "Noter l'échange" })]);
+    formS.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var texte = texteS.value.trim();
+      var maj = { prochaine_action: suite.value.trim() || null, prochaine_action_le: suiteLe.value || null };
+      var change = maj.prochaine_action !== (c.prochaine_action || null) || maj.prochaine_action_le !== (c.prochaine_action_le || null);
+      if (!texte && !change) { signaler("Écris ce qui s'est dit, ou la prochaine action"); return; }
+      var envois = [];
+      if (texte) envois.push(db.from("suivis").insert({ activite_id: c.activite_id, client_id: c.id, type: typeS.value, contenu: texte }).select().single().then(verifier).then(function (res) { S.suivis.unshift(res.data); }));
+      if (change) { Object.assign(c, maj); envois.push(db.from("clients").update(maj).eq("id", c.id).then(verifier)); }
+      Promise.all(envois).then(function () { signaler(texte ? "Échange noté" : "Prochaine action mise à jour"); S.ongletPart = "historique"; dessiner(); });
+    });
+    var journal = el("ol", { class: "journal" }, hist.length ? hist.map(function (s) {
+      var le = s.le ? new Date(s.le) : new Date();
+      return el("li", {}, [el("time", { text: fmt(le, le.getFullYear() !== new Date().getFullYear() ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" }) }),
+        el("b", { text: TYPES_SUIVI[s.type] || s.type }), el("span", { text: s.contenu })]);
+    }) : [el("li", { class: "vide", text: "Pas encore d'échange noté." })]);
+    // Contreparties promises, cochées quand elles sont livrées
+    var contreparties = Array.isArray(d.contreparties) ? d.contreparties.slice() : [];
+    var enregistrerCp = function () {
+      c.donnees = Object.assign({}, c.donnees || {}, { contreparties: contreparties });
+      db.from("clients").update({ donnees: c.donnees }).eq("id", c.id).then(verifier); dessiner();
+    };
+    var nouvelleCp = el("input", { type: "text", placeholder: "Ajouter une contrepartie (ex. Logo sur le maillot, 4 places VIP par match)", "aria-label": "Nouvelle contrepartie" });
+    var formCp = el("form", { class: "ajout" }, [nouvelleCp]);
+    formCp.addEventListener("submit", function (ev) { ev.preventDefault(); if (!nouvelleCp.value.trim()) return; contreparties.push({ texte: nouvelleCp.value.trim(), fait: false }); enregistrerCp(); });
+    var faites = contreparties.filter(function (x) { return x.fait; }).length;
+    var listeCp = el("ul", { class: "contreparties" }, contreparties.length ? contreparties.map(function (x, i) {
+      return el("li", { class: x.fait ? "faite" : "" }, [
+        el("label", {}, [el("input", { type: "checkbox", checked: x.fait ? true : null, onchange: function (ev) { contreparties[i] = Object.assign({}, x, { fait: ev.target.checked, le: ev.target.checked ? isoJour(new Date()) : null }); enregistrerCp(); } }), el("span", { text: x.texte })]),
+        x.fait && x.le ? el("small", { text: "livrée le " + fmt(lireJour(x.le), { day: "numeric", month: "short" }) }) : null,
+        el("button", { type: "button", class: "btn-texte danger", "aria-label": "Retirer", text: "Retirer", onclick: function () { contreparties.splice(i, 1); enregistrerCp(); } })
+      ]);
+    }) : [el("li", { class: "vide", text: "Aucune contrepartie notée. Ajoute ce qui a été promis dans le contrat." })]);
+    var p = presencePartenaire(c);
+    var onglets = [["infos", "Infos"], ["historique", "Historique" + (hist.length ? " · " + hist.length : "")], ["contreparties", "Contreparties" + (contreparties.length ? " · " + faites + "/" + contreparties.length : "")]];
+    var contenu = onglet === "historique" ? el("div", { class: "panneau-corps" }, [formS, journal])
+      : onglet === "contreparties" ? el("div", { class: "panneau-corps" }, [listeCp, formCp])
+      : el("div", { class: "panneau-corps" }, [form]);
+    var panneau = el("aside", { class: "panneau-part", role: "dialog", "aria-label": "Fiche " + c.nom, style: "--c:" + a.couleur }, [
+      el("header", { class: "panneau-tete" }, [
+        el("div", {}, [el("p", { class: "surtitre", text: estSigne(c) ? "Partenaire" : estAbandonne(c) ? "Perdu" : "Prospect" }), el("h3", { text: c.nom }),
+          el("div", { class: "panneau-puces" }, [d.pack ? el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }) : null,
+            el("span", { class: "part-etape " + (estAbandonne(c) ? "perdu" : estSigne(c) ? "signe" : "prospect"), text: c.etape || "Sans étape" }),
+            c.montant ? el("span", { class: "panneau-montant", text: fmtN.format(Math.round(+c.montant)) + " €" }) : null,
+            p && p.match ? el("span", { class: "presence " + (p.places_prochain ? "oui" : p.dans_appli === false ? "hors" : "non"), title: p.match,
+              text: p.places_prochain ? p.places_prochain + (p.places_prochain > 1 ? " places" : " place") + " au prochain match" : p.dans_appli === false ? "Pas dans l'appli du club" : "Pas inscrit au prochain match" }) : null,
+            p && p.dans_appli ? el("span", { class: "panneau-appli", text: p.comptes + (p.comptes > 1 ? " comptes" : " compte") + " dans l'appli" + (p.places_vip ? " · " + p.places_vip + " places VIP par match" : "") }) : null])]),
+        el("button", { type: "button", class: "btn-icone fermer-panneau", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
+      ]),
+      el("nav", { class: "panneau-onglets" }, onglets.map(function (o) {
+        return el("button", { type: "button", class: onglet === o[0] ? "actif" : "", "aria-pressed": onglet === o[0] ? "true" : "false", text: o[1], onclick: function () { S.ongletPart = o[0]; dessiner(); } });
+      })),
+      contenu
+    ]);
+    return el("div", { class: "panneau-part-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), panneau]);
   }
 
   function ligneClient(c, etapes, a) {
@@ -2791,7 +2967,7 @@
       S.ouvert = null; S.vientDeBouger = c.id; // la fiche se referme, la ligne reprend sa place mise à jour
       dessiner();
       // La ligne enregistrée a pris sa nouvelle place : on la montre et on la fait briller un instant
-      var ligne = app.querySelector('.ligne-affaire[data-id="' + c.id + '"], .client[data-id="' + c.id + '"], .carte-partenaire[data-id="' + c.id + '"]');
+      var ligne = app.querySelector('.ligne-affaire[data-id="' + c.id + '"], .client[data-id="' + c.id + '"], .carte-partenaire[data-id="' + c.id + '"], .ligne-part[data-id="' + c.id + '"]');
       if (ligne) { ligne.scrollIntoView({ block: "center", behavior: mouvementReduit ? "auto" : "smooth" }); setTimeout(function () { S.vientDeBouger = null; }, 1600); }
     });
     var hist = S.suivis.filter(function (s) { return s.client_id === c.id; });
@@ -3781,6 +3957,8 @@
     if (S.filtreTaches && !activite(S.filtreTaches)) S.filtreTaches = "";
     var filtre = S.filtreTaches || "", vue = lirePref("vue-taches", "tableau");
     var ts = S.taches.filter(function (t) { return !filtre || t.activite_id === filtre; });
+    var barrePersonnes = filtrePersonnes(filtre, ts);
+    if (barrePersonnes) ts = filtrerPour(ts);
     var ouvertes = ts.filter(function (t) { return t.statut !== "fait"; });
     var retard = ouvertes.filter(function (t) { return t.echeance && t.echeance < iso; }).length;
     var jour = ouvertes.filter(function (t) { return t.echeance === iso; }).length;
@@ -3797,6 +3975,7 @@
     });
     f.appendChild(el("nav", { class: "barre-rubriques barre-vues", "aria-label": "Vues des tâches" }, [el("div", { class: "rubriques" }, [commutateurVue("vue-taches", vue), el("span", { class: "sep" })].concat(filtres))]));
     f.appendChild(el("section", { class: "section section-taches" }, [
+      barrePersonnes,
       vue === "liste" ? listeNotion(ts, { projet: !filtre }) : tableauTaches(ts, { projet: !filtre, activite: filtre, choixProjet: !filtre })
     ]));
     return f;
@@ -5284,6 +5463,7 @@
     else if (ev.key === "a" || ev.key === "A") location.hash = "agenda";
     else if (!S.route && ev.key === "ArrowLeft") changerJour(ajouterJours(S.jour, -1));
     else if (!S.route && ev.key === "ArrowRight") changerJour(ajouterJours(S.jour, 1));
+    else if (ev.key === "Escape" && S.ouvert && app.querySelector(".panneau-part")) { S.ouvert = null; dessiner(); }
     else if (ev.key === "Escape" && activite(S.route) && S.rubrique) location.hash = S.route;
     else if (activite(S.route) && S.rubrique && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
       var rs = rubriquesDe(activite(S.route)), k = rs.findIndex(function (x) { return x.id === S.rubrique; }) + (ev.key === "ArrowRight" ? 1 : -1);
@@ -5311,7 +5491,7 @@
   // Membres du cockpit : le propriétaire voit tout ; un invité (ex. Yannick pour Harnes) ne voit que ses projets.
   // Les règles de la base font la vraie séparation ; ici on retire seulement ce qu'un invité ne peut pas utiliser.
   function chargerMembres() {
-    return Promise.all([db.rpc("est_proprietaire"), db.from("membres").select("user_id, nom, role, activites"), db.auth.getSession()]).then(function (r) {
+    return Promise.all([db.rpc("est_proprietaire"), db.from("membres").select("user_id, nom, role, activites, cree_le"), db.auth.getSession()]).then(function (r) {
       S.invite = r[0].data === false;
       S.membres = r[1].data || [];
       S.moi = r[2].data && r[2].data.session ? r[2].data.session.user.id : null;

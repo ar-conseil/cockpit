@@ -1306,7 +1306,8 @@
   // Mails de chaque projet : sa boîte, et les dossiers « Projets/… » rangés dans Gmail et Camp (Harnes : dossier « Evoa »)
   var SOURCES_MAIL = {
     "palomano": [{ boite: BOITES.palomano.email }, { boite: BOITES.gmail.email, dossier: "Projets/Palomano" }],
-    "harnes-volley": [{ boite: BOITES.harnes.email }, { boite: BOITES.gmail.email, dossier: "Projets/Harnes Volley" }, { boite: BOITES.camp.email, dossier: "Projets/Harnes Volley" }],
+    // Harnes : seulement la boîte du club (demande d'Antonin, 01/12/2026 : les dossiers Gmail et Camp prêtaient à confusion)
+    "harnes-volley": [{ boite: BOITES.harnes.email }],
     "camp-rouzier-marechal": [{ boite: BOITES.camp.email }, { boite: BOITES.gmail.email, dossier: "Projets/Camp" }],
     "berkay": [{ boite: BOITES.gmail.email, dossier: "Projets/Berkay" }],
     "wealthy": [{ boite: BOITES.gmail.email, dossier: "Projets/Wealthy" }, { boite: BOITES.camp.email, dossier: "Projets/Wealthy" }],

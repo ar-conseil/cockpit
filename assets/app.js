@@ -4041,6 +4041,7 @@
   }
   function choisirVue(v) { ecrirePref("vue-agenda", v); S.agCale = null; fermerFicheRdv(); avecTransition(dessiner, "jour"); }
   function nouveauRdv(debut, fin) {
+    if (S.agCreer === false) { signaler("Les agendas de ce projet sont en lecture seule : ajoutez ce rendez-vous dans son propre outil."); return; }
     if (!agendasEcriture().length) { signaler(S.invite ? "Aucun agenda de ce projet n'accepte les nouveaux rendez-vous." : "Connectez un compte Google ou Outlook dans Réglages › Agendas pour créer un rendez-vous."); return; }
     fermerFicheRdv(); ouvrirRdv(null, debut);
     if (fin && !document.getElementById("rdv-journee").checked) document.getElementById("rdv-fin").value = hm(fin);
@@ -4089,6 +4090,8 @@
   function agendaComplet(opts) {
     opts = opts || {};
     var vue = vueAgenda(), p = periodeAgenda(vue), projet = opts.projet || null;
+    // Dans un projet dont aucun agenda n'est modifiable (Evoa : iCal en lecture), on ne crée rien : sinon le rendez-vous irait dans un autre agenda
+    S.agCreer = !projet || agendasEcriture().some(function (g) { return g.activite_id === projet; });
     var evs = rdvAgenda(p.debut, p.fin, projet);
     var corps = vue === "mois" ? agxMois(p, evs) : vue === "planning" ? agxPlanning(p, evs)
       : agxGrille(vue === "jour" ? [debutJour(S.jour)] : [0, 1, 2, 3, 4, 5, 6].map(function (i) { return ajouterJours(p.debut, i); }), evs);
@@ -4162,7 +4165,7 @@
       return b;
     }) : [el("p", { class: "agx-vide", text: "Rien de prévu dans les 30 jours." })]));
     return el("aside", { class: "agx-cote" }, [
-      el("button", { type: "button", class: "btn-plein agx-nouveau", disabled: !agendasEcriture().length, onclick: function () { nouveauRdv(null); } }, [el("span", { text: "+" }), "Nouveau rendez-vous"]),
+      S.agCreer === false ? null : el("button", { type: "button", class: "btn-plein agx-nouveau", disabled: !agendasEcriture().length, onclick: function () { nouveauRdv(null); } }, [el("span", { text: "+" }), "Nouveau rendez-vous"]),
       mini, liste, avenir
     ]);
   }

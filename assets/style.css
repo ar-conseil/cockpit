@@ -1803,7 +1803,7 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 @media (max-width: 640px) { .bandeau-conge { flex-wrap: wrap; } .panneau-actions { flex-wrap: wrap; justify-content: flex-end; } }
 
 /* ---------- Suivi des partenaires (Harnes) : filtre, tableau par étape, fiche modifiable ---------- */
-.barre-partenaires { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 12px; }
+.barre-partenaires { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 10px; margin: 4px 0 12px; }
 .groupe-choix { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--papier-2); }
 .puce-choix { border: 0; background: none; padding: 5px 12px; border-radius: 8px; cursor: pointer; font: 500 13px var(--sans); color: var(--encre-2); display: inline-flex; align-items: center; gap: 6px; }
 .puce-choix em { font: 500 11.5px var(--mono); font-style: normal; color: var(--encre-3); }
@@ -2162,6 +2162,10 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .part-action span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .part-action em { font-style: normal; font-size: 12.5px; color: var(--encre-3); }
 .part-action.retard em { color: #d0342c; font-weight: 600; } .part-action.auj em { color: #b7791f; font-weight: 600; }
+.part-action.jamais span { color: #b7791f; }
+.part-pack { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.part-nature { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; color: #2f6f8f; background: color-mix(in srgb, #2f6f8f 12%, transparent); white-space: nowrap; }
+.part-nature.mixte { color: #6b4fa0; background: color-mix(in srgb, #6b4fa0 12%, transparent); }
 .part-etape { justify-self: start; padding: 3px 9px; border-radius: 999px; font: 500 12px var(--sans); white-space: nowrap; background: var(--survol); color: var(--encre-2); }
 .part-etape.signe { background: color-mix(in srgb, #1f8a4c 13%, transparent); color: #1f7a44; }
 .part-etape.perdu { background: transparent; color: var(--encre-3); text-decoration: line-through; }

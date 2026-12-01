@@ -197,3 +197,11 @@ _partage/ranger.ts, envoyer depuis la bonne boîte avec sa signature HTML ; Outl
 - Droits de réponse d'absence ajoutés aux scopes de connexion des boîtes ; le renouvellement Outlook ne les demande que si la
   boîte les a reçus (`peutRegler`).
 
+
+## Page Agenda (`#agenda`, touche A, 1er décembre 2026)
+Tous les agendas réunis (comptes Google, Outlook et adresses iCal), vues Semaine / Mois / Liste (Liste par défaut sur téléphone,
+préférence `cockpit.vue-agenda`). Boutons d'agenda pour masquer ou réafficher un agenda (`cockpit.agendas-masques`, sur l'appareil).
+Clic sur un créneau libre = nouveau rendez-vous ; clic sur un rendez-vous = fiche habituelle (modifier, supprimer) ; à la souris,
+glisser un rendez-vous le déplace (quarts d'heure, d'un jour à l'autre de la semaine) et tirer son bas change la fin : `agenda-ecrire`
+action « modifier » avec titre et lieu repris tels quels. Au doigt, pas de glisser (un appui ouvre la fiche). Agendas iCal : lecture seule.
+Le chargement couvre aussi le mois entier de la date choisie (`lireTout`). Onglet « Agenda » aussi dans la barre du bas du téléphone.

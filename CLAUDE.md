@@ -253,3 +253,14 @@ pour les agendas de ses projets. Nouvelle fonction ou nouvelle table : décider 
 Fonction `membres` (propriétaire ou clé de synchro) : `inviter` (compte sans mot de passe + lien de première connexion, aucun mail
 envoyé par Supabase), `lien`, `retirer`. Écran Réglages › Partage. Site : `S.invite` et classe `mode-invite` (barre de Victor, Mails,
 synchro et Réglages masqués). `taches.pour` = tâche confiée à un membre.
+
+## Facturation Berkay et Wealthy dans Tiime (1er décembre 2026)
+Rubrique « Facturation » (`#berkay/factures`, `#wealthy/factures`), bouton « Faire une facture » (`ouvrirFacturation`, modèles `FACTURATION`).
+Fonction `facturer` (propriétaire) : connexion Tiime comme `sync-tiime` (secrets TIIME_*), adresses de l'appli web de Tiime (pas d'API publique,
+lues dans apps.tiime.fr le 01/12/2026). `brouillon` duplique la dernière facture validée du client (POST invoices/:id/duplicate),
+PATCH title, emission_date et lines (la ligne garde son id et exige `line_amount`), renvoie le PDF (GET invoices/pdf?id=).
+`valider` = PATCH de la facture entière avec status `saved` et `number_template` (comme le bouton Valider de Tiime) ; Tiime numérote.
+La ligne est écrite dans `factures` (sync-tiime la retrouve par son numéro). `supprimer` ne touche qu'un brouillon.
+Tiime ignore le paramètre de tri : la fonction trie elle-même par numéro.
+Mail : `ecrireMail` prérempli (boîte Gmail perso, PDF joint), envoi seulement au clic. Destinataire, objet et texte du mail dans
+`activites.reglages.facturation` (mail_a, mail_objet, mail_texte), jamais dans le dépôt.

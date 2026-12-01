@@ -92,7 +92,7 @@ async function outil(nom: string, e: Record<string, unknown>, ctx: Ctx): Promise
       return (data ?? []).map((t) => ({ id: t.id, titre: t.titre, projet: t.activite_id, echeance: t.echeance, priorite: t.priorite, statut: t.statut, notes: (t.notes ?? "").slice(0, 80) || undefined }));
     }
     case "agenda": {
-      const { data } = await db.from("evenements").select("id, titre, debut, fin, journee, lieu, visio, modifiable, activite_id, activite_forcee").eq("annule", false)
+      const { data } = await db.from("evenements").select("id, titre, debut, fin, journee, lieu, visio, modifiable, activite_id, activite_forcee, agendas!inner(membre_id)").eq("annule", false).is("agendas.membre_id", null)
         .gte("fin", `${e.du}T00:00:00+01:00`).lte("debut", `${e.au}T23:59:59+01:00`).order("debut").limit(80);
       const vus = new Set<string>();
       return (data ?? []).filter((x) => { const k = `${x.titre}|${x.debut}`; if (vus.has(k)) return false; vus.add(k); return true; })

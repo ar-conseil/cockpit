@@ -106,8 +106,8 @@ async function rdvDictes(): Promise<RdvDicte[]> { // rendez-vous à venir créé
 // Une invitation reçue est écartée au moment d'agir (organisateurAutre), pas ici : la synchro ne connaît pas l'organisateur.
 async function rdvCibles(): Promise<RdvDicte[]> {
   const dictes = await rdvDictes();
-  const { data } = await db.from("evenements").select("id, titre, debut, fin, journee, lieu, agenda_id, agendas!inner(nom, ecriture, actif)")
-    .eq("modifiable", true).eq("annule", false).eq("agendas.ecriture", true).eq("agendas.actif", true)
+  const { data } = await db.from("evenements").select("id, titre, debut, fin, journee, lieu, agenda_id, agendas!inner(nom, ecriture, actif, membre_id)")
+    .eq("modifiable", true).is("agendas.membre_id", null).eq("annule", false).eq("agendas.ecriture", true).eq("agendas.actif", true)
     .gt("fin", new Date(Date.now() - 864e5).toISOString()).lt("debut", new Date(Date.now() + 45 * 864e5).toISOString())
     .order("debut").limit(250);
   const vus = new Set(dictes.map((e) => e.id)), cles = new Set(dictes.map((e) => `${e.titre}|${e.debut}`));
@@ -235,7 +235,7 @@ async function adresseComplete(lieu: string | null): Promise<string | null> {
 }
 
 async function chevauchement(debut: Date, fin: Date, sauf?: string) {
-  const { data } = await db.from("evenements").select("id, titre, debut, fin").eq("annule", false).eq("journee", false)
+  const { data } = await db.from("evenements").select("id, titre, debut, fin, agendas!inner(membre_id)").eq("annule", false).eq("journee", false).is("agendas.membre_id", null)
     .lt("debut", fin.toISOString()).gt("fin", debut.toISOString()).order("debut").limit(20);
   // les séjours sur plusieurs jours (week-end, déplacement) ne comptent pas comme un chevauchement
   return (data ?? []).find((e) => e.id !== sauf && Date.parse(e.fin) - Date.parse(e.debut) < 12 * 3600e3)?.titre ?? null;

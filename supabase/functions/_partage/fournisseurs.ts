@@ -2,8 +2,9 @@
 // Utilisé par agenda-connexion, sync-agendas et agenda-ecrire. Les jetons ne quittent jamais le serveur.
 
 export type Fournisseur = "google" | "microsoft";
-export type Usage = "agenda" | "mail"; // agendas (lecture et écriture) ou mails (lecture et tri, pour Victor)
-export type Compte = { id: string; fournisseur: Fournisseur; email: string; refresh_token: string | null; jeton_acces: string | null; jeton_expire_le: string | null; usage?: Usage; droits?: string | null };
+export type Usage = "agenda" | "mail" | "membre"; // agendas (lecture et écriture), mails (lecture et tri, pour Victor),
+// ou compte d'un membre invité (son agenda et sa boîte à la fois, jamais lus par Victor : voir comptes_membres.sql)
+export type Compte = { id: string; fournisseur: Fournisseur; membre_id?: string | null; email: string; refresh_token: string | null; jeton_acces: string | null; jeton_expire_le: string | null; usage?: Usage; droits?: string | null };
 export type AgendaDistant = { externe_id: string; nom: string; ecriture: boolean; principal: boolean; actif: boolean };
 export type RdvDistant = { externe_id: string; debut: string; fin: string; journee: boolean; titre: string | null; lieu: string | null; description: string | null; serie: boolean; visio?: string | null };
 // Lien de visio repéré dans un lieu ou une description (Meet, Teams, Zoom, Webex, Whereby…)
@@ -39,7 +40,11 @@ const SCOPES_MAIL_ENVOI = "offline_access openid email User.Read Mail.ReadWrite 
 const SCOPES_MAIL_SANS_ENVOI = "offline_access openid email User.Read Mail.ReadWrite";
 // Boîtes Outlook connectées avant le tri (lecture seule) : leur jeton se renouvelle avec les droits d'origine.
 const SCOPES_MAIL_LECTURE = "offline_access openid email User.Read Mail.Read";
-export const scopes = (f: Fournisseur, u: Usage = "agenda") => u === "mail" ? SCOPES_MAIL[f] : f === "google" ? GOOGLE.scopes : MICROSOFT.scopes;
+// Membre invité : son agenda (lecture et écriture) et sa boîte (lire, ranger, envoyer) en une seule connexion
+const SCOPES_MEMBRE = { google: `${GOOGLE.scopes} https://www.googleapis.com/auth/gmail.modify`,
+  microsoft: "offline_access openid email User.Read Calendars.ReadWrite Mail.ReadWrite Mail.Send" };
+export const scopes = (f: Fournisseur, u: Usage = "agenda") => u === "mail" ? SCOPES_MAIL[f] : u === "membre" ? SCOPES_MEMBRE[f]
+  : f === "google" ? GOOGLE.scopes : MICROSOFT.scopes;
 export const peutTrier = (c: Compte) => /gmail\.modify|Mail\.ReadWrite/i.test(c.droits ?? "");
 export const peutEnvoyer = (c: Compte) => /gmail\.modify|Mail\.Send/i.test(c.droits ?? "");
 export const peutRegler = (c: Compte) => /gmail\.settings\.basic|MailboxSettings\.ReadWrite/i.test(c.droits ?? "");
@@ -94,7 +99,7 @@ export async function jetonAcces(db: any, c: Compte): Promise<string> {
   const outlookMail = c.usage === "mail" && c.fournisseur === "microsoft";
   const lectureSeule = outlookMail && !peutTrier(c);
   // Agenda Outlook qui a aussi reçu la lecture des mails (Evoa) : on la garde au renouvellement, pour que Victor lise la boîte
-  const agendaLecteur = c.usage !== "mail" && c.fournisseur === "microsoft" && /Mail\.Read/i.test(c.droits ?? "");
+  const agendaLecteur = (c.usage ?? "agenda") === "agenda" && c.fournisseur === "microsoft" && /Mail\.Read/i.test(c.droits ?? "");
   const portee = lectureSeule ? SCOPES_MAIL_LECTURE : outlookMail && !peutEnvoyer(c) ? SCOPES_MAIL_SANS_ENVOI
     : outlookMail ? (peutRegler(c) ? SCOPES_MAIL.microsoft : SCOPES_MAIL_ENVOI)
     : agendaLecteur ? `${MICROSOFT.scopes} Mail.Read` : scopes(c.fournisseur, c.usage ?? "agenda");
@@ -283,16 +288,17 @@ async function cle() {
   return await crypto.subtle.importKey("raw", new TextEncoder().encode(env("CLE_SYNCHRO")), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-export async function signerEtat(f: Fournisseur, u: Usage = "agenda"): Promise<string> {
-  const charge = b64(new TextEncoder().encode(JSON.stringify({ f, u, exp: Date.now() + 15 * 60000, n: crypto.randomUUID() })));
+// m : membre invité qui connecte son propre compte (le retour de Google ou Microsoft le lui rattache)
+export async function signerEtat(f: Fournisseur, u: Usage = "agenda", m: string | null = null): Promise<string> {
+  const charge = b64(new TextEncoder().encode(JSON.stringify({ f, u, m, exp: Date.now() + 15 * 60000, n: crypto.randomUUID() })));
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await cle(), new TextEncoder().encode(charge)));
   return `${charge}.${b64(sig)}`;
 }
-export async function lireEtat(etat: string): Promise<{ f: Fournisseur; u: Usage } | null> {
+export async function lireEtat(etat: string): Promise<{ f: Fournisseur; u: Usage; m: string | null } | null> {
   const [charge, sig] = etat.split(".");
   if (!charge || !sig) return null;
   const brut = Uint8Array.from(atob(sig.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((sig.length + 3) % 4)), (ch) => ch.charCodeAt(0));
   if (!(await crypto.subtle.verify("HMAC", await cle(), brut, new TextEncoder().encode(charge)))) return null;
   const j = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(charge.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((charge.length + 3) % 4)), (ch) => ch.charCodeAt(0))));
-  return j.exp > Date.now() ? { f: j.f, u: j.u === "mail" ? "mail" : "agenda" } : null;
+  return j.exp > Date.now() ? { f: j.f, u: j.u === "mail" ? "mail" : j.u === "membre" && j.m ? "membre" : "agenda", m: j.u === "membre" ? j.m ?? null : null } : null;
 }

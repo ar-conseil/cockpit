@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
   if (matchs.length) {
     try {
       const { data: ag } = await db.from("agendas").select("externe_id, comptes_agenda(*)")
-        .eq("activite_id", PROJET).eq("ecriture", true).not("compte_id", "is", null).ilike("nom", "%harnes%").limit(1).maybeSingle();
+        .eq("activite_id", PROJET).eq("ecriture", true).not("compte_id", "is", null).is("membre_id", null).ilike("nom", "%harnes%").limit(1).maybeSingle();
       const compte = ag?.comptes_agenda as unknown as Compte | undefined;
       if (ag && compte?.fournisseur === "google") {
         const jeton = await jetonAcces(db, compte);

@@ -1,5 +1,7 @@
 // Messagerie de l'application AR CONSEIL : une vraie boîte mail (comme Outlook) pour toutes les boîtes d'Antonin
 // (Gmail perso, Camp, Palomano, Harnes). Session du cockpit uniquement : c'est Antonin qui lit, range et envoie.
+// Un membre invité (Yannick, Arnaud) n'y voit que SES boîtes (comptes_agenda.usage = « membre » à son nom, IONOS compris) ;
+// le propriétaire n'y voit jamais les leurs.
 //  { action: "dossiers", boite }                         -> dossiers (réception, envoyés, brouillons, corbeille, indésirables, siens)
 //  { action: "lister", boite | "tout", dossier?, q?, suites? } -> mails du dossier (recherche avec q)
 //  { action: "lire", boite, id, dossier? }               -> en-têtes, texte, HTML, pièces jointes (images intégrées comprises)
@@ -16,7 +18,7 @@ import { connexionImap, enTete } from "../_partage/mails.ts";
 import { analyser } from "../_partage/mime.ts";
 import { messageHtml } from "../_partage/reponses.ts";
 import { enteteUtf8, envoyerSmtp } from "../_partage/smtp.ts";
-import { proprietaire } from "../_partage/acces.ts";
+import { membre } from "../_partage/acces.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -46,7 +48,7 @@ async function appel(jeton: string, url: string, init: RequestInit = {}, entetes
 
 // ---------- Message MIME (Gmail et Harnes) : texte, HTML, pièces jointes ----------
 type PieceJointe = { nom: string; type: string; octets: Uint8Array };
-function mime(o: { de: string; a: string[]; cc: string[]; objet: string; texte: string; html: string | null; pieces: PieceJointe[];
+function mime(o: { de: string; nomDe?: string; a: string[]; cc: string[]; objet: string; texte: string; html: string | null; pieces: PieceJointe[];
   enReponse?: { messageId: string; references: string } | null }) {
   const id = crypto.randomUUID(), alt = "alt-" + id, mix = "mix-" + id;
   const enc = (t: string) => lignes76(b64(new TextEncoder().encode(t)));
@@ -54,7 +56,7 @@ function mime(o: { de: string; a: string[]; cc: string[]; objet: string; texte: 
     ? [`Content-Type: multipart/alternative; boundary="${alt}"`, "", `--${alt}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
       enc(o.texte), `--${alt}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", enc(o.html), `--${alt}--`]
     : ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", enc(o.texte)];
-  const tete = [`From: ${enteteUtf8("Antonin Rouzier")} <${o.de}>`, `To: ${o.a.join(", ")}`, ...(o.cc.length ? [`Cc: ${o.cc.join(", ")}`] : []),
+  const tete = [`From: ${enteteUtf8(o.nomDe || "Antonin Rouzier")} <${o.de}>`, `To: ${o.a.join(", ")}`, ...(o.cc.length ? [`Cc: ${o.cc.join(", ")}`] : []),
     `Subject: ${enteteUtf8(o.objet)}`, `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@${o.de.split("@")[1]}>`,
     ...(o.enReponse?.messageId ? [`In-Reply-To: ${o.enReponse.messageId}`, `References: ${[o.enReponse.references, o.enReponse.messageId].filter(Boolean).join(" ")}`] : []),
     "MIME-Version: 1.0"];
@@ -297,8 +299,9 @@ const utf7Lire = (s: string) => s.replace(/&([^-]*)-/g, (_, b) => {
   let t = ""; for (let i = 0; i + 1 < o.length; i += 2) t += String.fromCharCode((o[i] << 8) | o[i + 1]); return t;
 });
 type Imap = { cmd: (c: string) => Promise<string>; cite: (s: string) => string; ajouter: (d: string, f: string, m: string) => Promise<void>; liste: { attr: string; nom: string }[] };
-async function ionos<T>(f: (x: Imap) => Promise<T>) {
-  const { email, mdp, hote } = IONOS();
+type Acces = { email: string; mdp: string; hote: string };
+async function ionos<T>(acc: Acces, f: (x: Imap) => Promise<T>) {
+  const { email, mdp, hote } = acc;
   const { cmd, cite, fermer, ajouter } = await connexionImap(hote, email, mdp);
   try {
     const liste = [...(await cmd('LIST "" "*"')).matchAll(/^\* LIST \(([^)]*)\) (?:"[^"]*"|NIL) (?:"((?:[^"\\]|\\.)*)"|(\S+))\r?$/gm)]
@@ -327,8 +330,9 @@ const lireComplet = async (cmd: (c: string) => Promise<string>, uid: string) => 
   return { brut: r.slice(debut, debut + taille), drapeaux: /FLAGS \(([^)]*)\)/.exec(r)?.[1] ?? "", date: /INTERNALDATE "([^"]+)"/.exec(r)?.[1] };
 };
 const dateImap = (d?: string) => d ? new Date(d.replace(/^(\d+)-(\w+)-(\d+) /, "$2 $1 $3 ")).toISOString() : null;
-const harnes = {
-  dossiers: () => ionos(async (x) => {
+// Boîte IMAP (IONOS) : celle de Harnes pour Antonin, ou celle d'un membre invité
+const boiteImap = (acc: Acces) => ({
+  dossiers: () => ionos(acc, async (x) => {
     const sortie = [];
     for (const l of x.liste) {
       const s = await x.cmd(`STATUS ${x.cite(l.nom)} (MESSAGES UNSEEN)`).catch(() => "");
@@ -340,8 +344,8 @@ const harnes = {
     const ordre = ["reception", "envoyes", "brouillons", "archive", "indesirables", "corbeille"];
     return sortie.sort((a, b) => (ordre.indexOf(a.type) + 1 || 99) - (ordre.indexOf(b.type) + 1 || 99) || a.nom.localeCompare(b.nom, "fr"));
   }),
-  lister: (dossier: string, q: string, suite: string, n: number) => ionos(async (x) => {
-    const d = dossier || "INBOX", email = IONOS().email;
+  lister: (dossier: string, q: string, suite: string, n: number) => ionos(acc, async (x) => {
+    const d = dossier || "INBOX", email = acc.email;
     await x.cmd(`EXAMINE ${x.cite(d)}`);
     const ascii = q.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e]/g, " ").trim();
     const tous = (/\* SEARCH([\d ]*)/.exec(await x.cmd(ascii ? `UID SEARCH CHARSET UTF-8 TEXT ${x.cite(ascii)}` : "UID SEARCH ALL").catch(() => ""))?.[1] ?? "")
@@ -364,7 +368,7 @@ const harnes = {
     }
     return { mails, suite: saut + n < tous.length ? String(saut + n) : null };
   }),
-  lire: (id: string, dossier: string) => ionos(async (x) => {
+  lire: (id: string, dossier: string) => ionos(acc, async (x) => {
     const t = await trouver(x, id, dossier);
     const { brut, drapeaux, date } = await lireComplet(x.cmd, t.uid);
     const a = analyser(brut), images: Record<string, string> = {};
@@ -374,13 +378,13 @@ const harnes = {
       messageId: a.h["message-id"] ?? "", references: a.h["references"] ?? "", lien: "https://mail.ionos.fr/",
       pieces: a.pieces.filter((p) => !(p.cid && images[p.cid] && a.html.includes("cid:" + p.cid))).map((p) => ({ id: String(p.index), nom: p.nom, type: p.type, taille: p.taille })) };
   }),
-  piece: (id: string, piece: string, dossier: string) => ionos(async (x) => {
+  piece: (id: string, piece: string, dossier: string) => ionos(acc, async (x) => {
     const t = await trouver(x, id, dossier);
     const p = analyser((await lireComplet(x.cmd, t.uid)).brut).pieces.find((y) => String(y.index) === piece);
     if (!p) throw new Error("pièce jointe introuvable");
     return { nom: p.nom, type: p.type, contenu: b64(p.octets) };
   }),
-  origine: (id: string, dossier: string) => ionos(async (x) => {
+  origine: (id: string, dossier: string) => ionos(acc, async (x) => {
     const t = await trouver(x, id, dossier);
     const { brut, date } = await lireComplet(x.cmd, t.uid);
     const a = analyser(brut);
@@ -388,7 +392,7 @@ const harnes = {
       texte: a.texte, html: a.html, messageId: a.h["message-id"] ?? "", references: a.h["references"] ?? "",
       pieces: a.pieces.filter((p) => !p.cid || p.nom.includes(".")).map((p) => ({ nom: p.nom, type: p.type, octets: p.octets })) };
   }),
-  ranger: (id: string, quoi: string, dossier: string) => ionos(async (x) => {
+  ranger: (id: string, quoi: string, dossier: string) => ionos(acc, async (x) => {
     const t = await trouver(x, id, dossier, true);
     if (["lu", "non_lu", "drapeau", "sans_drapeau"].includes(quoi)) {
       const f = quoi === "lu" || quoi === "non_lu" ? "\\Seen" : "\\Flagged";
@@ -398,12 +402,12 @@ const harnes = {
     if (!cible) throw new Error(quoi === "corbeille" ? "corbeille introuvable" : "dossier Archive introuvable dans la boîte Harnes");
     if (cible !== t.dossier) await x.cmd(`UID MOVE ${t.uid} ${x.cite(cible)}`);
   }),
-  deplacer: (id: string, vers: string, dossier: string) => ionos(async (x) => {
+  deplacer: (id: string, vers: string, dossier: string) => ionos(acc, async (x) => {
     const t = await trouver(x, id, dossier, true);
     if (vers !== t.dossier) await x.cmd(`UID MOVE ${t.uid} ${x.cite(vers)}`);
   }),
   // Copie d'un message (envoyé ou brouillon) rangée dans le dossier voulu ; l'ancien brouillon part à la corbeille
-  ranger_copie: (message: string, type: "envoyes" | "brouillons", ancien: string | null) => ionos(async (x) => {
+  ranger_copie: (message: string, type: "envoyes" | "brouillons", ancien: string | null) => ionos(acc, async (x) => {
     const d = x.liste.find((l) => typeIonos(l) === type)?.nom ?? (type === "envoyes" ? "Sent" : "Drafts");
     await x.ajouter(d, type === "brouillons" ? "\\Seen \\Draft" : "\\Seen", message);
     if (ancien) {
@@ -413,10 +417,12 @@ const harnes = {
     }
     return /Message-ID: <([^>]+)>/i.exec(message)?.[1] ?? null;
   }),
-};
+});
 
 // ---------- Écrire (envoyer ou brouillon) ----------
-async function ecrire(db: any, b: any, envoyer: boolean) {
+// ctx : boîtes de la personne connectée (comptes OAuth, accès IMAP) et le nom qui signe l'expéditeur
+type Contexte = { comptes: Compte[]; imap: Record<string, Acces>; nomDe: string };
+async function ecrire(db: any, b: any, envoyer: boolean, ctx: Contexte) {
   const boite = String(b.boite ?? "").toLowerCase(), mode = ["repondre", "repondre_tous", "transferer"].includes(b.mode) ? b.mode : "nouveau";
   const a = adresses(b.a), cc = adresses(b.cc), cci = adresses(b.cci);
   const objet = String(b.objet ?? "").trim().slice(0, 300), corps = String(b.texte ?? "").replace(/\s+$/, "").slice(0, 100000);
@@ -429,25 +435,27 @@ async function ecrire(db: any, b: any, envoyer: boolean) {
   const [genre, ...reste] = String(b.origine ?? "").split(":"), origine = reste.join(":") || null;
   const brouillonId = b.brouillon_id ? String(b.brouillon_id) : null;
 
-  if (boite === IONOS().email) {
+  const acc = ctx.imap[boite];
+  if (acc) {
+    const harnes = boiteImap(acc);
     const o = origine && mode !== "nouveau" && genre === "ionos" ? await harnes.origine(`ionos:${origine}`, String(b.dossier ?? "")) : null;
     const c = o ? citer(o, mode) : null;
-    const message = mime({ de: boite, a, cc, objet, texte: texteSigne + (c?.t ?? ""), html: htmlSigne + (c?.h ?? ""),
+    const message = mime({ de: boite, nomDe: ctx.nomDe, a, cc, objet, texte: texteSigne + (c?.t ?? ""), html: htmlSigne + (c?.h ?? ""),
       pieces: [...pieces, ...(mode === "transferer" && o ? o.pieces : [])], enReponse: o && mode !== "transferer" ? { messageId: o.messageId, references: o.references } : null });
     const ancien = brouillonId ? `ionos:${brouillonId.replace(/^ionos:/, "")}` : null;
     if (!envoyer) return { brouillon_id: await harnes.ranger_copie(message, "brouillons", ancien) };
-    await envoyerSmtp(Deno.env.get("IONOS_SMTP") || "smtp.ionos.fr", boite, IONOS().mdp, boite, [...a, ...cc, ...cci].map(nue), message);
+    await envoyerSmtp(Deno.env.get("IONOS_SMTP") || "smtp.ionos.fr", boite, acc.mdp, boite, [...a, ...cc, ...cci].map(nue), message);
     await harnes.ranger_copie(message, "envoyes", ancien).catch((e) => console.error("messagerie : copie non rangée", e instanceof Error ? e.message : e));
     return {};
   }
-  const { data: c } = await db.from("comptes_agenda").select("*").eq("usage", "mail").eq("email", boite).maybeSingle();
+  const c = ctx.comptes.find((x) => x.email.toLowerCase() === boite);
   if (!c) throw new Error("boîte non connectée");
   const jeton = await jetonAcces(db, c as Compte);
   if (c.fournisseur === "google") {
     const g = gmail(c, jeton);
     const o = origine && mode !== "nouveau" && genre === "gmail" ? await g.origine(origine) : null;
     const ci = o ? citer(o, mode) : null;
-    const raw = mime({ de: boite, a, cc: [...cc], objet, texte: texteSigne + (ci?.t ?? ""), html: htmlSigne + (ci?.h ?? ""),
+    const raw = mime({ de: boite, nomDe: ctx.nomDe, a, cc: [...cc], objet, texte: texteSigne + (ci?.t ?? ""), html: htmlSigne + (ci?.h ?? ""),
       pieces: [...pieces, ...(mode === "transferer" && o ? o.pieces : [])], enReponse: o && mode !== "transferer" ? { messageId: o.messageId, references: o.references } : null })
       .replace(/^(To: .*)$/m, (l) => cci.length ? `${l}\r\nBcc: ${cci.join(", ")}` : l);
     const id = await g.ecrire(raw, o && mode !== "transferer" ? o.fil : null, envoyer, brouillonId);
@@ -466,16 +474,29 @@ async function ecrire(db: any, b: any, envoyer: boolean) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
-  if (!u?.user) return json({ erreur: "non autorisé" }, 401);
+  const qui = await membre(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+  if (!qui) return json({ erreur: "non autorisé" }, 401);
+  const invite = qui.role !== "proprietaire";
   const b = await req.json().catch(() => ({}));
   try {
-    const { data: comptes } = await db.from("comptes_agenda").select("*").eq("usage", "mail");
+    // Propriétaire : ses boîtes (usage « mail ») et Harnes. Membre invité : seulement les comptes à son nom.
+    const { data: tous } = invite
+      ? await db.from("comptes_agenda").select("*").eq("usage", "membre").eq("membre_id", qui.id)
+      : await db.from("comptes_agenda").select("*").eq("usage", "mail");
+    const comptes = (tous ?? []).filter((c: any) => c.fournisseur !== "ionos") as Compte[];
+    const imap: Record<string, Acces> = {};
+    if (!invite && IONOS().email && IONOS().mdp) imap[IONOS().email] = IONOS();
+    for (const c of (tous ?? []).filter((x: any) => x.fournisseur === "ionos")) {
+      const { data: mdp } = await db.rpc("compte_mdp_lire", { compte: c.id });
+      if (mdp) imap[c.email.toLowerCase()] = { email: c.email.toLowerCase(), mdp, hote: Deno.env.get("IONOS_IMAP") || "imap.ionos.fr" };
+    }
     const fournisseurs: Record<string, () => Promise<any>> = {};
-    for (const c of (comptes ?? []) as Compte[]) fournisseurs[c.email.toLowerCase()] = async () => { const j = await jetonAcces(db, c); return c.fournisseur === "google" ? gmail(c, j) : outlook(c, j); };
-    if (IONOS().email && IONOS().mdp) fournisseurs[IONOS().email] = async () => null;   // Harnes : fonctions à part (une connexion IMAP par appel)
-    const boites = Object.keys(fournisseurs).map((e) => ({ email: e, nom: nom(e) }));
-    const boite = String(b.boite ?? "").toLowerCase(), estHarnes = boite === IONOS().email;
+    for (const c of comptes) fournisseurs[c.email.toLowerCase()] = async () => { const j = await jetonAcces(db, c); return c.fournisseur === "google" ? gmail(c, j) : outlook(c, j); };
+    for (const e of Object.keys(imap)) fournisseurs[e] = async () => null;   // IMAP : fonctions à part (une connexion par appel)
+    const nomDe = invite ? ((await db.from("membres").select("nom").eq("user_id", qui.id).maybeSingle()).data?.nom ?? "") : "Antonin Rouzier";
+    const ctx: Contexte = { comptes, imap, nomDe };
+    const boites = Object.keys(fournisseurs).map((e) => ({ email: e, nom: invite ? (imap[e] ? "Ma boîte" : comptes.find((c) => c.email.toLowerCase() === e)?.fournisseur === "google" ? "Gmail" : "Outlook") : nom(e) }));
+    const boite = String(b.boite ?? "").toLowerCase(), estHarnes = !!imap[boite], harnes = estHarnes ? boiteImap(imap[boite]) : null as any;
     const id = String(b.id ?? "").replace(/^(gmail|outlook|ionos):/, ""), dossier = String(b.dossier ?? "");
     const f = boite && fournisseurs[boite] && !estHarnes ? await fournisseurs[boite]() : null;
     if (b.action !== "lister" && b.action !== "envoyer" && b.action !== "brouillon" && !f && !estHarnes) return json({ erreur: "boîte inconnue" }, 404);
@@ -491,8 +512,8 @@ Deno.serve(async (req) => {
       }
       case "deplacer": await (estHarnes ? harnes.deplacer(String(b.id), String(b.vers), dossier) : f.deplacer(id, String(b.vers), dossier)); return json({ ok: true });
       case "brouillon_de": return json({ brouillon_id: f?.brouillonDe ? await f.brouillonDe(id) : estHarnes ? String(b.id) : id });
-      case "envoyer": return json({ ok: true, ...(await ecrire(db, b, true)) });
-      case "brouillon": return json({ ok: true, ...(await ecrire(db, b, false)) });
+      case "envoyer": return json({ ok: true, ...(await ecrire(db, b, true, ctx)) });
+      case "brouillon": return json({ ok: true, ...(await ecrire(db, b, false, ctx)) });
     }
     // lister : une boîte (avec dossier et recherche) ou toutes les réceptions ensemble
     const voulue = String(b.boite ?? "tout").toLowerCase(), q = String(b.q ?? "").trim().slice(0, 200);
@@ -502,7 +523,7 @@ Deno.serve(async (req) => {
     const lots = await Promise.all(choisies.filter((e) => suites[e] !== null).map(async (e) => {
       try {
         const n = voulue === "tout" ? PAGE_TOUT : PAGE, d = voulue === "tout" ? "" : dossier;
-        const r = e === IONOS().email ? await harnes.lister(d, q, suites[e] ?? "", n) : await (await fournisseurs[e]()).lister(d, q, suites[e] ?? "", n);
+        const r = imap[e] ? await boiteImap(imap[e]).lister(d, q, suites[e] ?? "", n) : await (await fournisseurs[e]()).lister(d, q, suites[e] ?? "", n);
         sortie[e] = r.suite; return r.mails;
       } catch (err) { erreurs[e] = err instanceof Error ? err.message.slice(0, 200) : String(err); sortie[e] = null; return []; }
     }));

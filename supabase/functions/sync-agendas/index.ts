@@ -35,7 +35,8 @@ Deno.serve(async (req) => {
 
   // Liste des agendas de chaque compte connecté : à la première synchro, puis tous les quarts d'heure,
   // pour qu'un agenda créé dans Google ou Outlook (ex. « Harnes Volley ») apparaisse tout seul.
-  const { data: comptes } = await db.from("comptes_agenda").select("*, agendas(id)").eq("usage", "agenda");
+  // Comptes du propriétaire (usage « agenda ») et comptes des membres invités (usage « membre », hors boîtes IONOS sans agenda)
+  const { data: comptes } = await db.from("comptes_agenda").select("*, agendas(id)").in("usage", ["agenda", "membre"]).in("fournisseur", ["google", "microsoft"]);
   const corps = await req.json().catch(() => ({}));
   const quartDHeure = new Date().getMinutes() % 15 === 0 || corps.lister === true; // { "lister": true } force la relecture
   for (const c of comptes ?? []) {
@@ -43,7 +44,10 @@ Deno.serve(async (req) => {
     try {
       const liste = await listerAgendas(c as Compte, await jetonAcces(db, c as Compte));
       for (const a of liste) {
-        await db.from("agendas").upsert({ compte_id: c.id, externe_id: a.externe_id, nom: a.nom, ecriture: a.ecriture, actif: a.actif,
+        // Nouvel agenda d'un membre : jamais partagé d'office (il le coche lui-même dans « Mes comptes »)
+        await db.from("agendas").upsert(c.membre_id
+          ? { compte_id: c.id, membre_id: c.membre_id, externe_id: a.externe_id, nom: a.nom, ecriture: a.ecriture, actif: false, activite_id: null }
+          : { compte_id: c.id, externe_id: a.externe_id, nom: a.nom, ecriture: a.ecriture, actif: a.actif,
           activite_id: projetParDefaut(a.nom, a.principal ? c.email : "") }, { onConflict: "compte_id,externe_id", ignoreDuplicates: true });
         // Les droits peuvent changer dans Google ou Outlook (partage modifié) : on les relit à chaque fois.
         await db.from("agendas").update({ ecriture: a.ecriture }).eq("compte_id", c.id).eq("externe_id", a.externe_id);
@@ -55,7 +59,7 @@ Deno.serve(async (req) => {
 
   const { data: activites } = await db.from("activites").select("id, mots_cles");
   const { data: agendas, error } = await db.from("agendas")
-    .select("id, nom, activite_id, ics_url, externe_id, ecriture, compte_id, comptes_agenda(*)").eq("actif", true);
+    .select("id, nom, activite_id, ics_url, externe_id, ecriture, compte_id, membre_id, comptes_agenda(*)").eq("actif", true);
   if (error) return json({ erreur: error.message }, 500);
 
   const maintenant = new Date();
@@ -72,6 +76,7 @@ Deno.serve(async (req) => {
 
   const bilan: Record<string, unknown>[] = [];
   for (const ag of agendas ?? []) {
+    if (ag.membre_id && !ag.activite_id) continue;   // agenda de membre sans projet : rien à lire
     const marque = new Date().toISOString();
     try {
       let lignes: Record<string, unknown>[];

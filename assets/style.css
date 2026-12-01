@@ -1858,3 +1858,49 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
   .ag-liste-ajout { grid-column: 1; }
   .ag-liste-rdv { grid-template-columns: 92px minmax(0, 1fr); }
 }
+
+/* ---------- Suivi des partenaires (Harnes) : filtre, tableau par étape, fiche modifiable ---------- */
+.barre-partenaires { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 12px; }
+.groupe-choix { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--papier-2); }
+.puce-choix { border: 0; background: none; padding: 5px 12px; border-radius: 8px; cursor: pointer; font: 500 13px var(--sans); color: var(--encre-2); display: inline-flex; align-items: center; gap: 6px; }
+.puce-choix em { font: 500 11.5px var(--mono); font-style: normal; color: var(--encre-3); }
+.puce-choix:hover { color: var(--encre); }
+.puce-choix.actif { background: var(--blanc); color: var(--encre); box-shadow: 0 0 0 1px var(--filet), 0 1px 2px rgb(15 15 15 / .06); }
+#s-clients > .ajout { margin-bottom: 12px; }
+.tableau-partenaires { align-items: start; }
+.col-etape.signe { --fond: #eff6f1; --teinte: #3b9a62; }
+.col-etape.perdu { --fond: #f6f2f2; --teinte: #a5726f; }
+.col-etape .statut-pastille { --teinte: inherit; }
+.colonne-somme { margin-left: auto; font: 500 12px var(--mono); color: var(--encre-3); }
+.carte-partenaire.ouverte { box-shadow: 0 0 0 2px var(--c); }
+.carte-partenaire.vient-de-bouger { animation: vient-de-bouger 1.6s ease-out both; }
+.fiche-partenaire { margin-bottom: 16px; padding: 14px 16px; border-radius: 14px; background: var(--papier); box-shadow: 0 0 0 1px var(--filet), 0 14px 40px -20px rgb(15 15 15 / .3); scroll-margin-top: 70px; }
+.fiche-partenaire-tete { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.fiche-partenaire-tete b { font-size: 17px; }
+.hs-tete select { width: auto; }
+.hs-tete .hs-meta { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.hs-tete .hs-meta input { width: auto; }
+.hs-saisons label { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--papier-2) 60%, transparent); }
+.hs-saisons label.courante { background: color-mix(in srgb, var(--c) 9%, var(--blanc)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 25%, transparent); }
+.hs-saisons .saisie-montant { font: 700 17px var(--mono); background: transparent; border: 0; padding: 2px 0; box-shadow: none; width: 100%; }
+.hs-saisons .saisie-montant:focus { outline: none; box-shadow: 0 1px 0 var(--c); }
+.case-nouveau { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--encre-3); }
+.case-nouveau input { width: auto; margin: 0; }
+.hs-avantages.choix button { border: 0; cursor: pointer; padding: 4px 11px; border-radius: 999px; font: 500 12.5px var(--sans); background: var(--papier-2); color: var(--encre-3); }
+.hs-avantages.choix button.actif { background: color-mix(in srgb, var(--c) 14%, transparent); color: color-mix(in srgb, var(--c) 75%, var(--encre)); }
+.hs-contacts.edition { gap: 6px; }
+.contact-ligne { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1.4fr auto; gap: 6px; align-items: center; }
+.rangee.entreprise { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 6px; }
+@media (max-width: 640px) {
+  .contact-ligne { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--filet); }
+  .rangee.entreprise { grid-template-columns: 1fr 1fr; }
+  .tableau-partenaires { grid-template-columns: repeat(var(--n, 6), 82vw) !important; }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .col-etape.signe { --fond: #1c2720; }
+  :root:not([data-theme="light"]) .col-etape.perdu { --fond: #2a2221; }
+}
+:root[data-theme="dark"] .col-etape.signe { --fond: #1c2720; }
+:root[data-theme="dark"] .col-etape.perdu { --fond: #2a2221; }
+#s-clients, .partenaires-vue { min-width: 0; max-width: 100%; }
+.carte-meta > .hs-pack { background: var(--p); color: #fff; }

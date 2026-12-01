@@ -205,3 +205,10 @@ Clic sur un créneau libre = nouveau rendez-vous ; clic sur un rendez-vous = fic
 glisser un rendez-vous le déplace (quarts d'heure, d'un jour à l'autre de la semaine) et tirer son bas change la fin : `agenda-ecrire`
 action « modifier » avec titre et lieu repris tels quels. Au doigt, pas de glisser (un appui ouvre la fiche). Agendas iCal : lecture seule.
 Le chargement couvre aussi le mois entier de la date choisie (`lireTout`). Onglet « Agenda » aussi dans la barre du bas du téléphone.
+
+## Partenaires Harnes gérés dans le cockpit (1er décembre 2026)
+HubSpot n'est plus lu : `sync-harnes` ne fait plus que Billetweb, l'agenda des matchs et les chiffres. Rubrique `#harnes-volley/clients`
+(mode partenaires : `reglages.partenaires` ou l'ancien `reglages.hubspot`) : filtre Tous / Partenaires / Prospects, vue Tableau
+(une colonne par étape, fiche glissée à la souris ou au doigt, appui long) ou Liste (préférence `cockpit.vue-partenaires`).
+Fiche modifiable : pack, fin du contrat, montants 2025-2026 / 2026-2027 (`montant`) / 2027-2028, avantages, contacts, entreprise,
+contrat et contreparties (`donnees.*`, `editeurPartenaire`). Le type suit l'étape (signé, facturé, encaissé = partenaire ; sinon prospect).

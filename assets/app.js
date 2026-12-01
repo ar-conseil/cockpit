@@ -82,6 +82,9 @@
     return t ? t.de.reduce(function (s, k) { return s + (+valeurChamp(c, k) || 0); }, 0) : null;
   }
   function estAbandonne(c) { return /abandon|perdu/i.test(c.etape || ""); }
+  // Suivi des partenaires (Harnes) : fiches entièrement gérées dans le cockpit (HubSpot abandonné le 1er décembre 2026)
+  function estPartenaires(a) { var r = reglages(a); return !!(r.partenaires || r.hubspot); }
+  function estSigne(c) { return /sign|factur|encaiss/i.test(c.etape || ""); }
   // Indicateurs calculés en direct à partir des fiches, puis indicateurs saisis (activites.kpis).
   function kpisProjet(a) {
     var r = reglages(a), calcules = [];
@@ -517,7 +520,8 @@
     return li;
   }
   // Glisser une carte vers une autre colonne : à la souris, ou au doigt par un appui long (le défilement reste libre sinon).
-  function activerGlisser(li, t) {
+  function activerGlisser(li, t, o) {
+    o = o || { col: ".col-statut", tab: ".tableau-taches", deposer: function (cle) { changerStatut(t, cle); } };
     li.addEventListener("pointerdown", function (ev) {
       if ((ev.pointerType === "mouse" && ev.button !== 0) || S.glisse) return;
       var x0 = ev.clientX, y0 = ev.clientY, tactile = ev.pointerType !== "mouse", g = null, minuterie = null, boucle = 0;
@@ -533,10 +537,10 @@
       function placer(x, y) {
         g.x = x; g.y = y;
         g.fantome.style.transform = "translate3d(" + (x - g.dx) + "px," + (y - g.dy) + "px,0) rotate(2.5deg)";
-        var sous = document.elementFromPoint(x, y), col = sous && sous.closest(".col-statut");
+        var sous = document.elementFromPoint(x, y), col = sous && sous.closest(o.col);
         // Sous une colonne plus courte (en bas du tableau), on retient la colonne d'après la seule position horizontale
-        var tab = li.closest(".tableau-taches"), rt = tab && tab.getBoundingClientRect();
-        if (!col && rt && y >= rt.top && y <= rt.bottom + 120) col = Array.prototype.find.call(tab.querySelectorAll(".col-statut"), function (c) {
+        var tab = li.closest(o.tab), rt = tab && tab.getBoundingClientRect();
+        if (!col && rt && y >= rt.top && y <= rt.bottom + 120) col = Array.prototype.find.call(tab.querySelectorAll(o.col), function (c) {
           var r = c.getBoundingClientRect(); return x >= r.left && x <= r.right;
         }) || null;
         if (col !== g.cible) { if (g.cible) g.cible.classList.remove("survol"); g.cible = col; if (col) col.classList.add("survol"); }
@@ -544,7 +548,7 @@
       // Près des bords, la page (et le tableau sur téléphone) défile tout seul.
       function defiler() {
         if (!g) return;
-        var v = g.y < 70 ? -14 : g.y > innerHeight - 70 ? 14 : 0, tab = li.closest(".tableau-taches");
+        var v = g.y < 70 ? -14 : g.y > innerHeight - 70 ? 14 : 0, tab = li.closest(o.tab);
         if (v) window.scrollBy(0, v);
         if (tab) { var r = tab.getBoundingClientRect(), h = g.x < r.left + 40 ? -16 : g.x > r.right - 40 ? 16 : 0; if (h) tab.scrollLeft += h; }
         if (v || tab) placer(g.x, g.y);
@@ -558,7 +562,7 @@
       function lacher() {
         var cible = g && g.cible, avait = !!g;
         fin();
-        if (avait) { S.finGlisse = Date.now(); if (cible) changerStatut(t, cible.dataset.statut); }
+        if (avait) { S.finGlisse = Date.now(); if (cible) o.deposer(cible.dataset.statut); }
       }
       function fin() {
         clearTimeout(minuterie); cancelAnimationFrame(boucle);
@@ -2439,7 +2443,23 @@
       var dx = x.prochaine_action_le || "9999", dy = y.prochaine_action_le || "9999";
       return dx < dy ? -1 : dx > dy ? 1 : x.nom.localeCompare(y.nom);
     });
-    var nom = el("input", { type: "text", placeholder: r.champs ? "+ Nouvelle affaire (nom de l'investisseur)" : "+ Nouveau client ou prospect", "aria-label": "Nom du client" });
+    var pm = estPartenaires(a), barre = null, vuePart = lirePref("vue-partenaires", "tableau");
+    if (pm) {
+      var filtre = S.filtrePart || "tous";
+      var nbs = { tous: tri.length, partenaires: tri.filter(estSigne).length, prospects: tri.filter(function (c) { return !estSigne(c) && !estAbandonne(c); }).length };
+      tri = tri.filter(function (c) { return filtre === "partenaires" ? estSigne(c) : filtre === "prospects" ? !estSigne(c) && !estAbandonne(c) : true; });
+      var bouton = function (cle, libelle, actif, clic) { return el("button", { type: "button", class: "puce-choix" + (actif ? " actif" : ""), "aria-pressed": actif ? "true" : "false", onclick: clic }, [libelle, nbs[cle] != null ? el("em", { text: String(nbs[cle]) }) : null]); };
+      barre = el("div", { class: "barre-partenaires" }, [
+        el("div", { class: "groupe-choix" }, [["tous", "Tous"], ["partenaires", "Partenaires"], ["prospects", "Prospects"]].map(function (x) {
+          return bouton(x[0], x[1], filtre === x[0], function () { S.filtrePart = x[0]; dessiner(); });
+        })),
+        el("div", { class: "groupe-choix vue" }, [["tableau", "Tableau"], ["liste", "Liste"]].map(function (x) {
+          return el("button", { type: "button", class: "puce-choix" + (vuePart === x[0] ? " actif" : ""), "aria-pressed": vuePart === x[0] ? "true" : "false", text: x[1],
+            onclick: function () { ecrirePref("vue-partenaires", x[0]); dessiner(); } });
+        }))
+      ]);
+    }
+    var nom = el("input", { type: "text", placeholder: pm ? "+ Nouveau prospect (nom de l'entreprise)" : r.champs ? "+ Nouvelle affaire (nom de l'investisseur)" : "+ Nouveau client ou prospect", "aria-label": "Nom du client" });
     var ajout = el("form", { class: "ajout" }, [nom]);
     ajout.addEventListener("submit", function (ev) {
       ev.preventDefault();
@@ -2448,11 +2468,12 @@
         S.clients.push(res.data); S.ouvert = res.data.id; dessiner();
       });
     });
-    var liste = r.champs ? tableauAffaires(a, tri, etapes)
+    var liste = pm && vuePart === "tableau" ? tableauPartenaires(a, tri, etapes)
+      : r.champs ? tableauAffaires(a, tri, etapes)
       : el("ul", { class: "clients" }, tri.length ? tri.map(function (c) { return ligneClient(c, etapes, a); }) : [el("li", { class: "vide", text: "Aucun client pour l'instant." })]);
     return el("section", { class: "section", id: "s-clients" }, [
       el("div", { class: "entete" }, [el("h2", { text: r.titre_clients || "Clients et suivis" }), el("p", { class: "aside", text: clients.length + (clients.length > 1 ? " fiches" : " fiche") })]),
-      pipe, liste, ajout
+      pm && vuePart === "tableau" ? null : pipe, barre, pm ? ajout : null, liste, pm ? null : ajout
     ]);
   }
 
@@ -2498,7 +2519,7 @@
         euros.map(function (ch) { return el("td", { class: "nb", text: argent(somme(function (c) { return valeurChamp(c, ch.cle); })) }); }),
         r.total ? [el("td", { class: "nb total", text: argent(somme(function (c) { return totalClient(a, c); })) })] : [],
         dates.map(function () { return el("td"); }), [el("td")]));
-    var tete = el("tr", {}, [el("th", { scope: "col", text: r.hubspot ? "Partenaire" : "Client" }), el("th", { scope: "col", text: "Étape" })]
+    var tete = el("tr", {}, [el("th", { scope: "col", text: estPartenaires(a) ? "Partenaire" : "Client" }), el("th", { scope: "col", text: "Étape" })]
       .concat(textes.map(function (ch) { return el("th", { scope: "col", text: ch.label }); }),
         [el("th", { scope: "col", class: "nb", text: r.libelle_montant || "Montant" })],
         euros.map(function (ch) { return el("th", { scope: "col", class: "nb", text: ch.label }); }),
@@ -2506,6 +2527,51 @@
         dates.map(function (ch) { return el("th", { scope: "col", text: ch.label.replace(/ signé le$/, "") }); }),
         [el("th", { scope: "col", text: r.libelle_relance || "Relance" })]));
     return el("div", { class: "tableau-defile", style: "--c:" + a.couleur }, [el("table", { class: "affaires" }, [el("thead", {}, [tete]), el("tbody", {}, corps), el("tfoot", {}, [pied])])]);
+  }
+
+  function tableauPartenaires(a, clients, etapes) {
+    var ouvert = S.ouvert && clients.filter(function (c) { return c.id === S.ouvert; })[0];
+    var argent = function (v) { return v ? fmtN.format(Math.round(v)) + " €" : ""; };
+    var cols = etapes.concat(clients.some(function (c) { return !c.etape || etapes.indexOf(c.etape) < 0; }) ? [""] : []);
+    var tableau = el("div", { class: "tableau-taches tableau-partenaires", style: "--c:" + a.couleur + ";--n:" + cols.length + ";grid-template-columns:repeat(" + cols.length + ", minmax(210px, 1fr))" }, cols.map(function (e) {
+      var cs = clients.filter(function (c) { return e ? c.etape === e : (!c.etape || etapes.indexOf(c.etape) < 0); });
+      var somme = cs.reduce(function (t, c) { return t + (+c.montant || 0); }, 0);
+      return el("section", { class: "col-statut col-etape" + (estAbandonne({ etape: e }) ? " perdu" : estSigne({ etape: e }) ? " signe" : ""), "data-statut": e, "aria-label": e || "Sans étape" }, [
+        el("header", {}, [el("span", { class: "statut-pastille", text: e || "Sans étape" }), el("span", { class: "colonne-nb", text: String(cs.length) }),
+          somme ? el("span", { class: "colonne-somme", text: compact(somme) + " €" }) : null]),
+        el("ul", { class: "colonne-cartes" }, cs.map(function (c) {
+          var d = c.donnees || {}, j = c.prochaine_action_le ? joursDepuis(lireJour(c.prochaine_action_le)) : null;
+          var meta = [];
+          if (d.pack) meta.push(el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }));
+          if (c.montant) meta.push(el("span", { class: "carte-date", text: argent(+c.montant) }));
+          if (c.prochaine_action_le) meta.push(el("span", { class: "carte-date" + (j < 0 ? " retard" : ""), title: c.prochaine_action || "", text: quand(lireJour(c.prochaine_action_le)) }));
+          var li = el("li", { class: "carte-tache carte-partenaire" + (S.ouvert === c.id ? " ouverte" : "") + (S.vientDeBouger === c.id ? " vient-de-bouger" : ""), "data-id": c.id, style: "--c:" + a.couleur }, [
+            el("button", { type: "button", class: "carte-titre", title: "Ouvrir la fiche (ou glisser vers une autre étape)", onclick: function () {
+              if (Date.now() - (S.finGlisse || 0) < 350) return;
+              S.ouvert = S.ouvert === c.id ? null : c.id; dessiner();
+              var f = app.querySelector(".fiche-partenaire"); if (f) f.scrollIntoView({ block: "start", behavior: mouvementReduit ? "auto" : "smooth" });
+            } }, [el("span", { text: c.nom }), c.prochaine_action ? el("small", { text: c.prochaine_action }) : null]),
+            meta.length ? el("div", { class: "carte-meta" }, meta) : null
+          ]);
+          activerGlisser(li, c, { col: ".col-etape", tab: ".tableau-partenaires", deposer: function (etape) {
+            if (!etape || etape === c.etape) return;
+            var maj = { etape: etape, type: estSigne({ etape: etape }) ? "partenaire" : estAbandonne({ etape: etape }) ? c.type : "prospect" };
+            Object.assign(c, maj); S.vientDeBouger = c.id;
+            db.from("clients").update(maj).eq("id", c.id).then(verifier).then(function () { signaler(c.nom + " · passé en « " + etape + " »"); });
+            dessiner(); setTimeout(function () { S.vientDeBouger = null; }, 1600);
+          } });
+          return li;
+        }))
+      ]);
+    }));
+    return el("div", { class: "partenaires-vue" }, [
+      ouvert ? el("div", { class: "fiche-partenaire", style: "--c:" + a.couleur }, [
+        el("div", { class: "fiche-partenaire-tete" }, [el("b", { text: ouvert.nom }),
+          el("button", { type: "button", class: "btn-texte", text: "Fermer", onclick: function () { S.ouvert = null; dessiner(); } })]),
+        ficheClient(ouvert, etapes, a)
+      ]) : null,
+      tableau
+    ]);
   }
 
   function ligneClient(c, etapes, a) {
@@ -2526,12 +2592,13 @@
     var etape = el("select", { "aria-label": "Étape" }, [el("option", { value: "", text: "Étape" })].concat(etapes.map(function (e) { return el("option", { value: e, selected: e === c.etape, text: e }); })));
     var type = el("select", { "aria-label": "Type" }, ["prospect", "client", "partenaire", "fournisseur", "autre"].map(function (t) { return el("option", { value: t, selected: t === c.type, text: t }); }));
     var montant = el("input", { type: "number", step: "any", value: c.montant == null ? "" : c.montant, placeholder: (r.libelle_montant || "Montant") + " €", "aria-label": r.libelle_montant || "Montant" });
-    // Les champs venus de HubSpot sont déjà affichés dans le bloc HubSpot de la fiche
-    var champs = (r.champs || []).filter(function (ch) { return !(ch.hubspot && (c.donnees || {}).hubspot_id) && !(r.besoins && ch.cle === "besoin"); }).map(function (ch) {
+    var pm = estPartenaires(a);
+    // Suivi des partenaires : pack, saisons, avantages, contacts et entreprise sont dans le bloc partenaire de la fiche
+    var champs = (r.champs || []).filter(function (ch) { return !(pm && CHAMPS_PARTENAIRE.indexOf(ch.cle) >= 0) && !(r.besoins && ch.cle === "besoin"); }).map(function (ch) {
       var v = (c.donnees || {})[ch.cle];
       var aide = ch.taux ? " (vide = " + fmtN.format(ch.taux * 100) + " % du prix)" : "";
       return { ch: ch, input: el("input", { type: ch.type === "euros" ? "number" : ch.type === "date" ? "date" : "text", step: "any", value: v == null ? "" : v, placeholder: ch.label + (ch.type === "euros" ? " €" : "") + aide, "aria-label": ch.label,
-        title: ch.hubspot ? ch.label + " : à modifier dans HubSpot" : ch.label + aide, readonly: ch.hubspot && (c.donnees || {}).hubspot_id ? true : null }) };
+        title: ch.label + aide }) };
     });
     var listeBesoins = r.besoins ? editeurBesoins(c, r) : null;
     // Commission totale (ex. Berkay : vente + frais), recalculée pendant la saisie ; une case vide prend le taux du projet
@@ -2553,26 +2620,20 @@
       [montant].concat(champs.map(function (x) { return x.input; })).forEach(function (i) { i.addEventListener("input", recalculer); });
       recalculer();
     }
-    // Fiche synchronisée avec HubSpot : étape et montant se changent dans HubSpot (sinon la synchro les réécrirait)
-    if (r.hubspot && (c.donnees || {}).hubspot_id) {
-      etape.disabled = true; etape.title = "Étape : à changer dans HubSpot";
-      montant.readOnly = true; montant.title = "Montant : à changer dans HubSpot";
-    }
+    var ep = pm ? editeurPartenaire(c, a, montant) : null;
     var contact = el("input", { type: "text", value: c.contact || "", placeholder: "Contact (nom, téléphone, e-mail)", "aria-label": "Contact" });
     var action = el("input", { type: "text", value: c.prochaine_action || "", placeholder: "Prochaine action", "aria-label": "Prochaine action" });
     var actionLe = el("input", { type: "date", value: c.prochaine_action_le || "", "aria-label": "Date de la prochaine action" });
     var notes = el("textarea", { rows: "3", placeholder: "Notes", "aria-label": "Notes" }); notes.value = c.notes || "";
-    var deHubspot = !!(r.hubspot && (c.donnees || {}).hubspot_id); // le nom vient alors de HubSpot, qui le réécrirait
-    var nom = el("input", { type: "text", class: "nom-fiche", value: c.nom || "", placeholder: "Nom", "aria-label": "Nom", required: true,
-      readonly: deHubspot ? true : null, title: deHubspot ? "Nom à modifier dans HubSpot" : null });
+    var nom = el("input", { type: "text", class: "nom-fiche", value: c.nom || "", placeholder: "Nom", "aria-label": "Nom", required: true });
     var fiche = el("form", { class: "fiche" }, [
       el("label", { class: "champ-nom" }, [el("span", { text: "Nom" }), nom]),
-      deHubspot ? blocHubspot(c, a) : null,
-      el("div", { class: "rangee" }, [etape, r.champs ? null : type, montant]),
+      el("div", { class: "rangee" }, [etape, r.champs || pm ? null : type, pm ? null : montant]),
+      ep ? ep.bloc : null,
       champs.length ? el("div", { class: "rangee champs" }, champs.map(function (x) { return el("label", {}, [el("span", { text: x.ch.label }), x.input]); })) : null,
       totalFiche,
       r.besoins ? listeBesoins.bloc : null,
-      contact, el("div", { class: "rangee" }, [action, actionLe]), notes,
+      pm ? null : contact, el("div", { class: "rangee" }, [action, actionLe]), notes,
       el("div", { class: "rangee" }, [
         el("button", { type: "submit", class: "btn-plein", text: "Enregistrer" }),
         r.factures ? el("button", { type: "button", class: "btn-texte", text: "Créer la facture", onclick: function () {
@@ -2612,14 +2673,21 @@
       (r.etapes_auto || []).forEach(function (regle) {
         if (donnees[regle.champ] && !estAbandonne({ etape: nouvelleEtape }) && etapes.indexOf(nouvelleEtape) < etapes.indexOf(regle.etape)) nouvelleEtape = regle.etape;
       });
-      var maj = { nom: deHubspot ? c.nom : nom.value.trim() || c.nom, etape: nouvelleEtape, type: type.value, montant: prix, contact: contact.value.trim() || null, donnees: donnees,
+      var contactTexte = contact.value.trim() || null, leType = type.value;
+      if (ep) {
+        ep.appliquer(donnees);
+        var k = (donnees.contacts || [])[0];
+        contactTexte = k ? [k.nom, k.tel, k.email].filter(Boolean).join(" · ") : null;
+        leType = estSigne({ etape: nouvelleEtape }) ? "partenaire" : estAbandonne({ etape: nouvelleEtape }) ? c.type : "prospect";
+      }
+      var maj = { nom: nom.value.trim() || c.nom, etape: nouvelleEtape, type: leType, montant: prix, contact: contactTexte, donnees: donnees,
         prochaine_action: action.value.trim() || null, prochaine_action_le: actionLe.value || null, notes: notes.value.trim() || null };
       Object.assign(c, maj);
       db.from("clients").update(maj).eq("id", c.id).then(verifier).then(function () { signaler(nouvelleEtape !== avant ? "Fiche enregistrée · passée en « " + nouvelleEtape + " »" : "Fiche enregistrée"); });
       S.ouvert = null; S.vientDeBouger = c.id; // la fiche se referme, la ligne reprend sa place mise à jour
       dessiner();
       // La ligne enregistrée a pris sa nouvelle place : on la montre et on la fait briller un instant
-      var ligne = app.querySelector('.ligne-affaire[data-id="' + c.id + '"], .client[data-id="' + c.id + '"]');
+      var ligne = app.querySelector('.ligne-affaire[data-id="' + c.id + '"], .client[data-id="' + c.id + '"], .carte-partenaire[data-id="' + c.id + '"]');
       if (ligne) { ligne.scrollIntoView({ block: "center", behavior: mouvementReduit ? "auto" : "smooth" }); setTimeout(function () { S.vientDeBouger = null; }, 1600); }
     });
     var hist = S.suivis.filter(function (s) { return s.client_id === c.id; });
@@ -2640,46 +2708,73 @@
       r.recommandations ? tableauRecommandations(c) : null]);
   }
 
-  // ---------- Fiche façon HubSpot (Harnes) : pack, avantages, saisons, contacts et entreprise associés ----------
+  // ---------- Fiche partenaire (Harnes) : pack, saisons, avantages, contacts et entreprise, tout se modifie ici ----------
   var COULEURS_PACK = { "Bronze": "#b0784a", "Argent": "#8e99a6", "Or": "#c9a227", "Platine": "#5f7386", "À la carte": "#d01818", "Parrainage de match": "#0e0e0f" };
-  function blocHubspot(c, a) {
-    var d = c.donnees || {}, argent = function (v) { return v == null ? "—" : fmtN.format(Math.round(v)) + " €"; };
-    var evolution = function (avant, apres) {
-      if (avant == null || apres == null || !avant) return null;
-      var p = Math.round((apres - avant) / avant * 100);
-      return el("span", { class: "evolution " + (p > 0 ? "hausse" : p < 0 ? "baisse" : ""), text: (p > 0 ? "+" : "") + p + " %" });
-    };
+  var AVANTAGES_PARTENAIRE = ["Visibilité terrain", "Communication digitale", "Places VIP", "Animation de match"];
+  var CHAMPS_PARTENAIRE = ["pack", "avantages", "cloture", "saison_precedente", "saison_suivante", "description", "contacts", "entreprise"];
+  function editeurPartenaire(c, a, montant) {
+    var d = c.donnees || {};
+    var packs = Object.keys(COULEURS_PACK);
+    if (d.pack && packs.indexOf(d.pack) < 0) packs.push(d.pack);
+    var pack = el("select", { "aria-label": "Pack" }, [el("option", { value: "", text: "Pack à choisir" })].concat(packs.map(function (x) { return el("option", { value: x, selected: x === d.pack, text: "Pack " + x }); })));
+    var pastille = el("span", { class: "hs-pack" });
+    var majPastille = function () { pastille.textContent = pack.value ? "Pack " + pack.value : "Sans pack"; pastille.style.setProperty("--p", COULEURS_PACK[pack.value] || "#8f8c85"); };
+    pack.addEventListener("change", majPastille); majPastille();
+    var cloture = el("input", { type: "date", value: d.cloture || "", "aria-label": "Fin du contrat", title: "Fin du contrat" });
+    var euros = function (v, label) { return el("input", { type: "number", step: "any", class: "saisie-montant", value: v == null ? "" : v, placeholder: "—", "aria-label": label }); };
+    var avant = euros(d.saison_precedente, "Montant 2025-2026"), apres = euros(d.saison_suivante, "Montant 2027-2028 prévu");
+    montant.classList.add("saisie-montant"); montant.placeholder = "—";
+    var nouveau = el("input", { type: "checkbox", checked: d.nouveau ? true : null });
     var saisons = el("div", { class: "hs-saisons" }, [
-      el("div", {}, [el("small", { text: "2025-2026" }), el("b", { text: d.nouveau ? "Nouveau" : argent(d.saison_precedente) })]),
-      el("div", { class: "courante" }, [el("small", { text: "2026-2027" }), el("b", { text: argent(+c.montant || null) }), evolution(d.saison_precedente, +c.montant)]),
-      el("div", {}, [el("small", { text: "2027-2028 prévu" }), el("b", { text: argent(d.saison_suivante) }), evolution(+c.montant, d.saison_suivante)])
+      el("label", {}, [el("small", { text: "2025-2026" }), avant, el("span", { class: "case-nouveau" }, [nouveau, " nouveau partenaire"])]),
+      el("label", { class: "courante" }, [el("small", { text: "2026-2027" }), montant]),
+      el("label", {}, [el("small", { text: "2027-2028 prévu" }), apres])
     ]);
-    var contacts = (d.contacts || []).map(function (k) {
-      return el("div", { class: "hs-contact" }, [
-        el("span", { class: "hs-avatar", text: (k.nom || "?").split(" ").map(function (m) { return m.charAt(0); }).join("").slice(0, 2).toUpperCase() }),
-        el("div", {}, [el("b", { text: k.nom }), k.fonction ? el("small", { text: k.fonction }) : null,
-          el("div", { class: "hs-liens" }, [k.email ? el("a", { href: "mailto:" + k.email, text: k.email }) : null, k.tel ? el("a", { href: "tel:" + k.tel.replace(/\s/g, ""), text: k.tel }) : null])])
-      ]);
-    });
-    var ent = d.entreprise;
-    return el("div", { class: "hs-fiche", onclick: function (ev) { ev.stopPropagation(); } }, [
-      el("div", { class: "hs-tete" }, [
-        d.pack ? el("span", { class: "hs-pack", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: "Pack " + d.pack }) : null,
-        d.cloture ? el("span", { class: "hs-meta", text: "Clôture " + fmt(lireJour(d.cloture), { day: "numeric", month: "short", year: "numeric" }) }) : null,
-        el("a", { class: "btn-contour petit hs-ouvrir", href: d.hubspot_url, target: "_blank", rel: "noopener", text: "Ouvrir dans HubSpot ↗" })
-      ]),
+    var choisis = String(d.avantages || "").split(", ").filter(Boolean);
+    var tous = AVANTAGES_PARTENAIRE.concat(choisis.filter(function (x) { return AVANTAGES_PARTENAIRE.indexOf(x) < 0; }));
+    var avantages = el("div", { class: "hs-avantages choix" }, tous.map(function (x) {
+      var b = el("button", { type: "button", class: choisis.indexOf(x) >= 0 ? "actif" : "", "aria-pressed": choisis.indexOf(x) >= 0 ? "true" : "false", text: x });
+      b.addEventListener("click", function () { var on = !b.classList.contains("actif"); b.classList.toggle("actif", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+      return b;
+    }));
+    // Contacts : une ligne par personne, ajout et retrait libres
+    var corpsContacts = el("div", { class: "hs-contacts edition" });
+    var ligneContact = function (k) {
+      var champ = function (cle, ph, type) { return el("input", { type: type || "text", value: k[cle] || "", placeholder: ph, "aria-label": ph, "data-cle": cle }); };
+      var ligne = el("div", { class: "contact-ligne" }, [champ("nom", "Nom"), champ("fonction", "Fonction"), champ("tel", "Téléphone", "tel"), champ("email", "E-mail", "email"),
+        el("button", { type: "button", class: "btn-texte danger", title: "Retirer ce contact", "aria-label": "Retirer ce contact", text: "Retirer", onclick: function () { ligne.remove(); } })]);
+      corpsContacts.appendChild(ligne);
+    };
+    (d.contacts || []).forEach(ligneContact);
+    if (!(d.contacts || []).length) ligneContact({});
+    var ent = d.entreprise || {};
+    var champE = function (cle, ph) { return el("input", { type: "text", value: ent[cle] || "", placeholder: ph, "aria-label": ph }); };
+    var entNom = champE("nom", "Raison sociale"), entVille = champE("ville", "Ville"), entSite = champE("site", "Site internet"), entTel = champE("tel", "Téléphone");
+    var description = el("textarea", { rows: "2", placeholder: "Contrat et contreparties (ce qui a été promis)", "aria-label": "Contrat et contreparties" }); description.value = d.description || "";
+    var bloc = el("div", { class: "hs-fiche", style: "--c:" + a.couleur }, [
+      el("div", { class: "hs-tete" }, [pastille, pack, el("label", { class: "hs-meta" }, ["Fin du contrat ", cloture])]),
       saisons,
-      d.avantages ? el("div", { class: "hs-avantages" }, d.avantages.split(", ").map(function (x) { return el("span", { text: x }); })) : null,
-      el("div", { class: "hs-colonnes" }, [
-        el("div", {}, [el("p", { class: "etiquette", text: "Contacts" + (contacts.length ? " (" + contacts.length + ")" : "") }),
-          contacts.length ? el("div", { class: "hs-contacts" }, contacts) : el("p", { class: "vide", text: "Contacts HubSpot pas encore lus (droit de lecture à activer)." })]),
-        el("div", {}, [el("p", { class: "etiquette", text: "Entreprise" }),
-          ent ? el("div", { class: "hs-entreprise" }, [el("b", { text: ent.nom || c.nom }), el("small", { text: [ent.ville, ent.site, ent.tel].filter(Boolean).join(" · ") })])
-            : el("p", { class: "vide", text: "—" })])
-      ]),
-      d.description ? el("p", { class: "hs-description", text: d.description }) : null,
-      el("p", { class: "hs-note", text: "Pack, montants, avantages et contacts viennent de HubSpot (mis à jour tous les quarts d'heure) : modifiez-les dans HubSpot. Relance, notes et historique restent ici." })
+      el("div", {}, [el("p", { class: "etiquette", text: "Avantages" }), avantages]),
+      el("div", {}, [el("p", { class: "etiquette", text: "Contacts" }), corpsContacts,
+        el("button", { type: "button", class: "btn-texte", text: "+ Ajouter un contact", onclick: function () { ligneContact({}); } })]),
+      el("div", {}, [el("p", { class: "etiquette", text: "Entreprise" }), el("div", { class: "rangee entreprise" }, [entNom, entVille, entSite, entTel])]),
+      description
     ]);
+    var nombreOuNul = function (i) { return i.value === "" ? null : +i.value; };
+    return { bloc: bloc, appliquer: function (donnees) {
+      donnees.pack = pack.value || null;
+      donnees.cloture = cloture.value || null;
+      donnees.saison_precedente = nombreOuNul(avant);
+      donnees.saison_suivante = nombreOuNul(apres);
+      donnees.nouveau = nouveau.checked || null;
+      donnees.avantages = Array.prototype.filter.call(avantages.children, function (b) { return b.classList.contains("actif"); }).map(function (b) { return b.textContent; }).join(", ") || null;
+      donnees.contacts = Array.prototype.map.call(corpsContacts.children, function (ligne) {
+        var k = {}; Array.prototype.forEach.call(ligne.querySelectorAll("input"), function (i) { k[i.dataset.cle] = i.value.trim() || null; }); return k;
+      }).filter(function (k) { return k.nom || k.email || k.tel; });
+      var e = { nom: entNom.value.trim() || null, ville: entVille.value.trim() || null, site: entSite.value.trim() || null, tel: entTel.value.trim() || null };
+      donnees.entreprise = e.nom || e.ville || e.site || e.tel ? e : null;
+      donnees.description = description.value.trim() || null;
+    } };
   }
 
   // ---------- Besoins d'un client, ligne par ligne, choisis dans le catalogue du projet (Evoa : produits du DER) ----------

@@ -2473,7 +2473,7 @@
       ? [enteteTaches, tableauTaches(tachesProjet, { activite: a.id })]
       : [enteteTaches, listeNotion(tachesProjet, {}), champAjout(a.id, null, "+ Ajouter une tâche (sans date)")]));
     if (rub === "mails") f.appendChild(vueBoite(a));
-    if (rub === "agenda") { f.appendChild(sectionFrise); f.appendChild(el("section", { class: "section" }, [blocAgenda])); }
+    if (rub === "agenda") f.appendChild(el("section", { class: "section section-agenda" }, [agendaComplet({ projet: a.id })]));
     if (rub === "clients") f.appendChild(sectionClients(a));
     if (rub === "recos") f.appendChild(sectionRecommandations(a));
     if (rub === "factures") f.appendChild(sectionFactures(a));
@@ -3804,186 +3804,327 @@
     ]));
     return f;
   }
-  // ---------- Page Agenda : tous les rendez-vous de tous les comptes, en semaine, en mois ou en liste ----------
-  // Créer : clic sur un créneau libre. Modifier : clic sur un rendez-vous (fiche habituelle), ou le glisser à la souris
-  // (déplacer, ou tirer le bas pour changer la fin). Les agendas en lecture seule (iCal) se lisent mais ne se déplacent pas.
-  var AG_HEURE = 48; // pixels par heure dans la vue semaine
-  var VUES_AGENDA = [["semaine", "Semaine"], ["mois", "Mois"], ["liste", "Liste"]];
-  function vueAgenda() { var v = lirePref("vue-agenda", matchMedia("(max-width: 700px)").matches ? "liste" : "semaine"); return VUES_AGENDA.some(function (x) { return x[0] === v; }) ? v : "semaine"; }
+  // ---------- Agenda (#agenda, et rubrique Agenda de chaque projet) ----------
+  // Mise en page d'une vraie application d'agenda : panneau de gauche (nouveau rendez-vous, mini-calendrier, agendas affichés,
+  // à venir), grande zone à droite en Jour / Semaine / Mois / Planning. Chaque agenda a sa couleur. Clic sur un rendez-vous :
+  // fiche rapide (rejoindre, modifier, supprimer). Grille : clic ou glisser sur un créneau libre = nouveau rendez-vous ;
+  // à la souris, glisser un rendez-vous le déplace et tirer son bas change la fin. Agendas iCal : lecture seule.
+  var AG_HEURE = 52; // pixels par heure dans les vues Jour et Semaine
+  var VUES_AGENDA = [["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"], ["planning", "Planning"]];
+  var PALETTE_AGENDAS = ["#2f6fdb", "#0f9d76", "#e0782b", "#8b5cf6", "#d6455d", "#0e8fa8", "#b8860b", "#5b6b84", "#c0569e", "#4d7c0f"];
+  function telephone() { return matchMedia("(max-width: 700px)").matches; }
+  function vueAgenda() {
+    var v = lirePref("vue-agenda", telephone() ? "planning" : "semaine");
+    if (v === "liste") v = "planning";
+    return VUES_AGENDA.some(function (x) { return x[0] === v; }) ? v : "semaine";
+  }
   function agendasMasques() { try { return JSON.parse(lirePref("agendas-masques", "[]")) || []; } catch (e) { return []; } }
   function agendaDe(e) { return S.agendas.filter(function (g) { return g.id === e.agenda_id; })[0] || null; }
   function deplacable(e) { var g = agendaDe(e); return !!(e.modifiable && g && g.ecriture && g.compte_id && String(e.id).indexOf("temp-") !== 0); }
-  // Rendez-vous des agendas affichés, une seule fois chacun (même règle que le reste du cockpit : la copie modifiable d'abord)
-  function rdvAgenda(debut, fin) {
+  // Couleur d'un agenda : celle de son projet pour le premier agenda du projet, sinon une couleur de la palette (toujours la même)
+  function couleurAgenda(g) {
+    if (!g) return "#8a877f";
+    var actifs = S.agendas.filter(function (x) { return x.actif; }), i = actifs.indexOf(g);
+    var premier = g.activite_id && activite(g.activite_id) && actifs.filter(function (x) { return x.activite_id === g.activite_id; })[0] === g;
+    return premier ? couleur(g.activite_id) : PALETTE_AGENDAS[(i < 0 ? 0 : i) % PALETTE_AGENDAS.length];
+  }
+  function couleurRdv(e) { return couleurAgenda(agendaDe(e)); }
+  function estLong(e) { var a = new Date(e.debut), b = new Date(e.fin); return e.journee || (b - a) >= JOUR || !memeJour(a, new Date(b - 1)); }
+  // Rendez-vous des agendas affichés (et du projet, dans une page projet), une seule fois chacun : la copie modifiable d'abord
+  function rdvAgenda(debut, fin, projet) {
     var masques = agendasMasques(), vus = {}, prefere = {};
     S.evenements.forEach(function (e) { prefere[e.id] = true; });
     return (S.tousEvenements || S.evenements).filter(function (e) {
-      return masques.indexOf(e.agenda_id) < 0 && new Date(e.debut) < fin && new Date(e.fin) > debut;
+      return masques.indexOf(e.agenda_id) < 0 && (!projet || actEv(e) === projet) && new Date(e.debut) < fin && new Date(e.fin) > debut;
     }).sort(function (x, y) { return (prefere[y.id] ? 1 : 0) - (prefere[x.id] ? 1 : 0) || (y.modifiable ? 1 : 0) - (x.modifiable ? 1 : 0); })
       .filter(function (e) { var k = (e.titre || "") + "|" + e.debut + "|" + e.fin; if (vus[k]) return false; vus[k] = true; return true; })
       .sort(function (x, y) { return new Date(x.debut) - new Date(y.debut); });
   }
   function periodeAgenda(vue) {
+    if (vue === "jour") return { debut: debutJour(S.jour), fin: ajouterJours(debutJour(S.jour), 1) };
     if (vue === "mois") {
       var p = new Date(S.jour.getFullYear(), S.jour.getMonth(), 1), d = lundi(p), dern = new Date(S.jour.getFullYear(), S.jour.getMonth() + 1, 0);
-      var n = Math.ceil((Math.round((dern - d) / JOUR) + 1) / 7) * 7;
-      return { debut: d, fin: ajouterJours(d, n), mois: p };
+      return { debut: d, fin: ajouterJours(d, Math.ceil((Math.round((dern - d) / JOUR) + 1) / 7) * 7), mois: p };
     }
-    var l = lundi(S.jour);
-    return { debut: l, fin: ajouterJours(l, vue === "liste" ? 28 : 7) };
+    if (vue === "planning") return { debut: debutJour(S.jour), fin: ajouterJours(debutJour(S.jour), 30) };
+    return { debut: lundi(S.jour), fin: ajouterJours(lundi(S.jour), 7) };
   }
+  function numeroSemaine(d) { var x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), j = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - j); return Math.ceil(((x - Date.UTC(x.getUTCFullYear(), 0, 1)) / JOUR + 1) / 7); }
   function titrePeriode(vue, p) {
+    if (vue === "jour") return fmt(S.jour, { weekday: "long", day: "numeric", month: "long" });
     if (vue === "mois") return fmt(p.mois, { month: "long", year: "numeric" });
     var a = p.debut, b = ajouterJours(p.fin, -1);
-    return a.getMonth() === b.getMonth() ? a.getDate() + " – " + fmt(b, { day: "numeric", month: "long", year: "numeric" })
-      : fmt(a, { day: "numeric", month: "short" }) + " – " + fmt(b, { day: "numeric", month: "short", year: "numeric" });
+    return a.getMonth() === b.getMonth() ? fmt(a, { month: "long", year: "numeric" }) : fmt(a, { month: "short" }).replace(".", "") + " – " + fmt(b, { month: "short", year: "numeric" }).replace(".", "");
   }
   function changerPeriode(sens) {
     var vue = vueAgenda();
+    fermerFicheRdv();
     if (sens === 0) return changerJour(new Date());
     if (vue === "mois") return changerJour(new Date(S.jour.getFullYear(), S.jour.getMonth() + sens, 1));
-    changerJour(ajouterJours(S.jour, sens * (vue === "liste" ? 28 : 7)));
+    changerJour(ajouterJours(S.jour, sens * (vue === "jour" ? 1 : vue === "planning" ? 30 : 7)));
   }
-  function libelleRdv(e) {
-    var g = agendaDe(e);
-    return (e.titre || "(sans titre)") + "\n" + (e.journee ? "Toute la journée" : hm(new Date(e.debut)) + " – " + hm(new Date(e.fin))) + " · " + nomActivite(actEv(e))
-      + (e.lieu ? "\n" + e.lieu.split("\n")[0] : "") + (g ? "\nAgenda : " + g.nom + (deplacable(e) ? "" : " (lecture seule)") : "");
+  function choisirVue(v) { ecrirePref("vue-agenda", v); S.agCale = null; fermerFicheRdv(); avecTransition(dessiner, "jour"); }
+  function nouveauRdv(debut, fin) {
+    if (!agendasEcriture().length) { signaler(S.invite ? "Aucun agenda de ce projet n'accepte les nouveaux rendez-vous." : "Connectez un compte Google ou Outlook dans Réglages › Agendas pour créer un rendez-vous."); return; }
+    fermerFicheRdv(); ouvrirRdv(null, debut);
+    if (fin && !document.getElementById("rdv-journee").checked) document.getElementById("rdv-fin").value = hm(fin);
+  }
+  function plage(e) {
+    var a = new Date(e.debut), b = new Date(e.fin);
+    if (e.journee) { var der = new Date(b - 1); return memeJour(a, der) ? "Toute la journée" : "Du " + fmt(a, { day: "numeric", month: "short" }) + " au " + fmt(der, { day: "numeric", month: "short" }); }
+    return memeJour(a, new Date(b - 1)) ? hm(a) + " – " + hm(b) : fmt(a, { weekday: "short", day: "numeric" }) + " " + hm(a) + " – " + fmt(b, { weekday: "short", day: "numeric" }) + " " + hm(b);
+  }
+  function nomCompte(c) { return c.email || ""; }
+  function compteDe(g) { return g && (S.comptes || []).filter(function (x) { return x.id === g.compte_id; })[0]; }
+
+  // Fiche rapide d'un rendez-vous, posée à côté de lui
+  var ficheRdv = null;
+  function fermerFicheRdv() { if (ficheRdv) { ficheRdv.remove(); ficheRdv = null; } }
+  document.addEventListener("pointerdown", function (ev) { if (ficheRdv && !ficheRdv.contains(ev.target) && !(ev.target.closest && ev.target.closest(".agx-rdv, .agx-barre, .agx-puce, .agx-ligne, .agx-p-rdv"))) fermerFicheRdv(); }, true);
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && ficheRdv) { fermerFicheRdv(); ev.stopPropagation(); } }, true);
+  function montrerFicheRdv(e, ancre) {
+    fermerFicheRdv();
+    var g = agendaDe(e), c = couleurRdv(e), a = new Date(e.debut), lien = visioDe(e), modif = deplacable(e), compte = compteDe(g);
+    ficheRdv = el("div", { class: "agx-fiche", role: "dialog", "aria-label": e.titre || "Rendez-vous", style: "--c:" + c }, [
+      el("button", { type: "button", class: "agx-fiche-x", "aria-label": "Fermer", text: "×", onclick: fermerFicheRdv }),
+      el("div", { class: "agx-fiche-titre" }, [el("i"), el("h3", { text: e.titre || "(sans titre)" })]),
+      el("p", { class: "agx-fiche-quand" }, [el("span", { class: "cap", text: fmt(a, { weekday: "long", day: "numeric", month: "long" }) }), el("b", { text: plage(e) })]),
+      e.lieu && !(lien && e.lieu === lien) ? el("p", { class: "agx-fiche-ligne lieu", text: e.lieu.split("\n")[0] }) : null,
+      lien ? el("a", { class: "agx-rejoindre", href: lien, target: "_blank", rel: "noopener", text: "Rejoindre " + nomVisio(lien) }) : null,
+      el("p", { class: "agx-fiche-ligne agenda" }, [el("u", { style: "background:" + c }), (g ? g.nom : "Agenda") + (compte && !S.invite ? " · " + nomCompte(compte) :g && !g.compte_id ? " · iCal" : "")]),
+      actEv(e) ? el("p", { class: "agx-fiche-ligne" }, [pastilleProjet(actEv(e))]) : null,
+      (e.invites || []).length ? el("p", { class: "agx-fiche-ligne invites", text: e.invites.length + " invité" + (e.invites.length > 1 ? "s" : "") + " : " + e.invites.slice(0, 3).join(", ") + (e.invites.length > 3 ? "…" : "") }) : null,
+      el("div", { class: "agx-fiche-actions" }, modif ? [
+        el("button", { type: "button", class: "btn-plein petit", text: "Modifier", onclick: function () { fermerFicheRdv(); ouvrirRdv(e); } }),
+        el("button", { type: "button", class: "btn-contour petit agx-suppr", text: "Supprimer", onclick: function () { fermerFicheRdv(); rdvCourant = e; document.getElementById("rdv-supprimer").click(); } })
+      ] : [
+        el("p", { class: "agx-lecture", text: "Lecture seule : ce rendez-vous se modifie dans son agenda d'origine." }),
+        S.invite ? null : el("button", { type: "button", class: "btn-contour petit", text: "Changer de projet", onclick: function () { fermerFicheRdv(); ouvrirRdv(e); } })
+      ])
+    ]);
+    document.body.appendChild(ficheRdv);
+    var r = ancre.getBoundingClientRect(), l = 340, h = ficheRdv.offsetHeight, m = 10;
+    var x = r.right + m + l < innerWidth ? r.right + m : r.left - m - l >= 0 ? r.left - m - l : Math.max(m, Math.min(innerWidth - l - m, r.left));
+    var y = Math.max(m, Math.min(innerHeight - h - m, r.top));
+    if (innerWidth < 560) ficheRdv.classList.add("bas"); else { ficheRdv.style.left = x + "px"; ficheRdv.style.top = y + "px"; }
   }
 
-  function vueAgendaPage() {
-    var f = document.createDocumentFragment(), vue = vueAgenda(), p = periodeAgenda(vue), masques = agendasMasques();
-    var actifs = S.agendas.filter(function (g) { return g.actif; });
-    var evs = rdvAgenda(p.debut, p.fin), nbEcrit = agendasEcriture().length;
-    f.appendChild(el("section", { class: "hero-projet ag-hero", style: "--c:var(--encre-2)" }, [
-      el("div", {}, [el("p", { class: "surtitre", text: actifs.length + " agenda" + (actifs.length > 1 ? "s" : "") + " réunis" }), el("h1", { text: "Agenda" }),
-        el("p", { class: "chapo", text: evs.length + " rendez-vous sur la période. " + (nbEcrit ? "Cliquez sur un créneau libre pour en ajouter un, sur un rendez-vous pour le modifier ; à la souris, glissez-le pour le déplacer." : "Connectez un compte Google ou Outlook (Réglages › Agendas) pour créer et modifier vos rendez-vous.") })])
-    ]));
-    // Barre : période, vues, nouveau rendez-vous
-    var vues = el("div", { class: "vues", role: "tablist", "aria-label": "Affichage de l'agenda" }, VUES_AGENDA.map(function (v) {
-      return el("button", { type: "button", role: "tab", "aria-selected": v[0] === vue ? "true" : "false", text: v[1], onclick: function () {
-        if (v[0] === vue) return; ecrirePref("vue-agenda", v[0]); S.agCale = null; changerJour(S.jour);
-      } });
-    }));
+  // ---------- Page ----------
+  function agendaComplet(opts) {
+    opts = opts || {};
+    var vue = vueAgenda(), p = periodeAgenda(vue), projet = opts.projet || null;
+    var evs = rdvAgenda(p.debut, p.fin, projet);
+    var corps = vue === "mois" ? agxMois(p, evs) : vue === "planning" ? agxPlanning(p, evs)
+      : agxGrille(vue === "jour" ? [debutJour(S.jour)] : [0, 1, 2, 3, 4, 5, 6].map(function (i) { return ajouterJours(p.debut, i); }), evs);
     var auj = new Date(), dedans = auj >= p.debut && auj < p.fin;
-    f.appendChild(el("div", { class: "ag-barre" }, [
-      el("div", { class: "ag-periode" }, [
-        el("button", { type: "button", class: "btn-icone", "aria-label": "Période précédente", title: "Période précédente (←)", text: "←", onclick: function () { changerPeriode(-1); } }),
-        el("button", { type: "button", class: "btn-contour" + (dedans ? " actif" : ""), text: "Aujourd'hui", title: "Revenir à aujourd'hui (T)", onclick: function () { changerPeriode(0); } }),
-        el("button", { type: "button", class: "btn-icone", "aria-label": "Période suivante", title: "Période suivante (→)", text: "→", onclick: function () { changerPeriode(1); } }),
-        el("h2", { class: "cap", text: titrePeriode(vue, p) })
+    var tete = el("header", { class: "agx-tete" }, [
+      el("button", { type: "button", class: "btn-icone agx-menu", "aria-label": "Agendas et mini-calendrier", title: "Agendas", onclick: function () { document.querySelector(".agx").classList.toggle("cote-ouvert"); } }, [icone("agendas")]),
+      el("div", { class: "agx-titre" }, [el("h1", { class: "cap", text: titrePeriode(vue, p) }),
+        vue === "semaine" || vue === "jour" ? el("span", { class: "agx-sem", text: "S" + numeroSemaine(p.debut) }) : null]),
+      el("div", { class: "agx-nav" }, [
+        el("button", { type: "button", class: "btn-contour" + (dedans ? " doux" : ""), text: "Aujourd'hui", title: "Aujourd'hui (T)", onclick: function () { changerPeriode(0); } }),
+        el("button", { type: "button", class: "btn-icone", "aria-label": "Précédent", title: "Précédent (←)", onclick: function () { changerPeriode(-1); } }, [icone("retour")]),
+        el("button", { type: "button", class: "btn-icone", "aria-label": "Suivant", title: "Suivant (→)", onclick: function () { changerPeriode(1); } }, [icone("fleche")])
       ]),
-      vues,
-      el("button", { type: "button", class: "btn-plein ag-nouveau", text: "+ Rendez-vous", disabled: !nbEcrit, title: "Nouveau rendez-vous (R)", onclick: function () { ouvrirRdv(null); } })
-    ]));
-    // Agendas affichés : un bouton par agenda, cliquer pour le masquer ou le remettre
-    if (actifs.length > 1) f.appendChild(el("div", { class: "ag-filtres", role: "group", "aria-label": "Agendas affichés" }, actifs.map(function (g) {
-      var compte = (S.comptes || []).filter(function (c) { return c.id === g.compte_id; })[0], vu = masques.indexOf(g.id) < 0;
-      return el("button", { type: "button", class: "filtre", style: "--c:" + couleur(g.activite_id), "aria-pressed": vu ? "true" : "false",
-        title: (vu ? "Masquer" : "Afficher") + " cet agenda" + (compte ? "\nCompte : " + compte.email : "\nAdresse iCal") + (g.ecriture && g.compte_id ? "" : "\nLecture seule"),
-        onclick: function () {
-          var m = agendasMasques(), i = m.indexOf(g.id);
-          if (i >= 0) m.splice(i, 1); else m.push(g.id);
-          ecrirePref("agendas-masques", JSON.stringify(m)); dessiner();
-        } }, [el("i"), g.nom, g.ecriture && g.compte_id ? null : el("small", { text: "lecture" })]);
-    })));
-    f.appendChild(el("section", { class: "section ag-section" }, [vue === "mois" ? agendaMois(p, evs) : vue === "liste" ? agendaListe(p, evs) : agendaSemaine(p, evs)]));
-    return f;
+      el("div", { class: "vues agx-vues", role: "tablist", "aria-label": "Affichage" }, VUES_AGENDA.map(function (v) {
+        return el("button", { type: "button", role: "tab", "aria-selected": v[0] === vue ? "true" : "false", text: v[1], onclick: function () { if (v[0] !== vue) choisirVue(v[0]); } });
+      }))
+    ]);
+    return el("div", { class: "agx" + (projet ? " agx-projet" : ""), style: projet ? "--c:" + couleur(projet) : null }, [
+      agxCote(vue, p, projet),
+      el("section", { class: "agx-principal" }, [tete, el("div", { class: "agx-corps agx-" + vue }, [corps])]),
+      el("div", { class: "agx-voile", onclick: function () { document.querySelector(".agx").classList.remove("cote-ouvert"); } })
+    ]);
+  }
+  function vueAgendaPage() { var f = document.createDocumentFragment(); f.appendChild(agendaComplet({})); return f; }
+
+  // Panneau de gauche
+  function agxCote(vue, p, projet) {
+    var n = new Date();
+    if (!S.agMois || S.agMoisJour !== isoJour(S.jour)) { S.agMois = new Date(S.jour.getFullYear(), S.jour.getMonth(), 1); S.agMoisJour = isoJour(S.jour); }
+    var mois = S.agMois, d0 = lundi(mois), cases = [], tous = rdvAgenda(d0, ajouterJours(d0, 42), projet);
+    for (var i = 0; i < 42; i++) (function (d) {
+      var choisi = vue === "semaine" ? lundi(d).getTime() === lundi(S.jour).getTime() : vue === "mois" ? false : memeJour(d, S.jour);
+      var plein = tous.some(function (e) { return new Date(e.debut) < ajouterJours(d, 1) && new Date(e.fin) > d; });
+      cases.push(el("button", { type: "button", class: "agx-mini-j" + (d.getMonth() !== mois.getMonth() ? " hors" : "") + (memeJour(d, n) ? " auj" : "") + (choisi ? " choisi" : "") + (plein ? " plein" : ""),
+        text: String(d.getDate()), "aria-label": fmt(d, { weekday: "long", day: "numeric", month: "long" }), onclick: function () { fermerFicheRdv(); changerJour(d); } }));
+    })(ajouterJours(d0, i));
+    var mini = el("div", { class: "agx-mini" }, [
+      el("div", { class: "agx-mini-tete" }, [el("b", { class: "cap", text: fmt(mois, { month: "long", year: "numeric" }) }),
+        el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Mois précédent", onclick: function () { S.agMois = new Date(mois.getFullYear(), mois.getMonth() - 1, 1); dessiner(); } }, [icone("retour")]),
+        el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Mois suivant", onclick: function () { S.agMois = new Date(mois.getFullYear(), mois.getMonth() + 1, 1); dessiner(); } }, [icone("fleche")])]),
+      el("div", { class: "agx-mini-noms" }, ["L", "M", "M", "J", "V", "S", "D"].map(function (x) { return el("span", { text: x }); })),
+      el("div", { class: "agx-mini-grille" }, cases)
+    ]);
+    // Agendas, regroupés par compte
+    var masques = agendasMasques(), actifs = S.agendas.filter(function (g) { return g.actif; });
+    if (projet) actifs = actifs.filter(function (g) { return g.activite_id === projet || (S.tousEvenements || []).some(function (e) { return e.agenda_id === g.id && actEv(e) === projet; }); });
+    var groupes = {};
+    actifs.forEach(function (g) {
+      var c = compteDe(g), cle = c ? (c.fournisseur === "google" ? "Google" : "Outlook") + " · " + nomCompte(c) : "Abonnements iCal";
+      (groupes[cle] = groupes[cle] || []).push(g);
+    });
+    var liste = el("div", { class: "agx-agendas" }, [el("p", { class: "agx-etiquette", text: projet ? "Agendas du projet" : "Mes agendas" })].concat(Object.keys(groupes).map(function (cle) {
+      return el("div", { class: "agx-groupe" }, [S.invite ? null : el("p", { class: "agx-compte", text: cle, title: cle })].concat(groupes[cle].map(function (g) {
+        var vu = masques.indexOf(g.id) < 0, lecture = !(g.ecriture && g.compte_id);
+        return el("button", { type: "button", class: "agx-agenda", role: "checkbox", "aria-checked": vu ? "true" : "false", style: "--c:" + couleurAgenda(g),
+          title: (vu ? "Masquer" : "Afficher") + " « " + g.nom + " »" + (lecture ? " (lecture seule)" : "") + (g.derniere_erreur ? "\nErreur de lecture : " + g.derniere_erreur : ""),
+          onclick: function () {
+            var m = agendasMasques(), k = m.indexOf(g.id);
+            if (k >= 0) m.splice(k, 1); else m.push(g.id);
+            ecrirePref("agendas-masques", JSON.stringify(m)); fermerFicheRdv(); dessiner();
+          } }, [el("i"), el("span", { text: g.nom }), g.derniere_erreur ? el("small", { class: "agx-erreur", text: "erreur" }) : lecture ? el("small", { text: "lecture" }) : null]);
+      })));
+    })).concat(actifs.length ? [] : [el("p", { class: "agx-vide", text: S.invite ? "Aucun agenda partagé pour l'instant." : "Aucun agenda : reliez Google ou Outlook dans Réglages › Agendas." })]));
+    // À venir
+    var prochains = rdvAgenda(n, ajouterJours(n, 30), projet).filter(function (e) { return !e.journee; }).slice(0, 5);
+    var avenir = el("div", { class: "agx-avenir" }, [el("p", { class: "agx-etiquette", text: "À venir" })].concat(prochains.length ? prochains.map(function (e) {
+      var a = new Date(e.debut), enCours = a <= n;
+      var b = el("button", { type: "button", class: "agx-ligne" + (enCours ? " en-cours" : ""), style: "--c:" + couleurRdv(e) }, [
+        el("i"), el("span", {}, [el("b", { text: e.titre || "(sans titre)" }), el("small", { text: enCours ? "En cours · jusqu'à " + hm(new Date(e.fin)) : (memeJour(a, n) ? "Aujourd'hui" : quand(a)) + " · " + hm(a) })])]);
+      b.addEventListener("click", function () { montrerFicheRdv(e, b); });
+      return b;
+    }) : [el("p", { class: "agx-vide", text: "Rien de prévu dans les 30 jours." })]));
+    return el("aside", { class: "agx-cote" }, [
+      el("button", { type: "button", class: "btn-plein agx-nouveau", disabled: !agendasEcriture().length, onclick: function () { nouveauRdv(null); } }, [el("span", { text: "+" }), "Nouveau rendez-vous"]),
+      mini, liste, avenir
+    ]);
   }
 
-  // Vue semaine : 7 colonnes, journée entière en haut, heures de 0 h à 24 h (calée sur 7 h ou sur l'heure actuelle)
-  function agendaSemaine(p, evs) {
-    var jours = [], n = new Date();
-    for (var i = 0; i < 7; i++) jours.push(ajouterJours(p.debut, i));
-    var y = function (h) { return h * AG_HEURE; };
-    var tete = el("div", { class: "ag-tete" }, [el("span")].concat(jours.map(function (d) {
-      return el("button", { type: "button", class: "ag-jour" + (memeJour(d, n) ? " auj" : ""), title: "Voir cette journée sur Aujourd'hui",
-        onclick: function () { S.jour = debutJour(d); location.hash = ""; } }, [el("span", { text: fmt(d, { weekday: "short" }).replace(".", "") }), el("b", { text: String(d.getDate()) })]);
+  // ---------- Jour et Semaine : grille des heures ----------
+  function agxGrille(jours, evs) {
+    var n = new Date(), nb = jours.length, y = function (h) { return h * AG_HEURE; };
+    var idx = function (d) { return Math.round((debutJour(d) - jours[0]) / JOUR); };
+    var tete = el("div", { class: "agx-g-tete", style: "--n:" + nb }, [el("span", { class: "agx-g-coin" })].concat(jours.map(function (d) {
+      var nbJ = evs.filter(function (e) { return new Date(e.debut) < ajouterJours(d, 1) && new Date(e.fin) > d; }).length;
+      return el("button", { type: "button", class: "agx-g-jour" + (memeJour(d, n) ? " auj" : "") + (d.getDay() % 6 === 0 ? " we" : ""), title: nb > 1 ? "Voir la journée" : null,
+        onclick: function () { if (nb > 1) { S.jour = debutJour(d); choisirVue("jour"); } } }, [
+        el("span", { text: fmt(d, { weekday: nb > 1 ? "short" : "long" }).replace(".", "") }), el("b", { text: String(d.getDate()) }),
+        nb === 1 ? el("small", { text: nbJ ? nbJ + " rendez-vous" : "Journée libre" }) : null]);
     })));
-    var entiers = el("div", { class: "ag-entiers" }, [el("span", { text: "Journée" })].concat(jours.map(function (d) {
-      var fin = ajouterJours(d, 1);
-      return el("div", { class: "ag-entiers-jour" }, evs.filter(function (e) {
-        var a = new Date(e.debut), b = new Date(e.fin);
-        return a < fin && b > d && (e.journee || (b - a) >= JOUR || !memeJour(a, new Date(b - 1)));
-      }).map(function (e) {
-        return el("button", { type: "button", class: "ag-entier", style: "--c:" + couleur(actEv(e)), title: libelleRdv(e), text: e.titre || "(sans titre)", onclick: function () { ouvrirRdv(e); } });
-      }));
+    // Journée entière et rendez-vous sur plusieurs jours : des barres qui s'étirent d'une colonne à l'autre
+    var longs = evs.filter(estLong).map(function (e) {
+      return { e: e, s: Math.max(0, idx(new Date(e.debut))), f: Math.min(nb - 1, idx(new Date(new Date(e.fin) - 1))) };
+    }).filter(function (x) { return x.f >= x.s && x.s < nb; }).sort(function (a, b) { return a.s - b.s || (b.f - b.s) - (a.f - a.s); });
+    var couloirs = [];
+    longs.forEach(function (x) { var k = couloirs.findIndex(function (f) { return f < x.s; }); if (k < 0) { k = couloirs.length; couloirs.push(-1); } couloirs[k] = x.f; x.k = k; });
+    var bande = el("div", { class: "agx-g-bande", style: "--n:" + nb }, [el("span", { class: "agx-g-coin", style: "grid-row:1 / span " + Math.max(1, couloirs.length), text: "Journée" })].concat(longs.map(function (x) {
+      var e = x.e, b = el("button", { type: "button", class: "agx-barre", style: "grid-column:" + (x.s + 2) + " / " + (x.f + 3) + ";grid-row:" + (x.k + 1) + ";--c:" + couleurRdv(e), title: (e.titre || "") + " · " + plage(e) }, [e.titre || "(sans titre)"]);
+      b.addEventListener("click", function () { montrerFicheRdv(e, b); });
+      return b;
     })));
-    var heures = el("div", { class: "ag-heures" });
+    var heures = el("div", { class: "agx-g-heures" });
     for (var h = 1; h < 24; h++) heures.appendChild(el("span", { style: "top:" + y(h) + "px", text: pad(h) + ":00" }));
-    var cols = jours.map(function (d) {
-      var col = el("div", { class: "ag-col" + (memeJour(d, n) ? " auj" : ""), "data-rang": String(jours.indexOf(d)) });
-      col.addEventListener("click", function (ev) {
-        if (ev.target !== col || S.agVientDeGlisser) return;
-        var r = col.getBoundingClientRect(), hh = Math.max(0, Math.min(23.5, (ev.clientY - r.top) / AG_HEURE));
-        var x = new Date(d); x.setHours(Math.floor(hh), Math.floor((hh % 1) * 2) * 30, 0, 0);
-        if (!agendasEcriture().length) { signaler("Connectez un compte Google ou Outlook dans Réglages › Agendas pour créer un rendez-vous."); return; }
-        ouvrirRdv(null, x);
-      });
-      // Rendez-vous du jour (hors journée entière et hors rendez-vous sur plusieurs jours), côte à côte s'ils se chevauchent
-      var fin = ajouterJours(d, 1);
-      var items = evs.filter(function (e) {
-        var a = new Date(e.debut), b = new Date(e.fin);
-        return !e.journee && a < fin && b > d && (b - a) < JOUR && memeJour(a, new Date(b - 1));
-      }).map(function (e) { return { ev: e, s: hDec(new Date(e.debut)), e: memeJour(new Date(e.fin), d) ? hDec(new Date(e.fin)) : 24 }; })
+    var cols = jours.map(function (d, rang) {
+      var col = el("div", { class: "agx-g-col" + (memeJour(d, n) ? " auj" : "") + (d.getDay() % 6 === 0 ? " we" : ""), "data-rang": String(rang) });
+      activerCreation(col, d);
+      var fj = ajouterJours(d, 1);
+      var items = evs.filter(function (e) { return !estLong(e) && new Date(e.debut) < fj && new Date(e.fin) > d; })
+        .map(function (e) { return { ev: e, s: hDec(new Date(e.debut)), e: memeJour(new Date(e.fin), d) ? hDec(new Date(e.fin)) : 24 }; })
         .sort(function (a, b) { return a.s - b.s || b.e - a.e; });
       var groupes = [], g = null;
       items.forEach(function (x) { if (!g || x.s >= g.fin) { g = { items: [], fin: x.e }; groupes.push(g); } g.items.push(x); g.fin = Math.max(g.fin, x.e); });
       groupes.forEach(function (gr) {
         var c = [];
         gr.items.forEach(function (x) { var k = c.findIndex(function (f) { return f <= x.s + 1e-6; }); if (k < 0) { k = c.length; c.push(0); } c[k] = x.e; x.col = k; });
+        // Un rendez-vous s'élargit vers la droite tant que les colonnes voisines sont libres sur son créneau
         gr.items.forEach(function (x) {
-          var e = x.ev, a = new Date(e.debut), b = new Date(e.fin), haut = Math.max(18, y(x.e) - y(x.s) - 2), mobile = deplacable(e);
-          var etat = b < n ? " passe" : a <= n ? " en-cours" : "";
-          var bt = el("button", { type: "button", class: "ag-rdv" + etat + (haut < 36 ? " court" : "") + (mobile ? " mobile" : ""), title: libelleRdv(e),
-            style: "top:" + y(x.s) + "px;height:" + haut + "px;left:calc(100% * " + x.col / c.length + ");width:calc(100% / " + c.length + " - 3px);--c:" + couleur(actEv(e)) },
-            [el("b", { text: e.titre || "(sans titre)" }), el("span", { class: "ag-heure", text: hm(a) + " – " + hm(b) }), mobile ? el("i", { class: "ag-poignee", "aria-hidden": "true" }) : null]);
-          bt.addEventListener("click", function () { if (!S.agVientDeGlisser) ouvrirRdv(e); });
-          if (mobile) bt.addEventListener("pointerdown", function (ev) { glisserRdv(ev, bt, e, col); });
+          x.span = 1;
+          for (var j = x.col + 1; j < c.length; j++) {
+            if (gr.items.some(function (o) { return o.col === j && o.s < x.e && o.e > x.s; })) break;
+            x.span++;
+          }
+        });
+        gr.items.forEach(function (x) {
+          var e = x.ev, a = new Date(e.debut), b = new Date(e.fin), haut = Math.max(20, y(x.e) - y(x.s) - 2), mobile = deplacable(e);
+          var serre = nb > 1 && c.length / x.span >= 2.5 || c.length / x.span >= 5;
+          var etat = b < n ? " passe" : a <= n ? " en-cours" : "", taille = haut < 34 ? " court" : haut >= 70 ? " grand" : "";
+          if (serre) taille += " serre";
+          var lien = visioDe(e);
+          var bt = el("button", { type: "button", class: "agx-rdv" + etat + taille + (mobile ? " mobile" : ""), "aria-label": (e.titre || "Rendez-vous") + ", " + plage(e),
+            style: "top:" + y(x.s) + "px;height:" + haut + "px;left:calc((100% - 6px) * " + x.col / c.length + ");width:calc((100% - 6px) * " + x.span / c.length + " - 2px);z-index:" + (1 + x.col) + ";--c:" + couleurRdv(e) }, [
+            el("b", { text: e.titre || "(sans titre)" }),
+            el("span", { class: "agx-heure", text: hm(a) + " – " + hm(b) }),
+            e.lieu && !(lien && e.lieu === lien) ? el("span", { class: "agx-lieu", text: e.lieu.split("\n")[0] }) : lien ? el("span", { class: "agx-lieu visio", text: nomVisio(lien) }) : null,
+            mobile ? el("i", { class: "agx-poignee", "aria-hidden": "true" }) : null]);
+          bt.addEventListener("click", function () { if (!S.agVientDeGlisser) montrerFicheRdv(e, bt); });
+          if (mobile) bt.addEventListener("pointerdown", function (ev) { glisserRdv(ev, bt, e, col, nb); });
           col.appendChild(bt);
         });
       });
-      if (memeJour(d, n)) col.appendChild(el("div", { class: "ag-maintenant", id: "ag-maintenant", style: "top:" + y(hDec(n)) + "px" }));
       return col;
     });
-    var grille = el("div", { class: "ag-grille", style: "height:" + y(24) + "px" }, [heures].concat(cols));
-    for (var k = 1; k < 24; k++) grille.appendChild(el("i", { class: "ag-ligne", style: "top:" + y(k) + "px" }));
-    return el("div", { class: "ag-semaine" }, [tete, entiers, el("div", { class: "ag-defile", id: "ag-defile" }, [grille])]);
+    var grille = el("div", { class: "agx-g-grille", style: "--n:" + nb + ";height:" + y(24) + "px" }, [heures].concat(cols));
+    var ji = jours.findIndex(function (d) { return memeJour(d, n); });
+    if (ji >= 0) grille.appendChild(el("div", { class: "agx-maintenant", id: "ag-maintenant", style: "top:" + y(hDec(n)) + "px;--rang:" + ji }, [el("span", { text: hm(n) })]));
+    return el("div", { class: "agx-g" }, [tete, bande, el("div", { class: "agx-g-defile", id: "ag-defile" }, [grille])]);
+  }
+
+  // Créer en cliquant, ou en glissant sur des créneaux libres (souris) : l'heure de fin suit le glisser
+  function hTexteQ(q) { return pad(Math.floor(q / 4)) + ":" + pad((q % 4) * 15); }
+  function activerCreation(col, d) {
+    col.addEventListener("pointerdown", function (ev) {
+      if (ev.target !== col || ev.button !== 0 || ev.pointerType === "touch") return;
+      var r = col.getBoundingClientRect(), quart = function (cy) { return Math.max(0, Math.min(96, Math.round((cy - r.top) / AG_HEURE * 4))); };
+      var q0 = Math.max(0, Math.min(94, Math.floor((ev.clientY - r.top) / AG_HEURE * 2) * 2)), a = q0, b = q0 + 4, parti = false, choix = null;
+      function bouge(m) {
+        if (!parti && Math.abs(m.clientY - ev.clientY) < 6) return;
+        if (!parti) { parti = true; S.agGlisse = true; fermerFicheRdv(); choix = el("div", { class: "agx-choix" }, [el("span")]); col.appendChild(choix); }
+        var q = quart(m.clientY);
+        if (q > q0) { a = q0; b = Math.max(q0 + 1, q); } else { a = Math.min(q, q0); b = q0 + 2; }
+        choix.style.top = a * AG_HEURE / 4 + "px"; choix.style.height = (b - a) * AG_HEURE / 4 + "px";
+        choix.firstChild.textContent = hTexteQ(a) + " – " + hTexteQ(b);
+      }
+      function lache() {
+        document.removeEventListener("pointermove", bouge); document.removeEventListener("pointerup", lache);
+        S.agGlisse = false;
+        if (choix) choix.remove();
+        var x = new Date(d), z = new Date(d); x.setHours(0, a * 15, 0, 0); z.setHours(0, Math.min(b * 15, 24 * 60 - 1), 0, 0);
+        nouveauRdv(x, z);
+      }
+      document.addEventListener("pointermove", bouge); document.addEventListener("pointerup", lache);
+    });
+    col.addEventListener("click", function (ev) { // au doigt : un appui sur un créneau libre crée un rendez-vous d'une heure
+      if (ev.target !== col || ev.pointerType !== "touch") return;
+      var r = col.getBoundingClientRect(), h = Math.max(0, Math.min(23, (ev.clientY - r.top) / AG_HEURE)), x = new Date(d);
+      x.setHours(Math.floor(h), Math.floor((h % 1) * 2) * 30, 0, 0); nouveauRdv(x, new Date(x.getTime() + 3600000));
+    });
   }
 
   // Glisser un rendez-vous à la souris : déplacer (corps) ou changer la fin (poignée du bas), par quarts d'heure, d'un jour à l'autre.
-  function glisserRdv(ev, bt, e, col) {
-    if (ev.pointerType === "touch" || ev.button !== 0) return; // au doigt : un appui ouvre la fiche, le glisser ferait défiler
-    var etirer = ev.target.classList.contains("ag-poignee"), x0 = ev.clientX, y0 = ev.clientY;
+  function glisserRdv(ev, bt, e, col, nb) {
+    if (ev.pointerType === "touch" || ev.button !== 0) return;
+    var etirer = ev.target.classList.contains("agx-poignee"), x0 = ev.clientX, y0 = ev.clientY;
     var d0 = new Date(e.debut), f0 = new Date(e.fin), dureeMin = Math.round((f0 - d0) / 60000), top0 = parseFloat(bt.style.top), h0 = parseFloat(bt.style.height);
     var largeur = col.getBoundingClientRect().width, rang = +col.dataset.rang, minDebut = d0.getHours() * 60 + d0.getMinutes();
-    var parti = false, dj = 0, dm = 0, heure = bt.querySelector(".ag-heure");
+    var parti = false, dj = 0, dm = 0, heure = bt.querySelector(".agx-heure");
     var borne = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
     function nouveauDebut() { var x = new Date(d0.getTime() + dm * 60000); x.setDate(x.getDate() + dj); return x; }
     function bouge(m) {
       if (!parti && Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) < 5) return;
-      if (!parti) { parti = true; S.agGlisse = true; bt.classList.add("glisse"); }
+      if (!parti) { parti = true; S.agGlisse = true; bt.classList.add("glisse"); fermerFicheRdv(); }
       dm = Math.round((m.clientY - y0) / AG_HEURE * 4) * 15;
       if (etirer) {
-        dm = borne(dm, 15 - dureeMin, 1440 - minDebut - dureeMin); // au moins un quart d'heure, pas après minuit
-        bt.style.height = Math.max(18, h0 + dm / 60 * AG_HEURE) + "px";
+        dm = borne(dm, 15 - dureeMin, 1440 - minDebut - dureeMin);
+        bt.style.height = Math.max(20, h0 + dm / 60 * AG_HEURE) + "px";
         heure.textContent = hm(d0) + " – " + hm(new Date(f0.getTime() + dm * 60000));
       } else {
-        dj = borne(Math.round((m.clientX - x0) / largeur), -rang, 6 - rang); // reste dans la semaine affichée
+        dj = borne(Math.round((m.clientX - x0) / largeur), -rang, nb - 1 - rang);
         dm = borne(dm, -minDebut, Math.max(-minDebut, 1440 - minDebut - dureeMin));
         var nd = nouveauDebut();
         bt.style.top = (top0 + dm / 60 * AG_HEURE) + "px";
         bt.style.transform = "translateX(" + dj * largeur + "px)";
-        heure.textContent = fmt(nd, { weekday: "short" }).replace(".", "") + " " + hm(nd) + " – " + hm(new Date(nd.getTime() + dureeMin * 60000));
+        heure.textContent = (dj ? fmt(nd, { weekday: "short" }).replace(".", "") + " " : "") + hm(nd) + " – " + hm(new Date(nd.getTime() + dureeMin * 60000));
       }
     }
     function lache() {
       document.removeEventListener("pointermove", bouge); document.removeEventListener("pointerup", lache); document.removeEventListener("pointercancel", lache);
       S.agGlisse = false;
       if (!parti) return;
-      S.agVientDeGlisser = true; setTimeout(function () { S.agVientDeGlisser = false; }, 0); // le clic qui suit le lâcher n'ouvre pas la fiche
+      S.agVientDeGlisser = true; setTimeout(function () { S.agVientDeGlisser = false; }, 0);
       if (!dm && !dj) { bt.classList.remove("glisse"); bt.style.transform = ""; return; }
       var debut = etirer ? d0 : nouveauDebut(), fin = etirer ? new Date(f0.getTime() + dm * 60000) : new Date(debut.getTime() + dureeMin * 60000);
-      Object.assign(e, { debut: debut.toISOString(), fin: fin.toISOString() }); // affichage immédiat, puis confirmation par Google / Outlook
+      Object.assign(e, { debut: debut.toISOString(), fin: fin.toISOString() });
       S.evenements.sort(function (a, b) { return new Date(a.debut) - new Date(b.debut); });
       dessiner();
       ecrireRdv({ action: "modifier", evenement_id: e.id, titre: e.titre || "(sans titre)", debut: e.debut, fin: e.fin, journee: false, lieu: e.lieu || null }, function () {
@@ -3994,56 +4135,59 @@
     document.addEventListener("pointermove", bouge); document.addEventListener("pointerup", lache); document.addEventListener("pointercancel", lache);
   }
 
-  // Vue mois : une case par jour, les rendez-vous en lignes ; « + n autres » ouvre la semaine
-  function agendaMois(p, evs) {
-    var n = new Date(), cases = [];
+  // ---------- Mois ----------
+  function agxMois(p, evs) {
+    var n = new Date(), cases = [], semaines = Math.round((p.fin - p.debut) / JOUR / 7);
     for (var d = p.debut; d < p.fin; d = ajouterJours(d, 1)) (function (jour) {
-      var fin = ajouterJours(jour, 1);
-      var du = evs.filter(function (e) { return new Date(e.debut) < fin && new Date(e.fin) > jour; })
-        .sort(function (a, b) { return (b.journee ? 1 : 0) - (a.journee ? 1 : 0) || new Date(a.debut) - new Date(b.debut); });
-      var montres = du.slice(0, du.length > 4 ? 3 : 4);
-      var cell = el("div", { class: "ag-case" + (jour.getMonth() !== p.mois.getMonth() ? " hors" : "") + (memeJour(jour, n) ? " auj" : "") }, [
-        el("button", { type: "button", class: "ag-case-num", text: String(jour.getDate()), title: "Voir la semaine", onclick: function () { ecrirePref("vue-agenda", "semaine"); changerJour(jour); } })
+      var fj = ajouterJours(jour, 1);
+      var du = evs.filter(function (e) { return new Date(e.debut) < fj && new Date(e.fin) > jour; })
+        .sort(function (a, b) { return (estLong(b) ? 1 : 0) - (estLong(a) ? 1 : 0) || new Date(a.debut) - new Date(b.debut); });
+      var max = 3, montres = du.slice(0, du.length > max ? max - 1 : max);
+      var cell = el("div", { class: "agx-m-case" + (jour.getMonth() !== p.mois.getMonth() ? " hors" : "") + (memeJour(jour, n) ? " auj" : "") + (jour.getDay() % 6 === 0 ? " we" : "") }, [
+        el("button", { type: "button", class: "agx-m-num", text: jour.getDate() === 1 ? fmt(jour, { day: "numeric", month: "short" }).replace(".", "") : String(jour.getDate()), title: "Voir la journée",
+          onclick: function () { S.jour = debutJour(jour); choisirVue("jour"); } })
       ].concat(montres.map(function (e) {
-        return el("button", { type: "button", class: "ag-ligne-rdv" + (e.journee ? " entier" : "") + (new Date(e.fin) < n ? " passe" : ""), style: "--c:" + couleur(actEv(e)), title: libelleRdv(e), onclick: function () { ouvrirRdv(e); } },
-          [e.journee ? null : el("span", { text: hm(new Date(e.debut)) }), e.titre || "(sans titre)"]);
-      }), du.length > montres.length ? [el("button", { type: "button", class: "ag-plus", text: "+ " + (du.length - montres.length) + " autre" + (du.length - montres.length > 1 ? "s" : ""),
-        onclick: function () { ecrirePref("vue-agenda", "semaine"); changerJour(jour); } })] : []));
-      cell.addEventListener("click", function (ev) {
-        if (ev.target !== cell) return;
-        if (!agendasEcriture().length) return;
-        ouvrirRdv(null, jour); // 9 h, ou la prochaine demi-heure si c'est aujourd'hui
-      });
+        var long = estLong(e), b = el("button", { type: "button", class: "agx-puce" + (long ? " long" : "") + (new Date(e.fin) < n ? " passe" : ""), style: "--c:" + couleurRdv(e) },
+          [long ? null : el("i"), long ? null : el("span", { text: hm(new Date(e.debut)) }), el("b", { text: e.titre || "(sans titre)" })]);
+        b.addEventListener("click", function () { montrerFicheRdv(e, b); });
+        return b;
+      }), du.length > montres.length ? [el("button", { type: "button", class: "agx-plus", text: (du.length - montres.length) + " de plus",
+        onclick: function () { S.jour = debutJour(jour); choisirVue("jour"); } })] : []));
+      cell.addEventListener("click", function (ev) { if (ev.target === cell) { var x = new Date(jour); x.setHours(9, 0, 0, 0); nouveauRdv(memeJour(jour, n) ? null : x); } });
       cases.push(cell);
     })(d);
     var noms = [];
-    for (var i = 0; i < 7; i++) noms.push(el("span", { text: fmt(ajouterJours(p.debut, i), { weekday: "short" }).replace(".", "") }));
-    return el("div", { class: "ag-mois" }, [el("div", { class: "ag-mois-tete" }, noms), el("div", { class: "ag-mois-grille" }, cases)]);
+    for (var i = 0; i < 7; i++) noms.push(el("span", { text: fmt(ajouterJours(p.debut, i), { weekday: telephone() ? "narrow" : "short" }).replace(".", "") }));
+    return el("div", { class: "agx-m" }, [el("div", { class: "agx-m-noms" }, noms), el("div", { class: "agx-m-grille", style: "--s:" + semaines }, cases)]);
   }
 
-  // Vue liste : quatre semaines, jour par jour (la vue par défaut sur téléphone)
-  function agendaListe(p, evs) {
+  // ---------- Planning : 30 jours, jour par jour ----------
+  function agxPlanning(p, evs) {
     var n = new Date(), blocs = [];
     for (var d = p.debut; d < p.fin; d = ajouterJours(d, 1)) (function (jour) {
-      var fin = ajouterJours(jour, 1);
-      var du = evs.filter(function (e) { return new Date(e.debut) < fin && new Date(e.fin) > jour; })
-        .sort(function (a, b) { return (b.journee ? 1 : 0) - (a.journee ? 1 : 0) || new Date(a.debut) - new Date(b.debut); });
+      var fj = ajouterJours(jour, 1);
+      var du = evs.filter(function (e) { return new Date(e.debut) < fj && new Date(e.fin) > jour; })
+        .sort(function (a, b) { return (estLong(b) ? 1 : 0) - (estLong(a) ? 1 : 0) || new Date(a.debut) - new Date(b.debut); });
       if (!du.length && !memeJour(jour, n)) return;
-      blocs.push(el("section", { class: "ag-liste-jour" + (memeJour(jour, n) ? " auj" : "") }, [
-        el("h3", {}, [el("b", { text: String(jour.getDate()) }), el("span", { text: fmt(jour, { weekday: "long" }) + " · " + fmt(jour, { month: "short" }) })]),
-        el("ul", {}, du.length ? du.map(function (e) {
-          var g = agendaDe(e);
-          return el("li", {}, [el("button", { type: "button", class: "ag-liste-rdv" + (new Date(e.fin) < n ? " passe" : ""), style: "--c:" + couleur(actEv(e)), onclick: function () { ouvrirRdv(e); } }, [
-            el("time", { text: e.journee ? "Journée" : hm(new Date(e.debut)) + " – " + hm(new Date(e.fin)) }),
-            el("b", { text: e.titre || "(sans titre)" }),
-            el("small", { text: [nomActivite(actEv(e)), g ? g.nom : null, e.lieu ? e.lieu.split("\n")[0] : null].filter(Boolean).join(" · ") })
-          ])]);
-        }) : [el("li", { class: "vide", text: "Rien de prévu." })]),
-        el("button", { type: "button", class: "ag-liste-ajout", text: "+ Ajouter ce jour-là", hidden: !agendasEcriture().length,
-          onclick: function () { ouvrirRdv(null, jour); } })
+      blocs.push(el("section", { class: "agx-p-jour" + (memeJour(jour, n) ? " auj" : "") }, [
+        el("header", {}, [el("b", { text: String(jour.getDate()) }), el("span", {}, [el("strong", { class: "cap", text: fmt(jour, { weekday: "long" }) }), el("small", { class: "cap", text: fmt(jour, { month: "long", year: "numeric" }) })]),
+          memeJour(jour, n) ? el("em", { text: "Aujourd'hui" }) : null]),
+        el("div", { class: "agx-p-liste" }, (du.length ? du.map(function (e) {
+          var a = new Date(e.debut), b = new Date(e.fin), g = agendaDe(e), lien = visioDe(e), etat = b < n ? " passe" : a <= n ? " en-cours" : "";
+          var ligne = el("div", { class: "agx-p-rdv" + etat, style: "--c:" + couleurRdv(e), tabindex: "0", role: "button" }, [
+            el("time", {}, estLong(e) ? [el("span", { text: "Journée" })] : [el("span", { text: hm(a) }), el("small", { text: hm(b) })]),
+            el("i"),
+            el("div", {}, [el("b", { text: e.titre || "(sans titre)" }), el("small", { text: [g ? g.nom : null, e.lieu && !(lien && e.lieu === lien) ? e.lieu.split("\n")[0] : null].filter(Boolean).join(" · ") })]),
+            lien && b >= n && a - n < 30 * 60000 ? el("a", { class: "agx-rejoindre petit", href: lien, target: "_blank", rel: "noopener", text: "Rejoindre", onclick: function (ev) { ev.stopPropagation(); } }) : null
+          ]);
+          ligne.addEventListener("click", function () { montrerFicheRdv(e, ligne); });
+          ligne.addEventListener("keydown", function (ev) { if (ev.key === "Enter") montrerFicheRdv(e, ligne); });
+          return ligne;
+        }) : [el("p", { class: "agx-vide", text: "Rien de prévu aujourd'hui." })]).concat(agendasEcriture().length ? [el("button", { type: "button", class: "agx-p-ajout", text: "+ Ajouter",
+          onclick: function () { var x = new Date(jour); x.setHours(9, 0, 0, 0); nouveauRdv(memeJour(jour, n) ? null : x); } })] : []))
       ]));
     })(d);
-    return el("div", { class: "ag-liste" }, blocs.length ? blocs : [el("p", { class: "vide", text: "Aucun rendez-vous sur ces quatre semaines." })]);
+    return el("div", { class: "agx-p" }, blocs.length ? blocs : [el("p", { class: "agx-vide grand", text: "Aucun rendez-vous sur les 30 prochains jours." })]);
   }
 
   // ---------- Page Tri des boîtes : ce que Victor range chaque matin, et les boîtes qu'il lit ----------
@@ -4993,7 +5137,7 @@
     S.calScroll = defileAvant ? defileAvant.scrollTop : null;
     app.textContent = "";
     // Mails d'un projet : même largeur que les autres rubriques, pour que rien ne bouge en passant de l'une à l'autre.
-    app.classList.toggle("large", S.route === "boite");
+    app.classList.toggle("large", S.route === "boite" || S.route === "agenda");
     if (!a && ROUTES_MAILS.indexOf(S.route) >= 0) app.appendChild(ongletsMails());
     app.appendChild(a ? vueProjet(a) : S.route === "reglages" ? vueReglages() : S.route === "mails" ? vueMails() : S.route === "boite" ? vueBoite() : S.route === "recherche" ? vueRecherche() : S.route === "reponses" ? vueReponses() : S.route === "taches" ? vueTaches() : S.route === "agenda" ? vueAgendaPage() : vueAccueil());
     document.body.style.setProperty("--projet", a ? a.couleur : "var(--encre)");
@@ -5011,10 +5155,12 @@
     } else if (defile && S.calScroll != null) defile.scrollTop = S.calScroll;
     // Agenda en semaine : à l'arrivée sur une semaine, on cale la grille sur l'heure actuelle (ou 7 h)
     var agD = document.getElementById("ag-defile");
-    if (agD && S.agCale !== isoJour(lundi(S.jour))) {
-      S.agCale = isoJour(lundi(S.jour));
+    if (agD && S.agCale !== isoJour(S.jour) + vueAgenda()) {
+      S.agCale = isoJour(S.jour) + vueAgenda();
       var agM = document.getElementById("ag-maintenant");
-      agD.scrollTop = agM ? Math.max(0, parseFloat(agM.style.top) - agD.clientHeight / 3) : 7 * AG_HEURE;
+      // On montre la journée de travail (dès 7 h 30), sauf si l'heure actuelle en sortirait : on la garde alors aux deux tiers de l'écran.
+      var agHaut = 7.5 * AG_HEURE, agN = agM ? parseFloat(agM.style.top) : -1;
+      agD.scrollTop = agN > agHaut + agD.clientHeight - AG_HEURE ? Math.max(0, agN - agD.clientHeight * 2 / 3) : agHaut;
     }
     // Sur petit écran, la frise défile : on la cale pour que l'heure actuelle soit visible.
     app.querySelectorAll(".frise-defile").forEach(function (d) {
@@ -5064,7 +5210,7 @@
     document.getElementById("horloge-haut").textContent = fmt(n, { weekday: "long", day: "numeric", month: "long" }) + " · " + hm(n);
     if (!enSaisie()) { var p = document.getElementById("phrase"); if (p) p.replaceWith(phraseDuMoment()); }
     if (!enSaisie()) { var bm = document.getElementById("bloc-maintenant"); if (bm) bm.replaceWith(blocMaintenant()); }
-    var am = document.getElementById("ag-maintenant"); if (am) am.style.top = hDec(n) * AG_HEURE + "px";
+    var am = document.getElementById("ag-maintenant"); if (am) { am.style.top = hDec(n) * AG_HEURE + "px"; am.firstChild.textContent = hm(n); }
     var cm = document.getElementById("cal-maintenant");
     if (cm) { cm.style.top = (hDec(n) - +cm.parentNode.dataset.h0) * H_HEURE + "px"; cm.firstChild.textContent = hm(n); }
     var c = document.getElementById("curseur");

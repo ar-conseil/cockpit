@@ -6,7 +6,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { proprietaire } from "../_partage/acces.ts";
 
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cle-synchro",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const SITE = Deno.env.get("SITE_URL") ?? "";
@@ -14,8 +14,12 @@ const SITE = Deno.env.get("SITE_URL") ?? "";
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
-  if (!u?.user) return json({ erreur: "non autorisé" }, 401);
+  // Session du propriétaire, ou clé de synchro (outils du Mac)
+  const parCle = !!Deno.env.get("CLE_SYNCHRO") && req.headers.get("x-cle-synchro") === Deno.env.get("CLE_SYNCHRO");
+  if (!parCle) {
+    const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+    if (!u?.user) return json({ erreur: "non autorisé" }, 401);
+  }
   const b = await req.json().catch(() => ({}));
 
   const lien = async (email: string) => {

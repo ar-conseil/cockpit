@@ -99,6 +99,29 @@
         { label: r.libelle_montant ? "Volume (" + r.libelle_montant.toLowerCase() + ")" : "Volume", valeur: cs.reduce(function (s, c) { return s + (+c.montant || 0); }, 0), unite: "€" }
       ];
     }
+    if (estPartenaires(a)) {
+      // Partenaires (Harnes) : calculés en direct à partir des fiches, puis billetterie et matchs venus de la synchro
+      var ps = S.clients.filter(function (c) { return c.activite_id === a.id; });
+      var signes = ps.filter(estSigne), prospects = ps.filter(function (c) { return !estSigne(c) && !estAbandonne(c); });
+      var total = function (l, f) { return l.reduce(function (s, c) { return s + (+f(c) || 0); }, 0); };
+      var montantDe = function (c) { return c.montant; };
+      var signe = total(signes, montantDe), facture = total(signes.filter(function (c) { return /factur|encaiss/i.test(c.etape || ""); }), montantDe),
+          encaisse = total(signes.filter(function (c) { return /encaiss/i.test(c.etape || ""); }), montantDe);
+      var avant = total(signes, function (c) { return (c.donnees || {}).saison_precedente; }), apres = total(signes, function (c) { return (c.donnees || {}).saison_suivante; });
+      var parPack = {};
+      signes.forEach(function (c) { var p = (c.donnees || {}).pack || "Sans pack"; parPack[p] = (parPack[p] || 0) + 1; });
+      var nouveaux = signes.filter(function (c) { return (c.donnees || {}).nouveau; }).length;
+      calcules = [
+        { label: "Partenaires signés", valeur: signes.length, unite: "", detail: Object.keys(parPack).map(function (p) { return p + " : " + parPack[p]; }).join(" · ") + (nouveaux ? " · " + nouveaux + " nouveau" + (nouveaux > 1 ? "x" : "") : "") },
+        { label: "Montant 2026-2027", valeur: signe, unite: "€", precedent: avant || undefined },
+        { label: "Facturé", valeur: facture, unite: "€", objectif: signe || undefined, alerte: signe > 0 && facture === 0 },
+        { label: "Encaissé", valeur: encaisse, unite: "€", objectif: signe || undefined },
+        { label: "Prospects en cours", valeur: prospects.length, unite: "", detail: total(prospects, montantDe) ? compact(total(prospects, montantDe)) + " € espérés" : null },
+        { label: "2027-2028 prévu", valeur: apres, unite: "€", precedent: signe || undefined }
+      ];
+      var dejaCalcules = /^(partenaires sign|montant sign|factur|encaiss)/i;
+      return calcules.concat((a.kpis || []).filter(function (k) { return !dejaCalcules.test(k.label || ""); }));
+    }
     return calcules.concat(a.kpis || []);
   }
   var POIDS = { haute: 0, moyenne: 1, basse: 2 };
@@ -2375,7 +2398,8 @@
 
     var kpis = kpisProjet(a);
     if (rub === "chiffres" && kpis.length) {
-      var maj = reglages(a).total ? "Calculés en direct à partir des affaires" : a.mise_a_jour ? "Mis à jour le " + fmt(new Date(a.mise_a_jour), { day: "numeric", month: "long" }) + ((a.sources || []).length ? " · " + a.sources.join(", ") : "") : "";
+      var maj = estPartenaires(a) ? "Calculés en direct à partir des fiches partenaires" + (a.mise_a_jour ? " · billetterie mise à jour le " + fmt(new Date(a.mise_a_jour), { day: "numeric", month: "long" }) : "")
+        : reglages(a).total ? "Calculés en direct à partir des affaires" : a.mise_a_jour ? "Mis à jour le " + fmt(new Date(a.mise_a_jour), { day: "numeric", month: "long" }) + ((a.sources || []).length ? " · " + a.sources.join(", ") : "") : "";
       f.appendChild(el("section", { class: "section" }, [
         el("div", { class: "entete", id: "s-chiffres" }, [el("h2", { text: "Les chiffres" }), el("p", { class: "aside", text: maj })]),
         el("div", { class: "chiffres" }, kpis.map(function (k) {

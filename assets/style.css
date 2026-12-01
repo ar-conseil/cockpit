@@ -146,8 +146,12 @@ svg { flex: none; }
 .direct:disabled { cursor: wait; }
 @keyframes pouls { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 
-main { margin-left: var(--l-cote); padding: 0 var(--marge) 96px; --marge: max(clamp(16px, 4vw, 56px), calc((100vw - var(--l-cote) - 1260px) / 2)); }
-@media (max-width: 900px) { main { --marge: clamp(16px, 4vw, 56px); } }
+/* --marge-std : marge normale des pages. La page Mails (main.large) prend une marge plus étroite, mais l'en-tête des rubriques
+   (retour, titre, onglets) garde toujours la marge normale : il ne bouge plus quand on passe de Mails à une autre rubrique. */
+main { margin-left: var(--l-cote); padding: 0 var(--marge) 96px; --marge-std: max(clamp(16px, 4vw, 56px), calc((100vw - var(--l-cote) - 1260px) / 2)); --marge: var(--marge-std); }
+@media (max-width: 900px) { main { --marge-std: clamp(16px, 4vw, 56px); } }
+/* La barre de défilement qui apparaît ou disparaît d'une page à l'autre ne doit pas décaler la page. */
+html { scrollbar-gutter: stable; }
 .chargement { padding: 18vh 0; text-align: center; font: 500 18px var(--sans); color: var(--encre-3); }
 .erreur { color: var(--rouge); }
 
@@ -835,7 +839,7 @@ main[data-projet]:not([data-projet=""]) .rubriques button.actif { background: co
 .tuile-fleche { color: var(--encre-3); transition: transform .2s var(--doux), color .2s; }
 .tuile:hover .tuile-fleche { transform: translateX(3px); color: var(--c); }
 
-.entete-rubrique { position: sticky; top: var(--haut-nav, 48px); z-index: 15; display: grid; gap: 10px; margin: 0 calc(-1 * var(--marge)); padding: 18px var(--marge) 0;
+.entete-rubrique { position: sticky; top: var(--haut-nav, 48px); z-index: 15; display: grid; gap: 10px; margin: 0 calc(-1 * var(--marge)); padding: 18px var(--marge-std, var(--marge)) 0;
   background: var(--papier); border-bottom: 1px solid var(--filet); }
 .retour-projet { justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px 5px 6px; border-radius: 9px; text-decoration: none;
   color: var(--encre-2); font: 500 13.5px var(--sans); transition: background .15s, color .15s; }

@@ -1,7 +1,7 @@
 # Cockpit d'Antonin — consignes pour Claude
 
 Site statique (GitHub Pages, dépôt PUBLIC ar-conseil/cockpit) : `index.html`, `assets/app.js`, `assets/style.css`.
-Données dans **Supabase** (projet perso, un seul utilisateur, inscriptions fermées). Pas de build ; supabase-js en CDN.
+Données dans **Supabase** (projet perso, inscriptions fermées ; un propriétaire et des invités, voir « Espace partagé »). Pas de build ; supabase-js en CDN.
 Langue : français, sans émoticônes.
 
 ## Design (voulu par Antonin : un vrai site professionnel, surtout pas un « dashboard Claude » ; modèle assumé : Notion)
@@ -212,3 +212,13 @@ HubSpot n'est plus lu : `sync-harnes` ne fait plus que Billetweb, l'agenda des m
 (une colonne par étape, fiche glissée à la souris ou au doigt, appui long) ou Liste (préférence `cockpit.vue-partenaires`).
 Fiche modifiable : pack, fin du contrat, montants 2025-2026 / 2026-2027 (`montant`) / 2027-2028, avantages, contacts, entreprise,
 contrat et contreparties (`donnees.*`, `editeurPartenaire`). Le type suit l'étape (signé, facturé, encaissé = partenaire ; sinon prospect).
+
+## Espace partagé (1er décembre 2026)
+Table `membres` (user_id, role `proprietaire` | `invite`, nom, activites[]). SQL : `est_proprietaire()`, `peut_voir(projet)`, `est_membre()`.
+Un invité ne voit que ses projets : activites, clients, suivis, taches (lecture et écriture), agendas et evenements (lecture) ;
+tout le reste (mails, comptes, Victor, factures, réglages, congés, signatures…) est réservé au propriétaire.
+Fonctions serveur : vérification par `_partage/acces.ts` (`proprietaire`, `membre`, `peutVoir`) ; agenda-ecrire accepte un invité
+pour les agendas de ses projets. Nouvelle fonction ou nouvelle table : décider propriétaire seul ou `peut_voir`, jamais « tout connecté ».
+Fonction `membres` (propriétaire ou clé de synchro) : `inviter` (compte sans mot de passe + lien de première connexion, aucun mail
+envoyé par Supabase), `lien`, `retirer`. Écran Réglages › Partage. Site : `S.invite` et classe `mode-invite` (barre de Victor, Mails,
+synchro et Réglages masqués). `taches.pour` = tâche confiée à un membre.

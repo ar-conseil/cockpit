@@ -1447,6 +1447,9 @@ img.espace-logo { width: 32px; height: 32px; border-radius: 9px; display: block;
 .dossiers { list-style: none; margin: 2px 0 6px; padding: 0 0 0 10px; display: grid; gap: 1px; }
 .dossier { font-weight: 450; font-size: 13.5px; color: var(--encre-2); padding: 5px 10px 5px calc(10px + var(--niveau, 0) * 14px); }
 .dossier[aria-current="true"] { color: var(--encre); font-weight: 600; }
+/* Dossier qui contient des sous-dossiers : petite flèche, tournée quand il est déplié */
+.dossier.parent > span::after { content: "›"; display: inline-block; margin-left: 6px; color: var(--encre-3); transition: transform .15s; }
+.dossier.parent.deplie > span::after { transform: rotate(90deg); }
 .dossier-attente { margin: 4px 0 6px 20px; font-size: 13px; color: var(--encre-3); }
 .client-liste { min-width: 0; padding: 0 0 30px; }
 .client-liste-tete { display: flex; align-items: center; gap: 8px; padding: 14px 6px 6px 18px; }

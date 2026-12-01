@@ -1466,12 +1466,20 @@
         if (!ouverte) return;
         var liste = dossiersDe(b.email);
         if (!liste.length) { zone.appendChild(el("p", { class: "dossier-attente", text: "Dossiers…" })); return; }
-        zone.appendChild(el("ul", { class: "dossiers" }, liste.map(function (d) {
-          var segments = d.nom.split(/\s›\s|\//), actif = B.dossier ? B.dossier === d.id : d.type === "reception";
-          return el("li", {}, [el("button", { type: "button", class: "dossier " + d.type, "aria-current": actif ? "true" : null, title: d.nom,
+        // Sous-dossiers repliés : on ne voit que ceux du dossier ouvert (et de ses parents), comme dans Outlook.
+        var SEP = "\u0001", chemin = function (d) { return d.nom.split(/\s›\s|\//).map(function (s) { return s.trim(); }); };
+        var act = dossierActuel(), cleAct = act ? chemin(act).join(SEP) : "";
+        var cles = liste.map(function (d) { return chemin(d).join(SEP); });
+        var dedans = function (cle) { return cleAct === cle || cleAct.indexOf(cle + SEP) === 0; };
+        zone.appendChild(el("ul", { class: "dossiers" }, liste.map(function (d, k) {
+          var segments = chemin(d), cle = cles[k], actif = B.dossier ? B.dossier === d.id : d.type === "reception";
+          if (segments.length > 1 && !dedans(segments.slice(0, -1).join(SEP))) return null;
+          var parent = cles.some(function (c) { return c.indexOf(cle + SEP) === 0; });
+          return el("li", {}, [el("button", { type: "button", class: "dossier " + d.type + (parent ? " parent" + (dedans(cle) ? " deplie" : "") : ""), "aria-current": actif ? "true" : null, title: d.nom,
+            "aria-expanded": parent ? (dedans(cle) ? "true" : "false") : null,
             style: "--niveau:" + Math.min(segments.length - 1, 3), onclick: function () { choisir(b.email, d.type === "reception" ? "" : d.id); } }, [
             el("span", { text: segments[segments.length - 1] }), d.non_lus ? el("b", { text: String(d.non_lus) }) : d.type === "brouillons" && d.total ? el("small", { text: String(d.total) }) : null])]);
-        })));
+        }).filter(Boolean)));
       });
     }
     if (choix) {

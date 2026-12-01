@@ -2104,3 +2104,6 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .agx-rdv.serre b { font-size: 11px; line-height: 1.2; -webkit-line-clamp: 4; overflow-wrap: normal; word-break: normal; }
 .agx-rdv.serre .agx-heure, .agx-rdv.serre .agx-lieu { display: none; }
 .agx-rdv.serre.court b { -webkit-line-clamp: 1; }
+/* Choix du mot de passe (première connexion d'un invité, mot de passe oublié) */
+#form-mdp h1 { font-size: clamp(26px, 7vw, 34px); line-height: 1.1; margin-bottom: 14px; }
+#form-mdp .logo-mdp { width: 56px; height: 56px; border-radius: 14px; margin-bottom: 18px; }

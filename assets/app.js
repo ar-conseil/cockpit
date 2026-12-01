@@ -1273,7 +1273,8 @@
   // Mails de chaque projet : sa boîte, et les dossiers « Projets/… » rangés dans Gmail et Camp (Harnes : dossier « Evoa »)
   var SOURCES_MAIL = {
     "palomano": [{ boite: BOITES.palomano.email }, { boite: BOITES.gmail.email, dossier: "Projets/Palomano" }],
-    "harnes-volley": [{ boite: BOITES.harnes.email }, { boite: BOITES.gmail.email, dossier: "Projets/Harnes Volley" }, { boite: BOITES.camp.email, dossier: "Projets/Harnes Volley" }],
+    // Harnes : seulement la boîte du club (demande d'Antonin, 01/12/2026 : les dossiers Gmail et Camp prêtaient à confusion)
+    "harnes-volley": [{ boite: BOITES.harnes.email }],
     "camp-rouzier-marechal": [{ boite: BOITES.camp.email }, { boite: BOITES.gmail.email, dossier: "Projets/Camp" }],
     "berkay": [{ boite: BOITES.gmail.email, dossier: "Projets/Berkay" }],
     "wealthy": [{ boite: BOITES.gmail.email, dossier: "Projets/Wealthy" }, { boite: BOITES.camp.email, dossier: "Projets/Wealthy" }],
@@ -2550,7 +2551,7 @@
       var dx = x.prochaine_action_le || "9999", dy = y.prochaine_action_le || "9999";
       return dx < dy ? -1 : dx > dy ? 1 : x.nom.localeCompare(y.nom);
     });
-    var pm = estPartenaires(a), barre = null, vuePart = lirePref("vue-partenaires", "tableau");
+    var pm = estPartenaires(a), barre = null, vuePart = "liste"; // tableau par étape retiré le 01/12/2026 (jugé peu clair)
     if (pm) {
       var filtre = S.filtrePart || "tous";
       var nbs = { tous: tri.length, partenaires: tri.filter(estSigne).length, prospects: tri.filter(function (c) { return !estSigne(c) && !estAbandonne(c); }).length };
@@ -2559,10 +2560,6 @@
       barre = el("div", { class: "barre-partenaires" }, [
         el("div", { class: "groupe-choix" }, [["tous", "Tous"], ["partenaires", "Partenaires"], ["prospects", "Prospects"]].map(function (x) {
           return bouton(x[0], x[1], filtre === x[0], function () { S.filtrePart = x[0]; dessiner(); });
-        })),
-        el("div", { class: "groupe-choix vue" }, [["tableau", "Tableau"], ["liste", "Liste"]].map(function (x) {
-          return el("button", { type: "button", class: "puce-choix" + (vuePart === x[0] ? " actif" : ""), "aria-pressed": vuePart === x[0] ? "true" : "false", text: x[1],
-            onclick: function () { ecrirePref("vue-partenaires", x[0]); dessiner(); } });
         }))
       ]);
     }
@@ -4803,6 +4800,9 @@
       });
     };
     var montrerLien = function (nom, lien) {
+      // Lien vers le cockpit lui-même (?bienvenue=<jeton>) plutôt que le lien Supabase à usage unique, que les aperçus
+      // de lien des messageries consomment avant la personne.
+      try { var t = new URL(lien).searchParams.get("token"); if (t) lien = location.origin + location.pathname + "?bienvenue=" + encodeURIComponent(t); } catch (e) { /* lien gardé tel quel */ }
       S.lienPartage = { nom: nom, lien: lien }; dessiner();
     };
     var lignes = invites.map(function (m) {
@@ -5371,6 +5371,41 @@
         document.getElementById("mot-de-passe").value = ""; message.textContent = "";
       }).then(function () { b.disabled = false; });
   });
+  // Première connexion d'un invité (lien de Réglages › Partage) : ?bienvenue=<jeton>. Le jeton n'est utilisé qu'au clic
+  // sur « Enregistrer » : les aperçus de lien (iMessage, WhatsApp, antivirus de messagerie) ne peuvent plus le griller.
+  // Sert aussi au retour de « Mot de passe oublié » (évènement PASSWORD_RECOVERY, session déjà ouverte).
+  var formMdp = document.getElementById("form-mdp"), messageMdp = document.getElementById("message-mdp");
+  var jetonBienvenue = new URLSearchParams(location.search).get("bienvenue"), choixMdp = false;
+  var MSG_LIEN_MORT = "Ce lien a expiré ou a déjà servi. Demande un nouveau lien à Antonin, ou saisis ton e-mail puis « Mot de passe oublié ».";
+  function demanderMotDePasse() {
+    choixMdp = true;
+    barre.hidden = true; app.hidden = true; ecranConnexion.hidden = false;
+    formConnexion.hidden = true; formMdp.hidden = false; messageMdp.textContent = "";
+  }
+  function finChoixMdp() {
+    choixMdp = false; jetonBienvenue = null; messageMdp.textContent = "";
+    formMdp.hidden = true; formConnexion.hidden = false;
+    history.replaceState(null, "", location.pathname + (/access_token|error/.test(location.hash) ? "" : location.hash));
+  }
+  formMdp.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var c1 = document.getElementById("mdp-1"), c2 = document.getElementById("mdp-2");
+    if (c1.value.length < 8) { messageMdp.textContent = "8 caractères minimum."; return; }
+    if (c1.value !== c2.value) { messageMdp.textContent = "Les deux mots de passe ne sont pas identiques."; return; }
+    var b = formMdp.querySelector("button[type=submit]"); b.disabled = true; messageMdp.textContent = "Enregistrement…";
+    var etape = jetonBienvenue ? db.auth.verifyOtp({ token_hash: jetonBienvenue, type: "recovery" }) : Promise.resolve({});
+    etape.then(function (r) {
+      if (r.error) { var e = new Error(MSG_LIEN_MORT); e.mort = true; throw e; }
+      return db.auth.updateUser({ password: c1.value });
+    }).then(function (r) {
+      if (r.error) throw new Error(/least|caract/i.test(r.error.message) ? "Mot de passe trop court." : r.error.message);
+      c1.value = c2.value = "";
+      finChoixMdp(); signaler("Mot de passe enregistré");
+      if (cockpitOuvert) { ecranConnexion.hidden = true; barre.hidden = false; app.hidden = false; } else ouvrirCockpit();
+    }).catch(function (e) {
+      if (e.mort) { finChoixMdp(); afficherConnexion(""); message.textContent = e.message; } else messageMdp.textContent = e.message;
+    }).then(function () { b.disabled = false; });
+  });
   document.getElementById("oubli").addEventListener("click", function () {
     var email = document.getElementById("email").value.trim();
     if (!email) { message.textContent = "Saisis d'abord ton e-mail."; return; }
@@ -5388,6 +5423,9 @@
   }
   db = window.supabase.createClient(CFG.url, CFG.cle, { auth: { persistSession: true, autoRefreshToken: true } });
   window.addEventListener("hashchange", function () { if (!barre.hidden) router(); });
+  // Lien grillé (Mot de passe oublié) : Supabase revient avec #error=…&error_code=otp_expired.
+  var lienMort = /error_code=|error=access_denied/.test(location.hash);
+  if (lienMort) history.replaceState(null, "", location.pathname + location.search);
   (function () {
     var sessionLocale = false;
     try { sessionLocale = Object.keys(localStorage).some(function (k) { return /^sb-.*-auth-token$/.test(k); }); } catch (e) { /* stockage indisponible */ }
@@ -5399,15 +5437,17 @@
       afficheDepuisCache = true; router();
     } catch (e) { afficheDepuisCache = false; }
   })();
+  if (jetonBienvenue) demanderMotDePasse();
+  else if (lienMort) { afficherConnexion(""); message.textContent = MSG_LIEN_MORT; }
   db.auth.onAuthStateChange(function (evenement, session) {
+    var enChoix = choixMdp; // lu tout de suite : le choix du mot de passe peut finir avant le setTimeout
     // Sortir du rappel avant de relire la base (sinon supabase-js peut se bloquer sur son verrou de session).
     setTimeout(function () {
-      if (evenement === "PASSWORD_RECOVERY") {
-        var nouveau = prompt("Nouveau mot de passe (10 caractères minimum) :");
-        if (nouveau) db.auth.updateUser({ password: nouveau }).then(function (r) { signaler(r.error ? r.error.message : "Mot de passe changé"); });
-      }
+      if (enChoix) return;
+      if (evenement === "PASSWORD_RECOVERY") { demanderMotDePasse(); return; }
+      if (choixMdp) return;
       if (session && !cockpitOuvert) ouvrirCockpit();
-      if (!session) afficherConnexion(evenement === "SIGNED_OUT" ? "À bientôt." : "");
+      if (!session) afficherConnexion(evenement === "SIGNED_OUT" ? "À bientôt." : lienMort ? MSG_LIEN_MORT : "");
     }, 0);
   });
 })();

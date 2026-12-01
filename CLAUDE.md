@@ -211,11 +211,26 @@ un appui crée une heure ou ouvre la fiche. Agendas iCal : lecture seule. Chevau
 libres, classe `serre` quand c'est étroit. Le chargement couvre le mois entier (`lireTout`). Onglet « Agenda » dans la barre du bas.
 
 ## Partenaires Harnes gérés dans le cockpit (1er décembre 2026)
-HubSpot n'est plus lu : `sync-harnes` ne fait plus que Billetweb, l'agenda des matchs et les chiffres. Rubrique `#harnes-volley/clients`
-(mode partenaires : `reglages.partenaires` ou l'ancien `reglages.hubspot`) : filtre Tous / Partenaires / Prospects, vue Tableau
-(une colonne par étape, fiche glissée à la souris ou au doigt, appui long) ou Liste (préférence `cockpit.vue-partenaires`).
-Fiche modifiable : pack, fin du contrat, montants 2025-2026 / 2026-2027 (`montant`) / 2027-2028, avantages, contacts, entreprise,
-contrat et contreparties (`donnees.*`, `editeurPartenaire`). Le type suit l'étape (signé, facturé, encaissé = partenaire ; sinon prospect).
+HubSpot n'est plus lu. Rubrique `#harnes-volley/clients` (mode partenaires : `reglages.partenaires` ou l'ancien `reglages.hubspot`) :
+bandeau « À faire » (`bandeauPartenaires` : relances dues, contrats finissant sous 60 jours, signés sans échange depuis 30 jours,
+signés sans place au prochain match), filtre Tous / Partenaires / Prospects, liste épurée (`listePartenaires` ; le tableau par étape
+a été retiré à la demande d'Antonin, jugé peu clair), fiche sur le côté (`panneauPartenaire`, plein écran sur téléphone, Échap ferme)
+avec onglets Infos (formulaire `ficheClient` + `editeurPartenaire`), Historique (« Noter un échange » qui fixe aussi la prochaine
+action, table `suivis`) et Contreparties (`donnees.contreparties` : [{texte, fait, le}]). Le type suit l'étape.
+Présence dans l'appli du club : `sync-harnes` lit la fonction `cockpit-partenaires` du projet de l'appli (en-tête x-cle-cockpit ;
+secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE ici, COCKPIT_CLE là-bas ; chiffres par entreprise seulement), rapproche par le nom
+et écrit `donnees.appli` = { dans_appli, comptes, places_vip, places_prochain, match, debut }. Code de la fonction côté appli :
+dossier partagé du projet (harnes-partenaires/hvb-app), à commiter dans le dépôt de l'appli.
+
+## Tâches partagées par personne (1er décembre 2026)
+Une couleur par membre (`couleurMembre`, propriétaire d'abord puis ordre d'invitation), pastille `pastillePour` sur les cartes et liseré.
+Barre `filtrePersonnes` (Tout le monde / chaque membre / Sans personne, `S.filtrePour`) sur la rubrique Tâches d'un projet partagé
+et sur `#taches` ; une tâche créée pendant le filtre d'une personne lui est confiée (`creerTache`).
+
+## Première connexion d'un invité
+Réglages › Partage donne un lien vers le cockpit `?bienvenue=<jeton>` (jeton tiré du lien Supabase) : page « Choisis ton mot de passe »
+(`#form-mdp`), `verifyOtp({ token_hash, type: "recovery" })` seulement au clic, puis `updateUser`. Les aperçus de lien des messageries
+grillaient l'ancien lien à usage unique. Même page au retour de « Mot de passe oublié » (évènement PASSWORD_RECOVERY).
 
 ## Espace partagé (1er décembre 2026)
 Table `membres` (user_id, role `proprietaire` | `invite`, nom, activites[]). SQL : `est_proprietaire()`, `peut_voir(projet)`, `est_membre()`.

@@ -1016,6 +1016,14 @@ main[data-projet]:not([data-projet=""]) .rubriques button.actif { background: co
 .victor-reponse a { align-self: center; text-decoration: none; }
 .victor-avatar.mini { width: 26px; height: 26px; border-radius: 8px; font-size: 13px; box-shadow: none; }
 .barre-haut .horloge-haut { margin-left: 4px; }
+/* Ordinateur : le fil d'Ariane a une largeur fixe, pour que la barre de Victor ne bouge pas selon le nom de la page. */
+@media (min-width: 901px) {
+  .barre-haut .fil { flex: 0 0 clamp(260px, 28vw, 380px); overflow: hidden; white-space: nowrap; }
+  .barre-haut .fil > * { flex-shrink: 0; }
+  .barre-haut .fil > .fil-page { flex-shrink: 1; min-width: 0; }
+  .dis-victor { margin-left: 0; }
+  .barre-haut .horloge-haut { margin-left: auto; }
+}
 @media (max-width: 900px) {
   .barre-haut { flex-wrap: wrap; row-gap: 0; }
   .dis-victor { order: 5; flex: 1 0 100%; max-width: none; margin: 0 0 8px; }

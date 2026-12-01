@@ -4992,7 +4992,8 @@
     var y = window.scrollY, defileAvant = document.getElementById("cal-defile");
     S.calScroll = defileAvant ? defileAvant.scrollTop : null;
     app.textContent = "";
-    app.classList.toggle("large", S.route === "boite" || (!!a && S.rubrique === "mails"));
+    // Mails d'un projet : même largeur que les autres rubriques, pour que rien ne bouge en passant de l'une à l'autre.
+    app.classList.toggle("large", S.route === "boite");
     if (!a && ROUTES_MAILS.indexOf(S.route) >= 0) app.appendChild(ongletsMails());
     app.appendChild(a ? vueProjet(a) : S.route === "reglages" ? vueReglages() : S.route === "mails" ? vueMails() : S.route === "boite" ? vueBoite() : S.route === "recherche" ? vueRecherche() : S.route === "reponses" ? vueReponses() : S.route === "taches" ? vueTaches() : S.route === "agenda" ? vueAgendaPage() : vueAccueil());
     document.body.style.setProperty("--projet", a ? a.couleur : "var(--encre)");

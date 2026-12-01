@@ -2550,7 +2550,7 @@
       var dx = x.prochaine_action_le || "9999", dy = y.prochaine_action_le || "9999";
       return dx < dy ? -1 : dx > dy ? 1 : x.nom.localeCompare(y.nom);
     });
-    var pm = estPartenaires(a), barre = null, vuePart = lirePref("vue-partenaires", "tableau");
+    var pm = estPartenaires(a), barre = null, vuePart = "liste"; // tableau par étape retiré le 01/12/2026 (jugé peu clair)
     if (pm) {
       var filtre = S.filtrePart || "tous";
       var nbs = { tous: tri.length, partenaires: tri.filter(estSigne).length, prospects: tri.filter(function (c) { return !estSigne(c) && !estAbandonne(c); }).length };
@@ -2559,10 +2559,6 @@
       barre = el("div", { class: "barre-partenaires" }, [
         el("div", { class: "groupe-choix" }, [["tous", "Tous"], ["partenaires", "Partenaires"], ["prospects", "Prospects"]].map(function (x) {
           return bouton(x[0], x[1], filtre === x[0], function () { S.filtrePart = x[0]; dessiner(); });
-        })),
-        el("div", { class: "groupe-choix vue" }, [["tableau", "Tableau"], ["liste", "Liste"]].map(function (x) {
-          return el("button", { type: "button", class: "puce-choix" + (vuePart === x[0] ? " actif" : ""), "aria-pressed": vuePart === x[0] ? "true" : "false", text: x[1],
-            onclick: function () { ecrirePref("vue-partenaires", x[0]); dessiner(); } });
         }))
       ]);
     }

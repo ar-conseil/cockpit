@@ -2313,6 +2313,84 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 @media (max-width: 640px) { .facturation-pdf { height: 60dvh; } .facturation .redaction-champ { grid-template-columns: 84px minmax(0, 1fr); } }
 .hs-fiche .aide-champ { margin: 6px 0 0; font-size: 12.5px; color: var(--encre-3); }
 
+/* Partenaires Harnes (2 décembre 2026) : colonne Activité, volets privés / publics, fiche en sections titrées */
+.liste-part-cadre:not(.liste-pub) .ligne-part-btn, .liste-part-cadre:not(.liste-pub) .entete-part {
+  grid-template-columns: 36px minmax(150px, 1.6fr) minmax(150px, 1.6fr) 104px 96px 112px minmax(140px, 1.4fr) 112px; }
+.liste-pub .ligne-part-btn, .liste-pub .entete-part { grid-template-columns: 36px minmax(180px, 2fr) 100px 100px 100px minmax(150px, 1.5fr) 110px; }
+.part-activite { min-width: 0; font-size: 13px; line-height: 1.35; color: var(--encre-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.part-activite.vide { color: var(--encre-3); font-style: italic; opacity: .7; }
+.part-montant.fort { font-weight: 600; color: var(--encre); }
+.part-avatar.pub { background: color-mix(in srgb, #2f5f9e 13%, var(--blanc)); color: #2f5f9e; }
+.part-etape.pub-depose { background: color-mix(in srgb, #2f5f9e 13%, transparent); color: #2f5f9e; }
+.part-etape.pub-accorde { background: color-mix(in srgb, #1f8a4c 13%, transparent); color: #1f7a44; }
+.part-etape.pub-verse { background: #1f7a44; color: #fff; }
+.part-etape.pub-refuse { background: transparent; color: var(--encre-3); text-decoration: line-through; }
+
+.volets-part { display: flex; align-items: center; justify-content: space-between; gap: 12px 18px; flex-wrap: wrap; margin: 0 0 18px; }
+.volets-part h2 { margin: 0; font: 600 clamp(20px, 2vw, 26px)/1.1 var(--serif); letter-spacing: -.02em; }
+.volets-choix { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--survol); }
+.volets-choix button { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  font: 500 13.5px var(--sans); color: var(--encre-2); transition: background .12s, color .12s; }
+.volets-choix button.actif { background: var(--blanc); color: var(--encre); box-shadow: 0 0 0 1px var(--filet), 0 1px 2px rgb(0 0 0 / .06); }
+.volets-choix em { font: 500 12px var(--mono); font-style: normal; color: var(--encre-3); }
+
+.gm.pub .gm-tete { flex-wrap: wrap; gap: 10px; }
+.pub-resume { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin-top: 6px; }
+.pub-chiffre { display: grid; align-content: start; gap: 3px; padding: 4px 16px; border-left: 1px solid var(--filet); min-width: 0; }
+.pub-chiffre:first-child { padding-left: 0; border-left: 0; }
+.pub-chiffre span { font: 500 12.5px var(--sans); color: var(--encre-3); }
+.pub-chiffre b { font: 700 22px var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; }
+.pub-chiffre small { font-size: 12px; color: var(--encre-3); }
+.pub-chiffre.ok b { color: #1f7a44; } .pub-chiffre.attention b { color: #9a6516; }
+
+.fiche-part { display: grid; gap: 4px; }
+.hs-fiche.fp { padding: 0; gap: 0; background: none; box-shadow: none; border-radius: 0; }
+.fp-section { display: grid; gap: 10px; padding: 18px 0; border-top: 1px solid var(--filet); }
+.fiche-part > .fp-grille + .hs-fiche .fp-section:first-child { margin-top: 14px; }
+.fp-titre { margin: 0; font: 600 11.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); }
+.fp-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fp-grille.trois { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fp-champ { display: grid; gap: 5px; min-width: 0; }
+.fp-champ.large { grid-column: 1 / -1; }
+.fp-champ > span { font: 500 12.5px var(--sans); color: var(--encre-2); }
+.fp-champ input, .fp-champ select, .fp-champ textarea, .fp-section > textarea { width: 100%; min-width: 0; }
+.fp-section textarea { resize: vertical; line-height: 1.5; }
+.fp-contacts { display: grid; gap: 10px; }
+.fp-contact { position: relative; padding: 12px 14px 14px; border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); }
+.fp-retirer { position: absolute; top: 9px; right: 12px; padding: 0; border: 0; background: none; cursor: pointer; font: 500 12.5px var(--sans); color: var(--encre-3); }
+.fp-retirer:hover { color: #d0342c; }
+.fp-ajout { width: 100%; margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--filet-fort, var(--filet)); border-radius: 10px; background: none; cursor: pointer;
+  font: 500 13.5px var(--sans); color: var(--encre-2); }
+.fp-ajout:hover { background: var(--survol); color: var(--encre); }
+.fp .hs-saisons label small { font-size: 11px; }
+.fp-actions { position: sticky; bottom: calc(-28px - env(safe-area-inset-bottom, 0px)); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  margin: 0 -22px; padding: 12px 22px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--filet); background: var(--papier); }
+.fp-actions .btn-texte.danger { margin-left: auto; }
+.fp .aide-champ { margin: 0; }
+
+@media (max-width: 900px) {
+  .liste-part-cadre:not(.liste-pub) .ligne-part-btn { grid-template-columns: 34px 1fr auto; grid-template-areas: "av nom etape" "av act act" "av action montant" "av presence presence"; }
+  .part-activite { grid-area: act; font-size: 12.5px; margin: 2px 0 4px; }
+  .part-activite.vide { display: none; }
+  .liste-pub .ligne-part-btn { grid-template-columns: 34px 1fr auto; grid-template-areas: "av nom etape" "av action montant"; }
+  .liste-pub .part-montant:not(.fort) { display: none; }
+  .pub-resume { grid-template-columns: 1fr 1fr; gap: 12px 0; }
+  .pub-chiffre:nth-child(odd) { padding-left: 0; border-left: 0; }
+}
+@media (max-width: 560px) {
+  .fp-grille.trois { grid-template-columns: 1fr 1fr; }
+  .fp-grille.trois > :first-child { grid-column: 1 / -1; }
+  .fp-actions { margin: 0 -22px; }
+}
+.fiche-part > .hs-fiche:first-child > .fp-section:first-child { border-top: 0; padding-top: 2px; }
+.gm.pub .puce-choix { white-space: nowrap; }
+@media (max-width: 560px) {
+  .volets-choix { width: 100%; }
+  .volets-choix button { flex: 1; justify-content: center; padding: 7px 8px; font-size: 13px; white-space: nowrap; }
+  .fp-actions { flex-wrap: nowrap; gap: 4px; }
+  .fp-actions .btn-texte { font-size: 13px; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+  .fp-actions .btn-plein { white-space: nowrap; }
+}
 /* Berkay : colonne Facture du tableau des affaires (Lancer la facture / n° et statut) */
 .affaires td.facture-affaire { white-space: nowrap; }
 .affaires td.facture-affaire .btn-contour { height: 26px; padding: 0 10px; font-size: 12.5px; }

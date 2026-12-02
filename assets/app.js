@@ -1720,7 +1720,10 @@
     var t = String(type || p.type || "").toLowerCase(), ext = (String(p.nom || "").split(".").pop() || "").toLowerCase();
     if (/^image\/(png|jpe?g|gif|webp|bmp|svg\+xml|avif)$/.test(t) || /^(png|jpe?g|gif|webp|bmp|svg|avif)$/.test(ext)) return "image";
     if (t === "application/pdf" || ext === "pdf") return "pdf";
-    if (/^text\/(plain|csv)$/.test(t) || /^(txt|csv|log|md|ics|vcf)$/.test(ext)) return "texte";
+    if (/^(docx|docm|dotx)$/.test(ext) || t === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "word";
+    if (/^(xlsx|xlsm|xls|ods|csv)$/.test(ext) || /^(application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|text\/csv)$/.test(t)) return "tableur";
+    if (/^(pptx|ppsx|pptm)$/.test(ext) || t === "application/vnd.openxmlformats-officedocument.presentationml.presentation") return "diapo";
+    if (/^text\/plain$/.test(t) || /^(txt|log|md|ics|vcf)$/.test(ext)) return "texte";
     if (/^audio\//.test(t) || /^(mp3|m4a|wav|ogg)$/.test(ext)) return "audio";
     if (/^video\/(mp4|webm|quicktime)$/.test(t) || /^(mp4|webm|mov)$/.test(ext)) return "video";
     return "";
@@ -1749,6 +1752,132 @@
       var a = el("a", { href: url, download: f.nom }); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
     }).catch(function (e) { signaler("Pièce non téléchargée : " + e.message); });
+  }
+  // Word, Excel, PowerPoint : lus dans le navigateur (le fichier ne part nulle part), bibliothèques chargées au premier besoin
+  var BIBLIOS = {
+    jszip: { url: "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js", sri: "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" },
+    docx: { url: "https://cdn.jsdelivr.net/npm/docx-preview@0.3.5/dist/docx-preview.min.js", sri: "sha384-XETEC39BEI+1nILZ5N2gFQcu6ii4k3avoqyi4YwQMbs29xkt01EKMqd9rFvic0Wu", avant: "jszip" },
+    xlsx: { url: "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js", sri: "sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" }
+  };
+  function biblio(nom) {
+    var b = BIBLIOS[nom];
+    if (!b.promesse) b.promesse = (b.avant ? biblio(b.avant) : Promise.resolve()).then(function () {
+      return new Promise(function (ok, ko) {
+        var s = el("script", { src: b.url, integrity: b.sri, crossorigin: "anonymous" });
+        s.onload = ok; s.onerror = function () { b.promesse = null; ko(new Error("lecteur de fichier indisponible (connexion ?)")); };
+        document.head.appendChild(s);
+      });
+    });
+    return b.promesse;
+  }
+  // Cadre isolé (aucun script n'y tourne) ; le cockpit y écrit le rendu
+  function cadreApercu(scene, style) {
+    return new Promise(function (ok) {
+      var f = el("iframe", { class: "apercu-bureau", title: "Aperçu", sandbox: "allow-same-origin allow-popups allow-popups-to-escape-sandbox", referrerpolicy: "no-referrer" });
+      f.addEventListener("load", function () { ok(f.contentDocument); }, { once: true });
+      f.srcdoc = "<!doctype html><html><head><meta charset='utf-8'><base target='_blank'><style>" + style + "</style></head><body></body></html>";
+      scene.appendChild(f);
+    });
+  }
+  var STYLE_TABLEUR = "body{margin:0;font:13px/1.4 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1c19;background:#fff}"
+    + "nav{position:sticky;top:0;display:flex;gap:4px;padding:8px;background:#f4f3f0;border-bottom:1px solid #e3e1dc;overflow-x:auto}"
+    + "nav button{border:1px solid #d8d5ce;background:#fff;border-radius:6px;padding:4px 10px;font:inherit;cursor:pointer;white-space:nowrap}"
+    + "nav button.actif{background:#1d1c19;color:#fff;border-color:#1d1c19}"
+    + "table{border-collapse:collapse;margin:0}td{border:1px solid #e3e1dc;padding:3px 8px;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}"
+    + "tr:first-child td{background:#f8f7f5;font-weight:600}.note{padding:8px 12px;color:#7e7c77}";
+  var STYLE_DIAPO = "body{margin:0;padding:20px;font:15px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1c19;background:#f1f0ed}"
+    + "section{max-width:860px;aspect-ratio:16/9;margin:0 auto 18px;padding:28px 36px;background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.12);overflow:auto;box-sizing:border-box}"
+    + "small{display:block;font:600 11px monospace;color:#9a978f;margin-bottom:10px}p{margin:0 0 8px}p:first-of-type{font-size:22px;font-weight:700}"
+    + "img{max-width:46%;max-height:220px;float:right;margin:0 0 10px 14px;border-radius:4px}";
+  function apercuBureau(f, scene, toujours) {
+    var echec = function (e) {
+      if (!toujours()) return;
+      scene.textContent = "";
+      scene.appendChild(el("div", { class: "apercu-vide" }, [
+        el("p", { text: "Aperçu impossible pour ce fichier (" + e.message + "). Télécharge-le pour l'ouvrir." })]));
+    };
+    scene.appendChild(el("p", { class: "apercu-msg", text: "Préparation de l'aperçu…" }));
+    var octets = f.octets;
+    if (f.genre === "word") return biblio("docx").then(function () {
+      if (!toujours()) return;
+      scene.textContent = "";
+      return cadreApercu(scene, "body{margin:0;background:#f1f0ed}.docx-wrapper{background:#f1f0ed!important;padding:20px 0!important}.docx-wrapper>section.docx{box-shadow:0 1px 3px rgba(0,0,0,.15)!important;margin-bottom:20px!important}")
+        .then(function (doc) {
+          return window.docx.renderAsync(octets, doc.body, doc.head, { inWrapper: true, ignoreLastRenderedPageBreak: true, useBase64URL: true, renderComments: false });
+        }).then(function () { ajusterPages(scene); });
+    }).catch(echec);
+    if (f.genre === "tableur") return biblio("xlsx").then(function () {
+      if (!toujours()) return;
+      var classeur = window.XLSX.read(octets, { type: "array", cellDates: true, sheetRows: 1001, dense: true });
+      scene.textContent = "";
+      return cadreApercu(scene, STYLE_TABLEUR).then(function (doc) {
+        var nav = doc.createElement("nav"), zone = doc.createElement("div");
+        var montrer = function (nom, bouton) {
+          Array.prototype.forEach.call(nav.children, function (b) { b.className = b === bouton ? "actif" : ""; });
+          var feuille = classeur.Sheets[nom], ref = feuille && feuille["!ref"];
+          zone.innerHTML = ref ? window.XLSX.utils.sheet_to_html(feuille, { header: "", footer: "" }) : "<p class='note'>Feuille vide.</p>";
+          zone.querySelectorAll("script,iframe,object,embed").forEach(function (x) { x.remove(); });
+          if (ref && window.XLSX.utils.decode_range(ref).e.r >= 1000) { var n = doc.createElement("p"); n.className = "note"; n.textContent = "Seules les 1 000 premières lignes sont affichées. Télécharge le fichier pour tout voir."; zone.appendChild(n); }
+        };
+        classeur.SheetNames.forEach(function (nom, i) {
+          var b = doc.createElement("button"); b.type = "button"; b.textContent = nom;
+          b.addEventListener("click", function () { montrer(nom, b); });
+          nav.appendChild(b);
+          if (i === 0) montrer(nom, b);
+        });
+        if (classeur.SheetNames.length > 1) doc.body.appendChild(nav);
+        doc.body.appendChild(zone);
+      });
+    }).catch(echec);
+    // PowerPoint : texte et images de chaque diapositive, dans l'ordre
+    return biblio("jszip").then(function () { return window.JSZip.loadAsync(octets); }).then(function (zip) {
+      var noms = Object.keys(zip.files).filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); })
+        .sort(function (a, b) { return +a.match(/\d+/)[0] - +b.match(/\d+/)[0]; });
+      if (!noms.length) throw new Error("aucune diapositive trouvée");
+      return Promise.all(noms.map(function (nom) {
+        var liens = nom.replace("slides/", "slides/_rels/") + ".rels";
+        return Promise.all([zip.file(nom).async("string"), zip.file(liens) ? zip.file(liens).async("string") : ""]).then(function (r) {
+          var xml = new DOMParser().parseFromString(r[0], "application/xml");
+          var textes = Array.prototype.map.call(xml.getElementsByTagNameNS("*", "p"), function (p) {
+            return Array.prototype.map.call(p.getElementsByTagNameNS("*", "t"), function (t) { return t.textContent; }).join("");
+          }).filter(function (t) { return t.trim(); });
+          var image = null;
+          if (r[1]) {
+            var rel = new DOMParser().parseFromString(r[1], "application/xml");
+            var cible = Array.prototype.map.call(rel.getElementsByTagName("Relationship"), function (x) { return x.getAttribute("Target") || ""; })
+              .filter(function (t) { return /\.(png|jpe?g|gif)$/i.test(t); })[0];
+            var chemin = cible ? "ppt/" + cible.replace(/^\.\.\//, "") : null;
+            if (chemin && zip.file(chemin)) image = zip.file(chemin).async("base64").then(function (b) {
+              return "data:image/" + (/png$/i.test(chemin) ? "png" : /gif$/i.test(chemin) ? "gif" : "jpeg") + ";base64," + b;
+            });
+          }
+          return Promise.resolve(image).then(function (img) { return { textes: textes, image: img }; });
+        });
+      }));
+    }).then(function (diapos) {
+      if (!toujours()) return;
+      scene.textContent = "";
+      return cadreApercu(scene, STYLE_DIAPO).then(function (doc) {
+        diapos.forEach(function (d, i) {
+          var s = doc.createElement("section"), n = doc.createElement("small");
+          n.textContent = "Diapositive " + (i + 1) + " / " + diapos.length; s.appendChild(n);
+          if (d.image) { var img = doc.createElement("img"); img.src = d.image; img.alt = ""; s.appendChild(img); }
+          d.textes.forEach(function (t) { var p = doc.createElement("p"); p.textContent = t; s.appendChild(p); });
+          if (!d.textes.length && !d.image) { var v = doc.createElement("p"); v.textContent = "(diapositive sans texte)"; s.appendChild(v); }
+          doc.body.appendChild(s);
+        });
+      });
+    }).catch(echec);
+  }
+  // Pages Word plus larges que l'écran (téléphone) : réduites pour tenir en largeur
+  function ajusterPages(scene) {
+    var f = scene.querySelector("iframe"); if (!f) return;
+    try {
+      var doc = f.contentDocument, page = doc.querySelector("section.docx");
+      if (!page) return;
+      var large = page.offsetWidth + 20, dispo = f.clientWidth;
+      if (large > dispo) doc.body.style.zoom = String((dispo - 8) / large);
+    } catch (e) { /* cadre fermé */ }
   }
   var apercuPiece = null;
   function ouvrirPiece(m, pieces, n) {
@@ -1792,6 +1921,7 @@
       else if (f.genre === "texte") scene.appendChild(el("pre", { class: "apercu-texte", text: new TextDecoder("utf-8").decode(f.octets.subarray(0, 400000)) }));
       else if (f.genre === "audio") scene.appendChild(el("audio", { class: "apercu-audio", src: f.url, controls: true }));
       else if (f.genre === "video") scene.appendChild(el("video", { class: "apercu-video", src: f.url, controls: true, playsinline: true }));
+      else if (f.genre === "word" || f.genre === "tableur" || f.genre === "diapo") return apercuBureau(f, scene, function () { return dlg.jeton === jeton; });
       else scene.appendChild(el("div", { class: "apercu-vide" }, [
         el("span", { class: "lect-piece-type", text: (f.nom.split(".").pop() || "").slice(0, 4).toUpperCase() || "FIC" }),
         el("p", { text: "Pas d'aperçu possible pour ce type de fichier." }),

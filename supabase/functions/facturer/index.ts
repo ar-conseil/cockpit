@@ -2,16 +2,20 @@
 // La facture est faite PAR Tiime : le cockpit duplique la dernière facture du client (client, mentions, mise en page),
 // change l'objet, la date et la ligne, puis la valide sur demande. Tiime donne le numéro et fabrique le PDF.
 // Tiime n'a pas d'API publique : on reprend les adresses de son application web (apps.tiime.fr), comme sync-tiime.
-// Session du cockpit, propriétaire seulement. Connexion avec les secrets TIIME_EMAIL / TIIME_MOT_DE_PASSE (outils/tiime.sh).
+// Session du cockpit, propriétaire seulement. Connexion par _partage/tiime.ts (outils/tiime.sh).
 //  { action: "modele", client }                       -> dernière facture validée de ce client (berkay | wealthy), résumée
 //  { action: "decrire", client }                      -> la même, telle que Tiime la donne (pour vérifier les champs)
 //  { action: "brouillon", client, titre, ligne, prix, tva, date } -> brouillon Tiime (sans numéro) + PDF d'aperçu
 //  { action: "valider", id }                          -> la facture reçoit son numéro définitif + PDF
 //  { action: "pdf", id }                              -> PDF (base64)
 //  { action: "supprimer", id }                        -> supprime un BROUILLON (jamais une facture validée)
+//  { action: "relier", code, verifier }              -> relie le cockpit à Tiime (code obtenu dans apps.tiime.fr, connexion déjà faite
+//                                                        avec la double authentification) : jeton de renouvellement gardé dans Vault
+//  { action: "synchro" }                              -> lance sync-tiime tout de suite et renvoie son bilan
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { proprietaire } from "../_partage/acces.ts";
+import { jetonTiime, TIIME_CLIENT } from "../_partage/tiime.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -19,17 +23,6 @@ const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps
 const SOCIETE = Deno.env.get("TIIME_SOCIETE") || "539843"; // AR CONSEIL
 const API = `https://chronos-api.tiime-apps.com/v1/invoice/companies/${SOCIETE}`;
 const CLIENTS: Record<string, RegExp> = { berkay: /berkay/i, wealthy: /wealthy/i };
-
-async function connexion() {
-  const r = await fetch("https://auth0.tiime.fr/oauth/token", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ grant_type: "password", client_id: "iEbsbe3o66gcTBfGRa012kj1Rb6vjAND", audience: "https://chronos/",
-      scope: "openid email", username: Deno.env.get("TIIME_EMAIL"), password: Deno.env.get("TIIME_MOT_DE_PASSE") }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`connexion Tiime : ${j.error_description || j.error || r.status}`);
-  return j.access_token as string;
-}
 
 function tiime(jeton: string) {
   const appel = async (methode: string, chemin: string, corps?: unknown, entetes: Record<string, string> = {}) => {
@@ -86,10 +79,27 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   const { data: u } = await proprietaire(db, (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
   if (!u?.user) return json({ erreur: "non autorisé" }, 401);
-  if (!Deno.env.get("TIIME_EMAIL") || !Deno.env.get("TIIME_MOT_DE_PASSE")) return json({ erreur: "identifiants Tiime manquants (outils/tiime.sh)" }, 400);
   const b = await req.json().catch(() => ({}));
   try {
-    const t = tiime(await connexion());
+    // Relire Tiime tout de suite (sync-tiime ne passe qu'une fois par heure) : une facture faite dans Tiime apparaît dans le cockpit
+    if (b.action === "synchro") {
+      const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/sync-tiime`, { method: "POST",
+        headers: { "x-cle-synchro": Deno.env.get("CLE_SYNCHRO") ?? "", "Content-Type": "application/json" }, body: "{}" });
+      const j = await r.json().catch(() => ({ erreur: `sync-tiime : HTTP ${r.status}` }));
+      return json(j, r.ok ? 200 : 502);
+    }
+    if (b.action === "relier") {
+      const r = await fetch("https://auth0.tiime.fr/oauth/token", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grant_type: "authorization_code", client_id: TIIME_CLIENT, code: String(b.code ?? ""),
+          code_verifier: String(b.verifier ?? ""), redirect_uri: "https://apps.tiime.fr/auth-callback" }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ erreur: `Tiime : ${j.error_description || j.error || r.status}` }, 502);
+      if (!j.refresh_token) return json({ erreur: "Tiime n'a pas donné de connexion durable (pas de jeton de renouvellement)" }, 502);
+      const { error } = await db.rpc("tiime_jeton_poser", { jeton: j.refresh_token });
+      if (error) return json({ erreur: error.message }, 500);
+      return json({ ok: true, expire_dans: j.expires_in ?? null });
+    }
+    const t = tiime(await jetonTiime(db));
     switch (b.action) {
       case "modele": return json({ modele: resume(await dernier(t, String(b.client))) });
       case "decrire": return json({ facture: await dernier(t, String(b.client)) });

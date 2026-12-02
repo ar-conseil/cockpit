@@ -1,22 +1,22 @@
 #!/bin/bash
-# Connexion automatique à Tiime pour le cockpit : e-mail et mot de passe Tiime tapés ici (le mot de passe ne s'affiche pas),
-# envoyés directement dans les secrets chiffrés de Supabase (TIIME_EMAIL, TIIME_MOT_DE_PASSE). Rien n'est écrit dans un fichier.
+# Prépare la connexion durable du cockpit à Tiime (compte avec double authentification) : Terminal du Mac.
+# 1. Coffre chiffré pour le jeton Tiime (Vault, migration 20261202120000_tiime_jeton.sql).
+# 2. Fonctions facturer et sync-tiime mises à jour.
+# Ensuite, la liaison se fait depuis apps.tiime.fr (où la double authentification est déjà passée) :
+# action « relier » de facturer, avec un code d'autorisation obtenu par la session Tiime du navigateur.
 set -euo pipefail
+cd "$(dirname "$0")/.."
 set -a; . ~/.cockpit/supabase.env; set +a
+API="https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF"
+M=supabase/migrations/20261202120000_tiime_jeton.sql
 
-read -r -p "E-mail de connexion Tiime : " EMAIL
-read -r -s -p "Mot de passe Tiime (il ne s'affiche pas) : " MDP; echo
-[ -n "$EMAIL" ] && [ -n "$MDP" ] || { echo "E-mail ou mot de passe vide : rien n'est enregistré."; exit 1; }
-
-TIIME_EMAIL="$EMAIL" TIIME_MDP="$MDP" python3 - <<'PY'
-import json, os, urllib.request
-req = urllib.request.Request(f"https://api.supabase.com/v1/projects/{os.environ['SUPABASE_PROJECT_REF']}/secrets", method="POST",
-  data=json.dumps([{"name": "TIIME_EMAIL", "value": os.environ["TIIME_EMAIL"]}, {"name": "TIIME_MOT_DE_PASSE", "value": os.environ["TIIME_MDP"]}]).encode(),
-  headers={"Authorization": "Bearer " + os.environ["SUPABASE_ACCESS_TOKEN"], "Content-Type": "application/json", "User-Agent": "cockpit"})
-urllib.request.urlopen(req)
-PY
-unset MDP
-echo "Enregistré. Test de la connexion à Tiime (quelques secondes)…"
-sleep 8
-curl -s -X POST "https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/sync-tiime" -H "x-cle-synchro: $(cat ~/.cockpit/cle-synchro)" -d '{"apercu":true}' |
-  python3 -c "import json,sys; d=json.load(sys.stdin); print('  ', d.get('erreur') or f\"Connexion réussie : {d['nombre']} factures lues dans Tiime.\")"
+echo "1. Coffre pour la connexion Tiime"
+python3 -I -c 'import json,sys; print(json.dumps({"query": open(sys.argv[1]).read()}))' "$M" |
+  curl -sf -o /dev/null -X POST "$API/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @- \
+  || { echo "   Erreur Supabase : rien d'autre n'est fait."; exit 1; }
+grep -qx "$(basename "$M")" ~/.cockpit/migrations-appliquees 2>/dev/null || basename "$M" >> ~/.cockpit/migrations-appliquees
+echo "2. Fonctions facturer et sync-tiime"
+for f in facturer sync-tiime; do
+  npx --yes supabase@2.122.0 functions deploy "$f" --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api >/dev/null
+done
+echo "Terminé. Dis « c'est fait » à Claude pour relier Tiime."

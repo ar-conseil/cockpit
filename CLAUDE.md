@@ -212,14 +212,16 @@ libres, classe `serre` quand c'est étroit. Le chargement couvre le mois entier 
 
 ## Partenaires Harnes gérés dans le cockpit (1er décembre 2026)
 HubSpot n'est plus lu. Rubrique `#harnes-volley/clients` (mode partenaires : `reglages.partenaires` ou l'ancien `reglages.hubspot`) :
-bandeau « À faire » (`bandeauPartenaires` : relances dues, contrats finissant sous 60 jours, signés sans échange depuis 30 jours,
-signés sans place au prochain match), filtre Tous / Partenaires / Prospects, liste épurée (`listePartenaires` ; le tableau par étape
+tableau de bord du manager général (`tableauDeBordPartenaires`, 2 décembre 2026, classes `.gm-*`) : prochain match (inscrits, à inviter,
+sans compte dans l'appli), saison 2026-2027 (signé, financier / mixte / services, facturé, encaissé, en discussion), colonnes Relances,
+Renouvellements 2027-2028 (`aRenouveler`) et Contreparties à livrer, répartition par pack ; chaque bloc filtre la liste (`voirListe`, `S.filtreMatch`, `S.filtreRenouv`, `S.filtreCp`) ;
+filtre Tous / Partenaires / Prospects, liste épurée (`listePartenaires` ; le tableau par étape
 a été retiré à la demande d'Antonin, jugé peu clair), fiche sur le côté (`panneauPartenaire`, plein écran sur téléphone, Échap ferme)
 avec onglets Infos (formulaire `ficheClient` + `editeurPartenaire`), Historique (« Noter un échange » qui fixe aussi la prochaine
 action, table `suivis`) et Contreparties (`donnees.contreparties` : [{texte, fait, le}]). Le type suit l'étape.
 Présence dans l'appli du club : `sync-harnes` lit la fonction `cockpit-partenaires` du projet de l'appli (en-tête x-cle-cockpit ;
-secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE ici, COCKPIT_CLE là-bas ; chiffres par entreprise seulement), rapproche par le nom
-et écrit `donnees.appli` = { dans_appli, comptes, places_vip, places_prochain, match, debut }. Code de la fonction côté appli :
+secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE ici, COCKPIT_CLE là-bas ; chiffres par entreprise seulement), rapproche par le nom (choix à la main `donnees.appli_nom`, nom exact, puis nom contenu ou même premier mot s'il n'y a qu'un candidat ;
+entreprises non reconnues dans `activites.reglages.appli_club.sans_fiche`, proposées dans la fiche) et écrit `donnees.appli` = { dans_appli, comptes, places_vip, places_prochain, match, debut }. Code de la fonction côté appli :
 dossier partagé du projet (harnes-partenaires/hvb-app), à commiter dans le dépôt de l'appli.
 
 ## Tâches partagées par personne (1er décembre 2026)

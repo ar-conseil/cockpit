@@ -1586,6 +1586,14 @@ img.espace-logo { width: 32px; height: 32px; border-radius: 9px; display: block;
 .redaction-champ.avec-cc { grid-template-columns: 64px minmax(0, 1fr) auto; }
 .redaction-voir-cc { font-size: 12.5px; }
 .redaction textarea { min-height: 260px; border: 0; padding: 16px 18px; font: 15px/1.55 var(--sans); background: none; color: var(--encre); resize: vertical; outline: none; }
+/* Transfert : le mail d'origine sous le texte, comme dans une messagerie classique */
+.redaction-form.transfert textarea { min-height: 110px; height: 130px; }
+.redaction-origine { margin: 0 18px 12px; border-top: 1px solid var(--filet); padding-top: 12px; max-height: max(200px, min(42vh, calc(100dvh - 520px))); overflow: auto; }
+.redaction-origine-tete { display: grid; gap: 2px; font-size: 12.5px; color: var(--encre); margin-bottom: 10px; overflow-wrap: anywhere; }
+.redaction-origine-tete b { font-size: 12px; font-weight: 600; color: var(--encre-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+.redaction-origine-tete span { color: var(--encre-3); }
+.redaction-origine .lect-cadre { height: 220px; }
+.redaction-origine .lecteur-texte { font-size: 14px; padding-top: 0; }
 .redaction-pieces { list-style: none; margin: 0; padding: 0 18px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .redaction-pieces:empty { display: none; }
 .redaction-pieces li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 9px; font-size: 12.5px; background: var(--papier-2); }

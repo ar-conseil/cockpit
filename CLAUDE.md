@@ -264,5 +264,9 @@ PATCH title, emission_date et lines (la ligne garde son id et exige `line_amount
 `valider` = PATCH de la facture entière avec status `saved` et `number_template` (comme le bouton Valider de Tiime) ; Tiime numérote.
 La ligne est écrite dans `factures` (sync-tiime la retrouve par son numéro). `supprimer` ne touche qu'un brouillon.
 Tiime ignore le paramètre de tri : la fonction trie elle-même par numéro.
+Suivi des affaires (2 décembre 2026) : sur `#berkay/clients`, colonne « Facture » (`celluleFacture`) : facture trouvée (`factureAffaire` :
+client_id, sinon nom du client dans l'objet, à 2 lettres près) ou bouton « Lancer la facture » (montant = total commission TTC / 1,2 en HT,
+`ouvrirFacturation(a, { affaire, client_id, montant })`). Pastilles d'année (`anneeAffaire` : champ « Période », sinon dates d'acte ou de compromis).
+`{ action: "synchro" }` de `facturer` lance `sync-tiime` tout de suite (bouton « Relire Tiime », et seul au plus toutes les 10 min, `relireTiime`).
 Mail : `ecrireMail` prérempli (boîte Gmail perso, PDF joint), envoi seulement au clic. Destinataire, objet et texte du mail dans
 `activites.reglages.facturation` (mail_a, mail_objet, mail_texte), jamais dans le dépôt.

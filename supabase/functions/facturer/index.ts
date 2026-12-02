@@ -9,6 +9,7 @@
 //  { action: "valider", id }                          -> la facture reçoit son numéro définitif + PDF
 //  { action: "pdf", id }                              -> PDF (base64)
 //  { action: "supprimer", id }                        -> supprime un BROUILLON (jamais une facture validée)
+//  { action: "synchro" }                              -> lance sync-tiime tout de suite et renvoie son bilan
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { proprietaire } from "../_partage/acces.ts";
@@ -89,6 +90,13 @@ Deno.serve(async (req) => {
   if (!Deno.env.get("TIIME_EMAIL") || !Deno.env.get("TIIME_MOT_DE_PASSE")) return json({ erreur: "identifiants Tiime manquants (outils/tiime.sh)" }, 400);
   const b = await req.json().catch(() => ({}));
   try {
+    // Relire Tiime tout de suite (sync-tiime ne passe qu'une fois par heure) : une facture faite dans Tiime apparaît dans le cockpit
+    if (b.action === "synchro") {
+      const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/sync-tiime`, { method: "POST",
+        headers: { "x-cle-synchro": Deno.env.get("CLE_SYNCHRO") ?? "", "Content-Type": "application/json" }, body: "{}" });
+      const j = await r.json().catch(() => ({ erreur: `sync-tiime : HTTP ${r.status}` }));
+      return json(j, r.ok ? 200 : 502);
+    }
     const t = tiime(await connexion());
     switch (b.action) {
       case "modele": return json({ modele: resume(await dernier(t, String(b.client))) });

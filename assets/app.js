@@ -2650,6 +2650,19 @@
         el("div", { class: "groupe-choix" }, [bouton("relance", "À relancer", aRelancer, function () { S.filtreRelance = !aRelancer; dessiner(); })])
       ]);
     }
+    if (!pm && r.champs && FACTURATION[a.id]) {
+      relireTiime(false); // la colonne Facture suit Tiime
+      // Berkay : une année par affaire (période, sinon date de l'acte ou du compromis) ; sans date = affaire en cours
+      var annees = Array.from(new Set(tri.map(anneeAffaire).filter(Boolean))).sort();
+      var fa = S.filtreAnnee || "tout";
+      var nbA = function (v) { return tri.filter(function (c) { return v === "tout" || (anneeAffaire(c) || "en-cours") === v; }).length; };
+      var choix = [["tout", "Tout"]].concat(annees.map(function (y) { return [y, y]; }), [["en-cours", "En cours"]]);
+      barre = el("div", { class: "barre-partenaires" }, [el("div", { class: "groupe-choix" }, choix.map(function (x) {
+        return el("button", { type: "button", class: "puce-choix" + (fa === x[0] ? " actif" : ""), "aria-pressed": fa === x[0] ? "true" : "false",
+          onclick: function () { S.filtreAnnee = x[0]; dessiner(); } }, [x[1], el("em", { text: String(nbA(x[0])) })]);
+      }))]);
+      if (fa !== "tout") tri = tri.filter(function (c) { return (anneeAffaire(c) || "en-cours") === fa; });
+    }
     var nom = el("input", { type: "text", placeholder: pm ? "+ Nouveau prospect (nom de l'entreprise)" : r.champs ? "+ Nouvelle affaire (nom de l'investisseur)" : "+ Nouveau client ou prospect", "aria-label": "Nom du client" });
     var ajout = el("form", { class: "ajout" }, [nom]);
     ajout.addEventListener("submit", function (ev) {
@@ -2668,11 +2681,44 @@
       el("div", { class: "entete" }, [el("h2", { text: r.titre_clients || "Clients et suivis" }), el("p", { class: "aside", text: clients.length + (clients.length > 1 ? " fiches" : " fiche") })]),
       pm ? tableauDeBordPartenaires(a, clients) : pipe,
       pm ? el("div", { class: "liste-part-titre" }, [el("h3", { text: "Tous les partenaires" }), filtreGm ? el("button", { type: "button", class: "puce-choix actif", onclick: function () { voirListe({}); } }, [filtreGm, el("em", { text: "×" })]) : null]) : null,
-      barre, pm ? ajout : null, liste, pm ? null : ajout, panneau
+      barre, pm ? ajout : null, liste, pm ? null : ajout, panneau // barre : filtres partenaires (Harnes) ou années (Berkay)
     ]);
   }
 
   // Tableau façon tableur pour les projets à colonnes propres (Berkay) : une ligne par affaire, totaux en pied.
+  function anneeAffaire(c) {
+    var d = c.donnees || {}, per = "", act = S.activites.filter(function (x) { return x.id === c.activite_id; })[0];
+    (reglages(act).champs || []).forEach(function (ch) { if (/p[ée]riode/i.test(ch.label || "") && d[ch.cle]) per = String(d[ch.cle]); });
+    var m = String(per || d.date_acte || d.date_compromis || "").match(/20\d\d/);
+    return m ? m[0] : null;
+  }
+  // La facture d'une affaire : rattachée par client_id, ou retrouvée par le nom dans l'objet (factures venues de Tiime)
+  function factureAffaire(a, c) {
+    var fs = facturesDe(a).filter(function (f) { return f.statut !== "annulee" && ttc(f) > 0; });
+    var norm = function (t) { return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/[^a-z]+/).filter(function (x) { return x.length > 3; }); };
+    var communs = ["commission", "apporteur", "affaire", "affaires", "immeuble", "vente", "client", "facture"];
+    var mots = norm(c.nom).filter(function (m) { return communs.indexOf(m) < 0; });
+    // Noms écrits un peu différemment selon les documents (Trutchev / Truhtchev) : 2 lettres d'écart tolérées
+    var proche = function (x, y) {
+      if (x === y) return true;
+      if (Math.abs(x.length - y.length) > 2 || Math.min(x.length, y.length) < 5) return false;
+      var d = []; for (var i = 0; i <= x.length; i++) { d[i] = [i]; for (var j = 1; j <= y.length; j++) d[i][j] = i ? Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1)) : j; }
+      return d[x.length][y.length] <= 2;
+    };
+    return fs.filter(function (f) { return f.client_id === c.id; })[0]
+      || fs.filter(function (f) { return !f.client_id && norm(f.objet).some(function (w) { return mots.some(function (m) { return proche(m, w); }); }); })[0] || null;
+  }
+  function celluleFacture(a, c) {
+    var f = factureAffaire(a, c);
+    if (f) return el("td", { class: "facture-affaire" }, [el("a", { href: "#" + a.id + "/factures", class: "puce" + (f.statut === "payee" ? " gagne" : ""),
+      onclick: function (ev) { ev.stopPropagation(); S.factureOuverte = f.id; }, text: "n° " + f.numero + " · " + (STATUTS_FACTURE[f.statut] || f.statut).toLowerCase() })]);
+    if (estAbandonne(c)) return el("td", { text: "" });
+    return el("td", { class: "facture-affaire" }, [el("button", { type: "button", class: "btn-contour petit", text: "Lancer la facture", onclick: function (ev) {
+      ev.stopPropagation();
+      var t = totalClient(a, c);
+      ouvrirFacturation(a, { affaire: c.nom, client_id: c.id, montant: t ? Math.round(t / 1.2 * 100) / 100 : null });
+    } })]);
+  }
   function tableauAffaires(a, clients, etapes) {
     var r = reglages(a);
     var visibles = (r.champs || []).filter(function (ch) { return ch.colonne !== false; });
@@ -2683,7 +2729,8 @@
       if (ch.cle === "pack" && v) return el("td", {}, [el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[v] || a.couleur), text: v })]);
       return el("td", { class: ch.type === "euros" ? "nb" : "", text: ch.type === "euros" ? argent(+v) : (v || "–") });
     };
-    var nbCol = 4 + visibles.length + (r.total ? 1 : 0);
+    var avecFacture = !!FACTURATION[a.id];
+    var nbCol = 4 + visibles.length + (r.total ? 1 : 0) + (avecFacture ? 1 : 0);
     var textes = visibles.filter(function (ch) { return ch.type !== "euros" && ch.type !== "date"; }),
         euros = visibles.filter(function (ch) { return ch.type === "euros"; }),
         dates = visibles.filter(function (ch) { return ch.type === "date"; });
@@ -2699,6 +2746,7 @@
         euros.map(function (ch) { return cellule(ch, c); }),
         r.total ? [el("td", { class: "nb total", text: argent(totalClient(a, c)) })] : [],
         dates.map(function (ch) { return cellule(ch, c); }),
+        avecFacture ? [celluleFacture(a, c)] : [],
         [(function () {
           var j = c.prochaine_action_le ? joursDepuis(lireJour(c.prochaine_action_le)) : null;
           return el("td", { class: "suite" + (j != null && j < 0 ? " retard" : j === 0 ? " auj" : ""), title: c.prochaine_action || "",
@@ -2713,13 +2761,14 @@
         [el("td", { class: "nb", text: argent(somme(function (c) { return c.montant; })) })],
         euros.map(function (ch) { return el("td", { class: "nb", text: argent(somme(function (c) { return valeurChamp(c, ch.cle); })) }); }),
         r.total ? [el("td", { class: "nb total", text: argent(somme(function (c) { return totalClient(a, c); })) })] : [],
-        dates.map(function () { return el("td"); }), [el("td")]));
+        dates.map(function () { return el("td"); }), avecFacture ? [el("td")] : [], [el("td")]));
     var tete = el("tr", {}, [el("th", { scope: "col", text: estPartenaires(a) ? "Partenaire" : "Client" }), el("th", { scope: "col", text: "Étape" })]
       .concat(textes.map(function (ch) { return el("th", { scope: "col", text: ch.label }); }),
         [el("th", { scope: "col", class: "nb", text: r.libelle_montant || "Montant" })],
         euros.map(function (ch) { return el("th", { scope: "col", class: "nb", text: ch.label }); }),
         r.total ? [el("th", { scope: "col", class: "nb total", text: r.total.label })] : [],
         dates.map(function (ch) { return el("th", { scope: "col", text: ch.label.replace(/ signé le$/, "") }); }),
+        avecFacture ? [el("th", { scope: "col", text: "Facture" })] : [],
         [el("th", { scope: "col", text: r.libelle_relance || "Relance" })]));
     return el("div", { class: "tableau-defile", style: "--c:" + a.couleur }, [el("table", { class: "affaires" }, [el("thead", {}, [tete]), el("tbody", {}, corps), el("tfoot", {}, [pied])])]);
   }
@@ -3093,8 +3142,9 @@
       pm ? null : contact, el("div", { class: "rangee" }, [action, actionLe]), notes,
       el("div", { class: "rangee" }, [
         el("button", { type: "submit", class: "btn-plein", text: "Enregistrer" }),
-        r.factures ? el("button", { type: "button", class: "btn-texte", text: "Créer la facture", onclick: function () {
+        r.factures ? el("button", { type: "button", class: "btn-texte", text: FACTURATION[a.id] ? "Lancer la facture" : "Créer la facture", onclick: function () {
           var montant = r.total ? totalClient(a, c) : null;
+          if (FACTURATION[a.id]) { ouvrirFacturation(a, { affaire: c.nom, client_id: c.id, montant: montant ? Math.round(montant / 1.2 * 100) / 100 : null }); return; }
           creerFacture(a, { client_id: c.id, objet: (r.total ? "Commission d'apport d'affaires – " : "Commission – ") + c.nom, montant_ht: montant || null });
         } }) : null,
         el("button", { type: "button", class: "btn-texte", text: "En faire une tâche", onclick: function () {
@@ -3765,8 +3815,18 @@
     for (var i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
     return URL.createObjectURL(new Blob([oct], { type: "application/pdf" }));
   }
+  // Relit Tiime (fonction facturer > sync-tiime) puis la table factures : au plus une fois toutes les 10 minutes sans clic
+  function relireTiime(aLaMain) {
+    if (!aLaMain && (S.tiimeLu && Date.now() - S.tiimeLu < 600000)) return Promise.resolve();
+    S.tiimeLu = Date.now();
+    return appelFacturer({ action: "synchro" }).then(function () { return db.from("factures").select("*"); }).then(function (r) {
+      if (r && r.data) { S.factures = r.data; dessiner(); }
+      if (aLaMain) signaler("Factures relues dans Tiime");
+    }).catch(function (e) { if (aLaMain) signaler("Tiime non relu : " + e.message); });
+  }
   var dlgFacture = null;
-  function ouvrirFacturation(a) {
+  function ouvrirFacturation(a, pre) {
+    pre = pre || {};
     var mod = modeleFacturation(a);
     if (!mod) return;
     if (!dlgFacture) {
@@ -3804,6 +3864,8 @@
     cObjet.addEventListener("input", function () { auto.objet = false; });
     cLigne.addEventListener("input", function () { auto.ligne = false; });
     cAffaire.addEventListener("input", majAuto); cMois.addEventListener("input", majAuto);
+    if (pre.affaire) cAffaire.value = pre.affaire;
+    if (pre.montant) cMontant.value = pre.montant.toFixed(2);
     majAuto();
     var corps = el("div", { class: "facturation-corps" });
     var titre = el("b", { text: "Nouvelle facture " + a.nom });
@@ -3838,7 +3900,7 @@
         el("div", { class: "rangee champs" }, [
           el("label", {}, [el("span", { text: "Montant HT €" }), cMontant]),
           el("label", {}, [el("span", { text: "Date d'émission" }), cDate])]),
-        el("p", { class: "vide", text: mod.tva + ". Client, adresse, IBAN et mentions repris de la dernière facture dans Tiime." }),
+        el("p", { class: "vide", text: (pre.montant ? "Montant HT calculé depuis la commission TTC de l'affaire : à vérifier. " : "") + mod.tva + ". Client, adresse, IBAN et mentions repris de la dernière facture dans Tiime." }),
         info,
         el("footer", { class: "redaction-pied" }, [
           el("button", { type: "button", class: "btn-contour", text: "Annuler", onclick: abandonner }),
@@ -3869,7 +3931,7 @@
       };
       valider.onclick = function () {
         valider.disabled = true; corriger.disabled = true; valider.textContent = "Validation…";
-        appelFacturer({ action: "valider", id: brouillon }).then(function (v) {
+        appelFacturer({ action: "valider", id: brouillon, client_id: pre.client_id || null }).then(function (v) {
           brouillon = null; dlg.quitter = fermer;
           if (v.ligne) { S.factures = S.factures.filter(function (x) { return x.id !== v.ligne.id; }); S.factures.unshift(v.ligne); dessiner(); }
           etapeFinale(v);
@@ -3938,6 +4000,7 @@
     return el("details", { class: "facturation-reglages" }, [el("summary", { text: "Modèle du mail d'envoi" }), form]);
   }
   function sectionFactures(a) {
+    if (FACTURATION[a.id]) relireTiime(false);
     var liste = facturesDe(a).sort(function (x, y) {
       var ordre = { "a-emettre": 0, "emise": 1, "payee": 2, "annulee": 3 };
       return (ordre[x.statut] - ordre[y.statut]) || String(y.emise_le || "").localeCompare(String(x.emise_le || "")) || String(y.numero || "").localeCompare(String(x.numero || ""));
@@ -3970,7 +4033,9 @@
     ])]) : el("p", { class: "vide", text: "Aucune facture pour l'instant." });
     return el("section", { class: "section", id: "s-factures" }, [
       el("div", { class: "entete" }, [el("h2", { text: FACTURATION[a.id] ? "Facturation" : "Factures" }),
-        FACTURATION[a.id] ? el("button", { type: "button", class: "btn-plein", text: "Faire une facture", onclick: function () { ouvrirFacturation(a); } })
+        FACTURATION[a.id] ? el("div", { class: "rangee entete-boutons" }, [
+          el("button", { type: "button", class: "btn-contour", text: "Relire Tiime", onclick: function () { relireTiime(true); } }),
+          el("button", { type: "button", class: "btn-plein", text: "Faire une facture", onclick: function () { ouvrirFacturation(a); } })])
           : el("p", { class: "aside", text: "prochain numéro : " + numeroSuivant() })]),
       el("div", { class: "resume-factures" }, [
         el("div", {}, [el("span", { class: "etiquette", text: "À émettre" }), el("b", { text: argent(r.aEmettre) })]),

@@ -1876,11 +1876,18 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .agx { --g: 64px; --bleu: #2f6fdb; position: relative; display: grid; grid-template-columns: 268px minmax(0, 1fr); margin: 14px 0 0;
   height: calc(100vh - var(--haut-nav, 48px) - 40px); min-height: 600px; background: var(--blanc); border: 1px solid var(--filet); border-radius: 16px; overflow: hidden;
   box-shadow: 0 1px 2px rgb(15 15 15 / .04), 0 18px 40px -28px rgb(15 15 15 / .25); }
+/* Page Agenda : l'agenda remplit l'écran, la page ne défile pas (le panneau de gauche reste en place) */
+@media (min-width: 901px) {
+  main#app.page-agenda { padding-bottom: 0; }
+  main#app.page-agenda .agx { height: calc(100dvh - var(--haut-nav, 48px) - 28px); min-height: 520px; margin-bottom: 14px; }
+}
 .agx-projet { height: calc(100vh - var(--haut-nav, 48px) - 170px); min-height: 560px; margin-top: 4px; }
 .section-agenda { padding-top: 14px; }
 
 /* Panneau de gauche */
-.agx-cote { display: grid; align-content: start; gap: 22px; padding: 16px 14px 24px; background: var(--cote); border-right: 1px solid var(--filet); overflow-y: auto; scrollbar-width: thin; min-height: 0; }
+.agx-cote { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 22px; padding: 16px 14px 24px; background: var(--cote); border-right: 1px solid var(--filet); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; min-width: 0; min-height: 0; }
+/* Une seule colonne de la largeur du panneau : un titre ou un nom d'agenda long est coupé (…), jamais le mini-calendrier */
+.agx-cote > *, .agx-groupe > *, .agx-avenir > * { min-width: 0; }
 .agx-nouveau { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 42px; font-size: 13.5px; border-radius: 11px; }
 .agx-nouveau span { font-size: 18px; font-weight: 400; line-height: 1; margin-top: -2px; }
 .agx-nouveau[disabled] { opacity: .45; cursor: not-allowed; transform: none; }

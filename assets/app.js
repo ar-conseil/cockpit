@@ -2651,6 +2651,7 @@
       ]);
     }
     if (!pm && r.champs && FACTURATION[a.id]) {
+      relireTiime(false); // la colonne Facture suit Tiime
       // Berkay : une année par affaire (période, sinon date de l'acte ou du compromis) ; sans date = affaire en cours
       var annees = Array.from(new Set(tri.map(anneeAffaire).filter(Boolean))).sort();
       var fa = S.filtreAnnee || "tout";
@@ -3814,6 +3815,15 @@
     for (var i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
     return URL.createObjectURL(new Blob([oct], { type: "application/pdf" }));
   }
+  // Relit Tiime (fonction facturer > sync-tiime) puis la table factures : au plus une fois toutes les 10 minutes sans clic
+  function relireTiime(aLaMain) {
+    if (!aLaMain && (S.tiimeLu && Date.now() - S.tiimeLu < 600000)) return Promise.resolve();
+    S.tiimeLu = Date.now();
+    return appelFacturer({ action: "synchro" }).then(function () { return db.from("factures").select("*"); }).then(function (r) {
+      if (r && r.data) { S.factures = r.data; dessiner(); }
+      if (aLaMain) signaler("Factures relues dans Tiime");
+    }).catch(function (e) { if (aLaMain) signaler("Tiime non relu : " + e.message); });
+  }
   var dlgFacture = null;
   function ouvrirFacturation(a, pre) {
     pre = pre || {};
@@ -3990,6 +4000,7 @@
     return el("details", { class: "facturation-reglages" }, [el("summary", { text: "Modèle du mail d'envoi" }), form]);
   }
   function sectionFactures(a) {
+    if (FACTURATION[a.id]) relireTiime(false);
     var liste = facturesDe(a).sort(function (x, y) {
       var ordre = { "a-emettre": 0, "emise": 1, "payee": 2, "annulee": 3 };
       return (ordre[x.statut] - ordre[y.statut]) || String(y.emise_le || "").localeCompare(String(x.emise_le || "")) || String(y.numero || "").localeCompare(String(x.numero || ""));
@@ -4022,7 +4033,9 @@
     ])]) : el("p", { class: "vide", text: "Aucune facture pour l'instant." });
     return el("section", { class: "section", id: "s-factures" }, [
       el("div", { class: "entete" }, [el("h2", { text: FACTURATION[a.id] ? "Facturation" : "Factures" }),
-        FACTURATION[a.id] ? el("button", { type: "button", class: "btn-plein", text: "Faire une facture", onclick: function () { ouvrirFacturation(a); } })
+        FACTURATION[a.id] ? el("div", { class: "rangee entete-boutons" }, [
+          el("button", { type: "button", class: "btn-contour", text: "Relire Tiime", onclick: function () { relireTiime(true); } }),
+          el("button", { type: "button", class: "btn-plein", text: "Faire une facture", onclick: function () { ouvrirFacturation(a); } })])
           : el("p", { class: "aside", text: "prochain numéro : " + numeroSuivant() })]),
       el("div", { class: "resume-factures" }, [
         el("div", {}, [el("span", { class: "etiquette", text: "À émettre" }), el("b", { text: argent(r.aEmettre) })]),

@@ -2317,3 +2317,5 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .affaires td.facture-affaire { white-space: nowrap; }
 .affaires td.facture-affaire .btn-contour { height: 26px; padding: 0 10px; font-size: 12.5px; }
 .affaires td.facture-affaire a.puce { text-decoration: none; }
+.entete .entete-boutons { margin-left: auto; gap: 8px; }
+.entete .entete-boutons .btn-plein { margin-left: 0; }

@@ -16,13 +16,13 @@ export async function jetonTiime(db: any): Promise<string> {
       if (j.refresh_token && j.refresh_token !== renouv) await db.rpc("tiime_jeton_poser", { jeton: j.refresh_token });
       return j.access_token;
     }
-    throw new Error(`connexion Tiime expirée (${j.error_description || j.error || r.status}) : relancer outils/tiime.sh sur le Mac`);
+    throw new Error(`connexion Tiime expirée (${j.error_description || j.error || r.status}) : refaire la liaison Tiime`);
   }
-  if (!Deno.env.get("TIIME_EMAIL") || !Deno.env.get("TIIME_MOT_DE_PASSE")) throw new Error("Tiime pas encore relié : lancer outils/tiime.sh sur le Mac");
+  if (!Deno.env.get("TIIME_EMAIL") || !Deno.env.get("TIIME_MOT_DE_PASSE")) throw new Error("Tiime pas encore relié (voir la section Facturation du CLAUDE.md)");
   const r = await fetch(AUTH, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ grant_type: "password", client_id: TIIME_CLIENT, audience: "https://chronos/", scope: "openid email",
       username: Deno.env.get("TIIME_EMAIL"), password: Deno.env.get("TIIME_MOT_DE_PASSE") }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`connexion Tiime : ${j.error_description || j.error || r.status}${j.error === "mfa_required" ? " (lancer outils/tiime.sh sur le Mac)" : ""}`);
+  if (!r.ok) throw new Error(`connexion Tiime : ${j.error_description || j.error || r.status}${j.error === "mfa_required" ? " (refaire la liaison Tiime)" : ""}`);
   return j.access_token as string;
 }

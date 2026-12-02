@@ -9,11 +9,13 @@
 //  { action: "valider", id }                          -> la facture reçoit son numéro définitif + PDF
 //  { action: "pdf", id }                              -> PDF (base64)
 //  { action: "supprimer", id }                        -> supprime un BROUILLON (jamais une facture validée)
+//  { action: "relier", code, verifier }              -> relie le cockpit à Tiime (code obtenu dans apps.tiime.fr, connexion déjà faite
+//                                                        avec la double authentification) : jeton de renouvellement gardé dans Vault
 //  { action: "synchro" }                              -> lance sync-tiime tout de suite et renvoie son bilan
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { proprietaire } from "../_partage/acces.ts";
-import { jetonTiime } from "../_partage/tiime.ts";
+import { jetonTiime, TIIME_CLIENT } from "../_partage/tiime.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -85,6 +87,17 @@ Deno.serve(async (req) => {
         headers: { "x-cle-synchro": Deno.env.get("CLE_SYNCHRO") ?? "", "Content-Type": "application/json" }, body: "{}" });
       const j = await r.json().catch(() => ({ erreur: `sync-tiime : HTTP ${r.status}` }));
       return json(j, r.ok ? 200 : 502);
+    }
+    if (b.action === "relier") {
+      const r = await fetch("https://auth0.tiime.fr/oauth/token", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grant_type: "authorization_code", client_id: TIIME_CLIENT, code: String(b.code ?? ""),
+          code_verifier: String(b.verifier ?? ""), redirect_uri: "https://apps.tiime.fr/auth-callback" }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ erreur: `Tiime : ${j.error_description || j.error || r.status}` }, 502);
+      if (!j.refresh_token) return json({ erreur: "Tiime n'a pas donné de connexion durable (pas de jeton de renouvellement)" }, 502);
+      const { error } = await db.rpc("tiime_jeton_poser", { jeton: j.refresh_token });
+      if (error) return json({ erreur: error.message }, 500);
+      return json({ ok: true, expire_dans: j.expires_in ?? null });
     }
     const t = tiime(await jetonTiime(db));
     switch (b.action) {

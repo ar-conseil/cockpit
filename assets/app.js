@@ -1900,14 +1900,15 @@
     var objetOrigine = d.objet || (m && m.objet) || "";
     var objetInitial = mode === "repondre" || mode === "repondre_tous" ? (/^\s*(re|rép|réf)\s*:/i.test(objetOrigine) ? objetOrigine : "Re: " + objetOrigine)
       : mode === "transferer" ? (/^\s*(tr|fwd?)\s*:/i.test(objetOrigine) ? objetOrigine : "Tr : " + objetOrigine) : mode === "brouillon" ? objetOrigine : o.objet || "";
-    var champ = function (val, place, label) { return el("input", { type: "text", value: val, placeholder: place, "aria-label": label, list: "redaction-contacts", autocomplete: "off" }); };
+    var champ = function (val, place, label) { return el("input", { type: "text", value: val, placeholder: place, "aria-label": label, autocomplete: "off", spellcheck: "false",
+      autocapitalize: "off", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false" }); };
     var a = champ(versA.join(", "), "Destinataires (séparés par une virgule)", "À");
     var cc = champ(versCc.join(", "), "Copie", "Cc"), cci = champ("", "Copie cachée", "Cci");
     var objet = el("input", { type: "text", value: objetInitial, placeholder: "Objet", "aria-label": "Objet" });
     var texte = el("textarea", { rows: "12", placeholder: "Ton message… (la signature de la boîte est ajoutée automatiquement)", "aria-label": "Message" });
     if (mode === "brouillon") texte.value = d.texte || "";
     if (mode === "nouveau" && o.texte) texte.value = o.texte;
-    var contacts = el("datalist", { id: "redaction-contacts" }), info = el("p", { class: "redaction-info" });
+    var info = el("p", { class: "redaction-info" });
     var pieces = (o.pieces || []).slice(), listePieces = el("ul", { class: "redaction-pieces" });
     var fichier = el("input", { type: "file", multiple: true, hidden: true, onchange: function () { ajouterFichiers(fichier.files); fichier.value = ""; } });
     var brouillonId = null, pret = Promise.resolve(), change = false;
@@ -1940,21 +1941,9 @@
       });
     }
     rendrePieces();
-    var minuterie = null;
-    [a, cc, cci].forEach(function (c) {
-      c.addEventListener("input", function () {
-        clearTimeout(minuterie);
-        var q = c.value.split(",").pop().trim();
-        if (q.length < 2) return;
-        minuterie = setTimeout(function () {
-          db.rpc("contacts_mail", { q: q, n: 8 }).then(function (r) {
-            contacts.textContent = "";
-            var avant = c.value.split(",").slice(0, -1).map(function (x) { return x.trim(); }).filter(Boolean);
-            (r.data || []).forEach(function (x) { contacts.appendChild(el("option", { value: avant.concat([x.email]).join(", "), text: x.nom || x.email })); });
-          });
-        }, 160);
-      });
-    });
+    // Suggestions sous À, Cc et Cci : tous les contacts, quelle que soit la boîte choisie dans « De »
+    [a, cc, cci].forEach(function (c) { suggestionsDestinataires(c, function () { return courriels(a.value + "," + cc.value + "," + cci.value).concat(moi); }); });
+    carnetAdresses();   // prépare (ou rafraîchit) le carnet pendant que la fenêtre s'ouvre
     var corps = function (action) {
       return { action: action, boite: de.value, mode: mode === "brouillon" ? "nouveau" : mode, origine: m && mode !== "nouveau" && mode !== "brouillon" ? m.ref.id : null,
         dossier: m ? m.dossier : "", a: a.value, cc: cc.value, cci: cci.value, objet: objet.value, texte: texte.value,
@@ -2008,7 +1997,7 @@
         el("button", { type: "button", class: "btn-texte redaction-voir-cc", text: "Cc / Cci", onclick: function (ev) { lignesCc.hidden = !lignesCc.hidden; ev.currentTarget.blur(); if (!lignesCc.hidden) cc.focus(); } })]),
       lignesCc,
       el("label", { class: "redaction-champ" }, [el("span", { text: "Objet" }), objet]),
-      texte, listePieces, contacts, info, fichier,
+      texte, listePieces, info, fichier,
       el("footer", { class: "redaction-pied" }, [
         el("button", { type: "button", class: "btn-contour", text: "Joindre un fichier", onclick: function () { fichier.click(); } }),
         el("span", { class: "redaction-espace" }), garder, envoyer])
@@ -4385,6 +4374,102 @@
     });
     ul.hidden = !rdvInvites.sugg.length;
   }
+  // ---------- Suggestions d'adresses dans les champs À, Cc et Cci (2 décembre 2026) ----------
+  // Sources réunies : le carnet de toutes les boîtes (personnes écrites et reçues, fonction messagerie « contacts », gardé sur l'appareil
+  // 12 h), les fiches clients et partenaires, les invités des rendez-vous, les membres, les mails déjà affichés et les expéditeurs triés.
+  var CLE_CARNET = "cockpit-carnet-v1", CARNET = null, carnetEnCours = null;
+  function carnetAdresses() {
+    if (!CARNET) { try { CARNET = JSON.parse(localStorage.getItem(CLE_CARNET) || "null"); } catch (e) { CARNET = null; } }
+    var frais = CARNET && CARNET.le > Date.now() - 12 * 3600e3;
+    if (!frais && !carnetEnCours) {
+      carnetEnCours = appelMessagerie({ action: "contacts" }).then(function (r) {
+        CARNET = { le: Date.now(), contacts: (r.contacts || []).map(function (x) { return [x.nom || "", x.email, x.n || 1]; }) };
+        try { localStorage.setItem(CLE_CARNET, JSON.stringify(CARNET)); } catch (e) { /* stockage plein : gardé en mémoire */ }
+      }).catch(function () { /* pas de carnet : les autres sources restent */ }).then(function () { carnetEnCours = null; });
+    }
+    return carnetEnCours || Promise.resolve();
+  }
+  function contactsPour(q, exclus) {
+    var mots = normeTexte(q).split(" ").filter(Boolean), vus = {}, l = [];
+    if (!mots.length) return l;
+    var ajoute = function (nom, email, poids) {
+      email = String(email || "").trim().toLowerCase(); nom = String(nom || "").replace(/^["']+|["']+$/g, "").trim();
+      if (!EMAIL_OK.test(email) || exclus.indexOf(email) >= 0) return;
+      if (nom.indexOf("@") >= 0 || nom.toLowerCase() === email) nom = "";
+      var x = vus[email];
+      if (x) { x.poids += poids; if (!x.nom && nom) x.nom = nom; return; }
+      var cible = normeTexte(nom + " " + email);
+      if (!mots.every(function (m) { return cible.indexOf(m) >= 0; })) return;
+      // Un nom ou une adresse qui COMMENCE par ce qui est tapé passe devant
+      var mots2 = " " + cible.replace(/[@._\-]/g, " ");
+      var debut = mots.every(function (m) { return mots2.indexOf(" " + m) >= 0; }) ? 1 : 0;
+      vus[email] = { nom: nom, email: email, poids: poids, debut: debut }; l.push(vus[email]);
+    };
+    ((CARNET && CARNET.contacts) || []).forEach(function (x) { ajoute(x[0], x[1], x[2]); });
+    contactsLocaux(q).forEach(function (x) { ajoute(x.nom, x.email, 4 + x.poids); });
+    Object.keys(LISTES).forEach(function (k) {
+      ((LISTES[k] && LISTES[k].mails) || []).forEach(function (m) {
+        [m.de, m.a].forEach(function (t) {
+          String(t || "").split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).forEach(function (bout) {
+            var e = courriels(bout)[0]; if (e) ajoute(bout.replace(/<[^>]*>/, "").trim(), e, 1);
+          });
+        });
+      });
+    });
+    return l.sort(function (x, y) { return (y.debut - x.debut) || (y.poids - x.poids) || x.email.localeCompare(y.email); });
+  }
+  function suggestionsDestinataires(champ, exclus) {
+    var liste = el("ul", { class: "rdv-suggestions redaction-sugg", role: "listbox", hidden: true }), sugg = [], index = -1, minuterie = null, demande = 0;
+    var morceau = function () { return champ.value.split(/[,;]/).pop().trim(); };
+    var fermer = function () { sugg = []; index = -1; liste.hidden = true; liste.textContent = ""; champ.setAttribute("aria-expanded", "false"); };
+    var montrer = function () {
+      if (!liste.parentNode && champ.parentNode) champ.parentNode.appendChild(liste);
+      liste.textContent = "";
+      sugg.forEach(function (x, i) {
+        liste.appendChild(el("li", { role: "option", "aria-selected": i === index ? "true" : "false", class: "sugg-contact",
+          onmousedown: function (ev) { ev.preventDefault(); choisir(x); } }, [el("b", { text: x.nom || x.email }), el("span", { text: x.nom ? x.email : "" })]));
+      });
+      liste.hidden = !sugg.length; champ.setAttribute("aria-expanded", sugg.length ? "true" : "false");
+      var actif = liste.children[index]; if (actif && actif.scrollIntoView) actif.scrollIntoView({ block: "nearest" });
+    };
+    var choisir = function (x) {
+      var avant = champ.value.split(/[,;]/).slice(0, -1).map(function (t) { return t.trim(); }).filter(Boolean);
+      champ.value = avant.concat([x.email]).join(", ") + ", ";
+      fermer(); champ.focus();
+      if (champ.form) champ.form.dispatchEvent(new Event("input"));   // le message est marqué comme modifié
+    };
+    var chercher = function () {
+      var q = morceau(), n = ++demande;
+      if (!q) { fermer(); return; }
+      var maj = function (plus) {
+        if (n !== demande) return;
+        var ex = exclus(), l = contactsPour(q, ex), vus = {};
+        l.forEach(function (x) { vus[x.email] = true; });
+        (plus || []).forEach(function (x) {
+          var e = String(x.email || "").toLowerCase();
+          if (!vus[e] && EMAIL_OK.test(e) && ex.indexOf(e) < 0) { vus[e] = true; l.push({ nom: x.nom || "", email: e }); }
+        });
+        sugg = l.slice(0, 8); index = sugg.length ? 0 : -1; montrer();
+      };
+      maj();   // tout de suite avec ce qui est déjà sur l'appareil
+      clearTimeout(minuterie);
+      if (q.length < 2) return;
+      minuterie = setTimeout(function () {
+        carnetAdresses().then(function () { if (morceau() === q) maj(); });
+        if (!S.invite) db.rpc("contacts_mail", { q: q, n: 8 }).then(function (r) { if (morceau() === q) maj(r.data || []); }, function () { /* hors ligne */ });
+      }, 180);
+    };
+    champ.addEventListener("input", chercher);
+    champ.addEventListener("blur", function () { setTimeout(fermer, 120); });
+    champ.addEventListener("keydown", function (ev) {
+      if (!sugg.length || liste.hidden) return;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault(); index = (index + (ev.key === "ArrowDown" ? 1 : -1) + sugg.length) % sugg.length; montrer();
+      } else if ((ev.key === "Enter" || ev.key === "Tab") && index >= 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey) {
+        ev.preventDefault(); choisir(sugg[index]);
+      } else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fermer(); }
+    });
+  }
   // Carnet d'adresses tiré de ce qui est déjà chargé : contacts des fiches clients et partenaires, invités des rendez-vous passés,
   // membres de l'espace partagé. Complété par les expéditeurs des mails (contacts_mail), qui ne couvrent que 60 jours.
   function contactsLocaux(q) {
@@ -5893,7 +5978,7 @@
             el("button", { type: "button", class: "btn-contour", text: "Relire maintenant", onclick: function () { document.getElementById("btn-synchro").click(); } })),
           ligneReglage("Mémoire de l'appareil", "Le cockpit garde une copie des données et des listes de mails pour s'ouvrir vite. À vider si quelque chose semble figé.",
             el("button", { type: "button", class: "btn-contour", text: "Vider et recharger", onclick: function () {
-              try { localStorage.removeItem(CLE_CACHE); localStorage.removeItem("cockpit-mails-v1"); } catch (e) { /* rien */ }
+              try { localStorage.removeItem(CLE_CACHE); localStorage.removeItem("cockpit-mails-v1"); localStorage.removeItem(CLE_CARNET); } catch (e) { /* rien */ }
               afficheDepuisCache = false; location.reload();
             } })),
           ligneReglage("Session", "Ferme le cockpit sur cet appareil. Il faudra te reconnecter.",
@@ -6429,7 +6514,7 @@
       message.textContent = r.error ? r.error.message : "Un e-mail de réinitialisation vient d'être envoyé.";
     });
   });
-  document.getElementById("deconnexion").addEventListener("click", function () { try { localStorage.removeItem(CLE_CACHE); } catch (e) { /* rien */ } afficheDepuisCache = false; db.auth.signOut(); });
+  document.getElementById("deconnexion").addEventListener("click", function () { try { localStorage.removeItem(CLE_CACHE); localStorage.removeItem(CLE_CARNET); } catch (e) { /* rien */ } afficheDepuisCache = false; db.auth.signOut(); });
 
   if (!CFG.url || !CFG.cle || !window.supabase) {
     ecranConnexion.hidden = false;

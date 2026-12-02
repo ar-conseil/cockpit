@@ -2312,3 +2312,8 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .facturation-reglages label span { font-size: 12.5px; color: var(--encre-3); }
 @media (max-width: 640px) { .facturation-pdf { height: 60dvh; } .facturation .redaction-champ { grid-template-columns: 84px minmax(0, 1fr); } }
 .hs-fiche .aide-champ { margin: 6px 0 0; font-size: 12.5px; color: var(--encre-3); }
+
+/* Berkay : colonne Facture du tableau des affaires (Lancer la facture / n° et statut) */
+.affaires td.facture-affaire { white-space: nowrap; }
+.affaires td.facture-affaire .btn-contour { height: 26px; padding: 0 10px; font-size: 12.5px; }
+.affaires td.facture-affaire a.puce { text-decoration: none; }

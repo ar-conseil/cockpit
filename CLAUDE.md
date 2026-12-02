@@ -264,6 +264,10 @@ PATCH title, emission_date et lines (la ligne garde son id et exige `line_amount
 `valider` = PATCH de la facture entière avec status `saved` et `number_template` (comme le bouton Valider de Tiime) ; Tiime numérote.
 La ligne est écrite dans `factures` (sync-tiime la retrouve par son numéro). `supprimer` ne touche qu'un brouillon.
 Tiime ignore le paramètre de tri : la fonction trie elle-même par numéro.
+Connexion à Tiime (`_partage/tiime.ts`, pour facturer et sync-tiime) : le compte d'Antonin a la double authentification, donc pas de
+connexion par mot de passe seul. `outils/tiime.sh` (Terminal du Mac) fait la connexion avec le code reçu et garde le jeton de
+renouvellement chiffré dans Vault (`tiime_jeton_poser` / `tiime_jeton_lire`, service_role seulement), remplacé quand Tiime en donne un nouveau.
+Message « connexion Tiime expirée » : relancer `outils/tiime.sh`.
 Suivi des affaires (2 décembre 2026) : sur `#berkay/clients`, colonne « Facture » (`celluleFacture`) : facture trouvée (`factureAffaire` :
 client_id, sinon nom du client dans l'objet, à 2 lettres près) ou bouton « Lancer la facture » (montant = total commission TTC / 1,2 en HT,
 `ouvrirFacturation(a, { affaire, client_id, montant })`). Pastilles d'année (`anneeAffaire` : champ « Période », sinon dates d'acte ou de compromis).

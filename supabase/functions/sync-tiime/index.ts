@@ -1,9 +1,9 @@
 // Factures Tiime d'AR Conseil -> table factures du cockpit (Berkay, Wealthy), toutes les heures par pg_cron.
-// Connexion avec les identifiants Tiime d'Antonin, rangés dans les secrets TIIME_EMAIL / TIIME_MOT_DE_PASSE
-// (posés par outils/tiime.sh, jamais écrits dans un fichier). Lecture seule côté Tiime.
+// Connexion par _partage/tiime.ts (relié une fois par outils/tiime.sh, double authentification comprise). Lecture seule côté Tiime.
 //  POST {}                 -> synchronise
 //  POST { apercu: true }   -> ne modifie rien, renvoie la forme des données (pour vérifier la lecture)
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { jetonTiime } from "../_partage/tiime.ts";
 
 const CLE_SYNCHRO = Deno.env.get("CLE_SYNCHRO") ?? "";
 const SOCIETE = Deno.env.get("TIIME_SOCIETE") || "539843"; // AR CONSEIL
@@ -11,17 +11,6 @@ const API = "https://chronos-api.tiime-apps.com/v1";
 const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json" } });
 // Statut : on ne revient jamais en arrière (une facture annulée ou payée dans le cockpit le reste)
 const RANG: Record<string, number> = { "a-emettre": 0, "emise": 1, "payee": 2, "annulee": 3 };
-
-async function connexion() {
-  const r = await fetch("https://auth0.tiime.fr/oauth/token", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ grant_type: "password", client_id: "iEbsbe3o66gcTBfGRa012kj1Rb6vjAND", audience: "https://chronos/",
-      scope: "openid email", username: Deno.env.get("TIIME_EMAIL"), password: Deno.env.get("TIIME_MOT_DE_PASSE") }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`connexion Tiime : ${j.error_description || j.error || r.status}`);
-  return j.access_token as string;
-}
 
 // deno-lint-ignore no-explicit-any
 async function factures(jeton: string): Promise<any[]> {
@@ -45,17 +34,16 @@ const champ = (o: any, ...cles: string[]) => { for (const k of cles) { const v =
 
 Deno.serve(async (req) => {
   if (!(CLE_SYNCHRO && req.headers.get("x-cle-synchro") === CLE_SYNCHRO)) return json({ erreur: "non autorisé" }, 401);
-  if (!Deno.env.get("TIIME_EMAIL") || !Deno.env.get("TIIME_MOT_DE_PASSE")) return json({ erreur: "identifiants Tiime manquants (outils/tiime.sh)" }, 400);
   const corps = await req.json().catch(() => ({}));
   try {
-    const liste = await factures(await connexion());
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const liste = await factures(await jetonTiime(db));
     if (corps.apercu) {
       const f = liste[0] ?? {};
       return json({ ok: true, nombre: liste.length, cles: Object.keys(f), exemple: {
         numero: champ(f, "compiled_number", "number"), date: champ(f, "emission_date", "date"), client: champ(f, "client_name", "client.name"),
         statut: champ(f, "status"), type: champ(f, "type", "document_type"), ttc: champ(f, "total_including_taxes", "total_amount") } });
     }
-    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
     const { data: existantes } = await db.from("factures").select("id, numero, activite_id, statut, payee_le");
     const { data: clients } = await db.from("clients").select("id, nom, activite_id").in("activite_id", ["berkay", "wealthy"]);
     let crees = 0, maj = 0, ignorees = 0;

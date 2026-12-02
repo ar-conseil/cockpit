@@ -2623,16 +2623,22 @@
       var dx = x.prochaine_action_le || "9999", dy = y.prochaine_action_le || "9999";
       return dx < dy ? -1 : dx > dy ? 1 : x.nom.localeCompare(y.nom);
     });
-    var pm = estPartenaires(a), barre = null, vuePart = "liste"; // tableau par étape retiré le 01/12/2026 (jugé peu clair)
+    var pm = estPartenaires(a), barre = null, vuePart = "liste", filtreGm = ""; // tableau par étape retiré le 01/12/2026 (jugé peu clair)
     if (pm) {
       var filtre = S.filtrePart || "tous", nature = S.filtreNature || "", aRelancer = !!S.filtreRelance;
       var nbs = { tous: tri.length, partenaires: tri.filter(estSigne).length, prospects: tri.filter(function (c) { return !estSigne(c) && !estAbandonne(c); }).length,
         financier: tri.filter(function (c) { return natureDe(c) === "financier"; }).length, services: tri.filter(function (c) { return natureDe(c) === "services"; }).length,
         relance: tri.filter(estARelancer).length };
+      var fm = S.filtreMatch || "";
       tri = tri.filter(function (c) {
+        var p = presencePartenaire(c);
         return (filtre === "partenaires" ? estSigne(c) : filtre === "prospects" ? !estSigne(c) && !estAbandonne(c) : true)
-          && (!nature || natureDe(c) === nature) && (!aRelancer || estARelancer(c));
+          && (!nature || natureDe(c) === nature) && (!aRelancer || estARelancer(c))
+          && (!fm || (estSigne(c) && p && p.match && (fm === "inscrits" ? p.places_prochain > 0 : fm === "a-inviter" ? p.dans_appli && !p.places_prochain : p.dans_appli === false)))
+          && (!S.filtreRenouv || aRenouveler(c)) && (!S.filtreCp || (estSigne(c) && cpRestantes(c) > 0));
       });
+      filtreGm = fm === "inscrits" ? "Inscrits au prochain match" : fm === "a-inviter" ? "À inviter au prochain match" : fm === "hors" ? "Sans compte dans l'appli"
+        : S.filtreRenouv ? "Renouvellements à faire" : S.filtreCp ? "Contreparties à livrer" : "";
       var bouton = function (cle, libelle, actif, clic) { return el("button", { type: "button", class: "puce-choix" + (actif ? " actif" : ""), "aria-pressed": actif ? "true" : "false", onclick: clic }, [libelle, nbs[cle] != null ? el("em", { text: String(nbs[cle]) }) : null]); };
       barre = el("div", { class: "barre-partenaires" }, [
         el("div", { class: "groupe-choix" }, [["tous", "Tous"], ["partenaires", "Partenaires"], ["prospects", "Prospects"]].map(function (x) {
@@ -2660,7 +2666,9 @@
     if (pm && S.ouvert) { var co = clients.filter(function (c) { return c.id === S.ouvert; })[0]; if (co) panneau = panneauPartenaire(co, etapes, a); }
     return el("section", { class: "section", id: "s-clients" }, [
       el("div", { class: "entete" }, [el("h2", { text: r.titre_clients || "Clients et suivis" }), el("p", { class: "aside", text: clients.length + (clients.length > 1 ? " fiches" : " fiche") })]),
-      pm ? bandeauPartenaires(a, clients) : pipe, barre, pm ? ajout : null, liste, pm ? null : ajout, panneau
+      pm ? tableauDeBordPartenaires(a, clients) : pipe,
+      pm ? el("div", { class: "liste-part-titre" }, [el("h3", { text: "Tous les partenaires" }), filtreGm ? el("button", { type: "button", class: "puce-choix actif", onclick: function () { voirListe({}); } }, [filtreGm, el("em", { text: "×" })]) : null]) : null,
+      barre, pm ? ajout : null, liste, pm ? null : ajout, panneau
     ]);
   }
 
@@ -2768,29 +2776,145 @@
   }
   // Présence au prochain match et comptes dans l'appli du club (données posées par sync-harnes dans donnees.appli)
   function presencePartenaire(c) { var p = (c.donnees || {}).appli; return p && typeof p === "object" ? p : null; }
-  function bandeauPartenaires(a, clients) {
-    var auj = isoJour(new Date()), dans60 = isoJour(new Date(Date.now() + 60 * JOUR));
+  // ---------- Tableau de bord du manager général (Harnes, 2 décembre 2026) : remplace le bandeau « À faire » ----------
+  // Quatre blocs lisibles d'un coup d'œil : prochain match, saison en euros, ce qui est à faire (relances, renouvellements,
+  // contreparties), répartition par pack. Chaque bloc filtre la liste en dessous d'un clic.
+  function voirListe(maj) {
+    S.filtrePart = "tous"; S.filtreNature = ""; S.filtreRelance = false; S.filtreMatch = ""; S.filtreRenouv = false; S.filtreCp = false;
+    Object.assign(S, maj); dessiner();
+    var l = app.querySelector(".liste-part-titre"); if (l) l.scrollIntoView({ block: "start", behavior: mouvementReduit ? "auto" : "smooth" });
+  }
+  function aRenouveler(c) {
+    var d = c.donnees || {}, fin = d.cloture, lim = isoJour(new Date(Date.now() + 120 * JOUR));
+    return estSigne(c) && (d.saison_suivante == null || d.saison_suivante === "") && (!fin || fin <= lim);
+  }
+  function cpRestantes(c) { var cp = (c.donnees || {}).contreparties; return Array.isArray(cp) ? cp.filter(function (x) { return !x.fait; }).length : 0; }
+  function nomMatch(n) { return String(n || "").replace(/^.*?\bHVB\s*vs\s*/i, "HVB – ").replace(/\s+/g, " ").trim(); }
+  function tableauDeBordPartenaires(a, clients) {
+    var euros = function (v) { return fmtN.format(Math.round(v || 0)) + " €"; };
+    var auj = isoJour(new Date());
     var actifs = clients.filter(function (c) { return !estAbandonne(c); });
-    var relances = actifs.filter(function (c) { return c.prochaine_action_le && c.prochaine_action_le <= auj; });
-    var fins = actifs.filter(function (c) { var f = (c.donnees || {}).cloture; return estSigne(c) && f && f >= auj && f <= dans60; });
-    var absents = actifs.filter(function (c) { var p = presencePartenaire(c); return estSigne(c) && p && p.match && !p.places_prochain; });
-    var groupe = function (titre, cls, cs, detail) {
-      if (!cs.length) return null;
-      return el("div", { class: "a-faire-groupe " + cls }, [
-        el("p", { class: "a-faire-titre" }, [el("b", { text: String(cs.length) }), " " + titre]),
-        el("ul", {}, cs.slice(0, 6).map(function (c) {
-          return el("li", {}, [el("button", { type: "button", onclick: function () { S.ouvert = c.id; S.ongletPart = "infos"; dessiner(); } }, [el("span", { text: c.nom }), el("small", { text: detail(c) })])]);
-        }).concat(cs.length > 6 ? [el("li", { class: "plus", text: "et " + (cs.length - 6) + " autres" })] : []))
+    var signes = actifs.filter(estSigne), prospects = actifs.filter(function (c) { return !estSigne(c); });
+    var somme = function (cs, f) { return cs.reduce(function (s, c) { return s + (+(f ? f(c) : c.montant) || 0); }, 0); };
+
+    // 1. Prochain match (appli du club)
+    var avecMatch = signes.filter(function (c) { var p = presencePartenaire(c); return p && p.match; });
+    var ref = avecMatch.map(presencePartenaire)[0];
+    var match = null;
+    if (ref) {
+      var inscrits = avecMatch.filter(function (c) { return presencePartenaire(c).places_prochain > 0; });
+      var aInviter = avecMatch.filter(function (c) { var p = presencePartenaire(c); return p.dans_appli && !p.places_prochain; });
+      var horsAppli = avecMatch.filter(function (c) { return presencePartenaire(c).dans_appli === false; });
+      var places = somme(inscrits, function (c) { return presencePartenaire(c).places_prochain; });
+      // Heure de Billetweb sans fuseau = heure de Paris telle quelle ; avec fuseau, affichée à l'heure de Paris
+      var naif = ref.debut && !/(Z|[+-]\d\d:?\d\d)$/.test(ref.debut), tz = naif ? "UTC" : "Europe/Paris";
+      var debut = ref.debut ? new Date(Date.parse(naif ? ref.debut.replace(" ", "T") + "Z" : ref.debut)) : null;
+      var jour = debut ? fmt(debut, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: tz }).split("/") : null;
+      var j = jour ? joursDepuis(new Date(+jour[2], +jour[1] - 1, +jour[0])) : null;
+      var part = avecMatch.length ? inscrits.length / avecMatch.length : 0;
+      var ligneStat = function (n, libelle, cls, clic) {
+        return el("button", { type: "button", class: "gm-stat " + cls, onclick: clic, disabled: n ? null : true }, [el("b", { text: String(n) }), el("span", { text: libelle })]);
+      };
+      match = el("section", { class: "gm-bloc gm-match" }, [
+        el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Prochain match à domicile" }),
+          j != null ? el("span", { class: "gm-compte" + (j <= 3 ? " proche" : ""), text: j <= 0 ? "Aujourd'hui" : "J-" + j }) : null]),
+        el("h3", { class: "gm-match-nom", text: nomMatch(ref.match) }),
+        debut ? el("p", { class: "gm-match-date", text: fmt(debut, { weekday: "long", day: "numeric", month: "long", timeZone: tz }) + " · " + fmt(debut, { hour: "2-digit", minute: "2-digit", timeZone: tz }).replace(":", " h ").replace(/ h 00$/, " h") }) : null,
+        el("div", { class: "gm-jauge-ligne" }, [
+          el("p", { class: "gm-gros" }, [el("b", { text: String(inscrits.length) }), el("span", { text: " / " + avecMatch.length + " partenaires inscrits" })]),
+          places ? el("p", { class: "gm-sous", text: places + (places > 1 ? " places VIP réservées" : " place VIP réservée") }) : null]),
+        el("div", { class: "gm-jauge", role: "img", "aria-label": Math.round(part * 100) + " % des partenaires inscrits" }, [el("i", { style: "width:" + Math.max(part ? 3 : 0, part * 100) + "%" })]),
+        el("div", { class: "gm-stats" }, [
+          ligneStat(inscrits.length, "inscrits", "ok", function () { voirListe({ filtreMatch: "inscrits" }); }),
+          ligneStat(aInviter.length, "à inviter (compte dans l'appli, pas de place)", "attention", function () { voirListe({ filtreMatch: "a-inviter" }); }),
+          ligneStat(horsAppli.length, "sans compte dans l'appli", "neutre", function () { voirListe({ filtreMatch: "hors" }); })])
+      ]);
+    } else {
+      match = el("section", { class: "gm-bloc gm-match vide-bloc" }, [el("p", { class: "etiquette", text: "Prochain match à domicile" }),
+        el("p", { class: "vide", text: "Les inscriptions des partenaires arrivent de l'appli du club au prochain passage de la synchro." })]);
+    }
+
+    // 2. La saison en euros
+    var total = somme(signes), srv = somme(signes.filter(function (c) { return natureDe(c) === "services"; })),
+        mixte = somme(signes.filter(function (c) { return natureDe(c) === "mixte"; })), fin = total - srv - mixte;
+    var facture = somme(signes.filter(function (c) { return /factur|encaiss/i.test(c.etape || ""); })), encaisse = somme(signes.filter(function (c) { return /encaiss/i.test(c.etape || ""); }));
+    var precedente = somme(signes, function (c) { return (c.donnees || {}).saison_precedente; });
+    var evol = precedente ? Math.round((total - precedente) / precedente * 100) : null;
+    var pipe = somme(prospects);
+    var seg = function (v, cls, titre) { return v > 0 ? el("i", { class: cls, style: "flex:" + v, title: titre + " : " + euros(v) }) : null; };
+    var chiffre = function (lib, val, sous, cls) { return el("div", { class: "gm-chiffre" + (cls ? " " + cls : "") }, [el("span", { class: "gm-lib", text: lib }), el("b", { text: val }), sous ? el("small", { text: sous }) : null]); };
+    var saison = el("section", { class: "gm-bloc gm-saison" }, [
+      el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Saison 2026-2027" }),
+        evol != null ? el("span", { class: "gm-evol " + (evol >= 0 ? "hausse" : "baisse"), text: (evol >= 0 ? "+" : "") + evol + " % sur 2025-2026" }) : null]),
+      el("p", { class: "gm-gros" }, [el("b", { text: euros(total) }), el("span", { text: " signés · " + signes.length + (signes.length > 1 ? " partenaires" : " partenaire") })]),
+      total ? el("div", { class: "gm-repart" }, [seg(fin, "fin", "Financier"), seg(mixte, "mix", "Mixte"), seg(srv, "srv", "Services")]) : null,
+      total ? el("ul", { class: "gm-legende" }, [
+        el("li", {}, [el("i", { class: "fin" }), "Financier ", el("b", { text: euros(fin) })]),
+        mixte ? el("li", {}, [el("i", { class: "mix" }), "Mixte ", el("b", { text: euros(mixte) })]) : null,
+        el("li", {}, [el("i", { class: "srv" }), "Services ", el("b", { text: euros(srv) })])]) : null,
+      el("div", { class: "gm-chiffres" }, [
+        chiffre("Facturé", euros(facture), total ? Math.round(facture / total * 100) + " % du signé" : null),
+        chiffre("Encaissé", euros(encaisse), total ? Math.round(encaisse / total * 100) + " % du signé" : null, facture > encaisse ? "" : "ok"),
+        chiffre("Reste à encaisser", euros(total - encaisse), null, total - encaisse > 0 ? "attention" : "ok"),
+        chiffre("En discussion", pipe ? euros(pipe) : String(prospects.length), prospects.length + (prospects.length > 1 ? " prospects" : " prospect"))])
+    ]);
+
+    // 3. À faire cette semaine
+    var relances = actifs.filter(estARelancer).sort(function (x, y) {
+      var dx = x.prochaine_action_le || "0000", dy = y.prochaine_action_le || "0000"; return dx < dy ? -1 : dx > dy ? 1 : (+y.montant || 0) - (+x.montant || 0);
+    });
+    var renouv = signes.filter(aRenouveler).sort(function (x, y) { return (+y.montant || 0) - (+x.montant || 0); });
+    var cps = signes.filter(function (c) { return cpRestantes(c) > 0; }).sort(function (x, y) { return cpRestantes(y) - cpRestantes(x); });
+    var nbCp = signes.reduce(function (s, c) { var cp = (c.donnees || {}).contreparties; return s + (Array.isArray(cp) ? cp.length : 0); }, 0);
+    var nbCpFaites = nbCp - signes.reduce(function (s, c) { return s + cpRestantes(c); }, 0);
+    var ouvrir = function (c, onglet) { return function () { S.ouvert = c.id; S.ongletPart = onglet || "infos"; dessiner(); }; };
+    var colonne = function (titre, n, sousTitre, cs, detail, voirTout, onglet, vide) {
+      return el("section", { class: "gm-bloc gm-col" }, [
+        el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: titre }), el("span", { class: "gm-nb" + (n ? " actif" : ""), text: String(n) })]),
+        sousTitre ? el("p", { class: "gm-col-sous", text: sousTitre }) : null,
+        cs.length ? el("ul", { class: "gm-liste" }, cs.slice(0, 5).map(function (c) {
+          var dt = detail(c);
+          return el("li", {}, [el("button", { type: "button", onclick: ouvrir(c, onglet) }, [el("span", { class: "gm-nom", text: c.nom }), el("small", { class: dt.cls || "", text: dt.texte })])]);
+        })) : el("p", { class: "gm-rien", text: vide }),
+        cs.length > 5 ? el("button", { type: "button", class: "gm-tout", text: "Voir les " + cs.length, onclick: voirTout }) : null
       ]);
     };
-    var groupes = [
-      groupe(relances.length > 1 ? "relances à faire" : "relance à faire", "relance", relances, function (c) { return (c.prochaine_action || "Relancer") + " · " + quand(lireJour(c.prochaine_action_le)); }),
-      groupe(absents.length > 1 ? "partenaires sans place au prochain match" : "partenaire sans place au prochain match", "absent", absents, function (c) { return presencePartenaire(c).dans_appli === false ? "pas de compte dans l'appli du club" : "pas encore inscrit"; }),
-      groupe(fins.length > 1 ? "contrats qui se terminent" : "contrat qui se termine", "fin", fins, function (c) { return "fin le " + fmt(lireJour(c.donnees.cloture), { day: "numeric", month: "long" }); })
-    ].filter(Boolean);
-    // « Sans nouvelles depuis 30 jours » retiré (Antonin, 01/12 : inutile). Rien d'urgent : pas de bandeau du tout.
-    if (!groupes.length) return null;
-    return el("div", { class: "a-faire-partenaires", style: "--c:" + a.couleur }, [el("p", { class: "etiquette", text: "À faire" }), el("div", { class: "a-faire-grille" }, groupes)]);
+    var colRelances = colonne("Relances", relances.length, null, relances, function (c) {
+      if (jamaisContacte(c)) return { texte: "Premier contact à faire", cls: "a-faire" };
+      var jj = joursDepuis(lireJour(c.prochaine_action_le));
+      return { texte: (c.prochaine_action || "Relancer") + " · " + (jj < 0 ? "en retard de " + (-jj) + " j" : "aujourd'hui"), cls: jj < 0 ? "retard" : "" };
+    }, function () { voirListe({ filtreRelance: true }); }, "historique", "Personne à relancer aujourd'hui.");
+    var montantSuivant = somme(signes, function (c) { return (c.donnees || {}).saison_suivante; });
+    var colRenouv = colonne("Renouvellements 2027-2028", renouv.length,
+      montantSuivant ? euros(montantSuivant) + " déjà prévus sur " + euros(total) + " (" + Math.round(montantSuivant / (total || 1) * 100) + " %)" : "Aucun montant 2027-2028 noté pour l'instant",
+      renouv, function (c) {
+        var f = (c.donnees || {}).cloture;
+        return { texte: (c.montant ? euros(+c.montant) + " · " : "") + (f ? (f < auj ? "contrat terminé le " : "fin le ") + fmt(lireJour(f), { day: "numeric", month: "short" }) : "à négocier"), cls: f && f < auj ? "retard" : "" };
+      }, function () { voirListe({ filtreRenouv: true }); }, "infos", "Tous les renouvellements sont engagés.");
+    var colCp = colonne("Contreparties à livrer", signes.reduce(function (s, c) { return s + cpRestantes(c); }, 0),
+      nbCp ? nbCpFaites + " livrées sur " + nbCp + " promises" : "Note les contreparties promises dans chaque fiche",
+      cps, function (c) { var n = cpRestantes(c); return { texte: n + (n > 1 ? " restent à livrer" : " reste à livrer") }; },
+      function () { voirListe({ filtreCp: true }); }, "contreparties", nbCp ? "Tout est livré." : "Rien de noté pour l'instant.");
+
+    // 4. Répartition par pack
+    var packs = {};
+    signes.forEach(function (c) { var k = (c.donnees || {}).pack || "Sans pack"; packs[k] = packs[k] || { n: 0, v: 0 }; packs[k].n++; packs[k].v += +c.montant || 0; });
+    var ordre = Object.keys(COULEURS_PACK).concat(Object.keys(packs).filter(function (k) { return !COULEURS_PACK[k]; })).filter(function (k) { return packs[k]; });
+    var maxPack = Math.max.apply(null, ordre.map(function (k) { return packs[k].v; }).concat([1]));
+    var repart = ordre.length ? el("section", { class: "gm-bloc gm-packs" }, [
+      el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Par pack" })]),
+      el("ul", { class: "gm-barres" }, ordre.map(function (k) {
+        return el("li", {}, [el("span", { class: "gm-pack-nom" }, [el("i", { style: "background:" + (COULEURS_PACK[k] || "var(--encre-3)") }), k]),
+          el("span", { class: "gm-barre" }, [el("i", { style: "width:" + Math.max(2, packs[k].v / maxPack * 100) + "%;background:" + (COULEURS_PACK[k] || "var(--encre-3)") })]),
+          el("span", { class: "gm-pack-n", text: packs[k].n }), el("b", { text: euros(packs[k].v) })]);
+      }))
+    ]) : null;
+
+    return el("div", { class: "gm", style: "--c:" + a.couleur }, [
+      el("div", { class: "gm-haut" }, [match, saison]),
+      el("div", { class: "gm-bas" }, [colRelances, colRenouv, colCp]),
+      repart
+    ]);
   }
   // Nature du partenariat : argent versé (financier), prestations ou produits fournis au club (services), ou les deux
   var NATURES = { financier: "Financier", services: "Services", mixte: "Mixte" };
@@ -3044,7 +3168,7 @@
   // ---------- Fiche partenaire (Harnes) : pack, saisons, avantages, contacts et entreprise, tout se modifie ici ----------
   var COULEURS_PACK = { "Bronze": "#b0784a", "Argent": "#8e99a6", "Or": "#c9a227", "Platine": "#5f7386", "À la carte": "#d01818", "Parrainage de match": "#0e0e0f" };
   var AVANTAGES_PARTENAIRE = ["Visibilité terrain", "Communication digitale", "Places VIP", "Animation de match"];
-  var CHAMPS_PARTENAIRE = ["pack", "nature", "avantages", "cloture", "saison_precedente", "saison_suivante", "description", "contacts", "entreprise"];
+  var CHAMPS_PARTENAIRE = ["pack", "nature", "avantages", "cloture", "saison_precedente", "saison_suivante", "description", "contacts", "entreprise", "appli_nom"];
   function editeurPartenaire(c, a, montant) {
     var d = c.donnees || {};
     var packs = Object.keys(COULEURS_PACK);
@@ -3087,6 +3211,12 @@
     var champE = function (cle, ph) { return el("input", { type: "text", value: ent[cle] || "", placeholder: ph, "aria-label": ph }); };
     var entNom = champE("nom", "Raison sociale"), entVille = champE("ville", "Ville"), entSite = champE("site", "Site internet"), entTel = champE("tel", "Téléphone");
     var description = el("textarea", { rows: "2", placeholder: "Contrat et contreparties (ce qui a été promis)", "aria-label": "Contrat et contreparties" }); description.value = d.description || "";
+    // Lien avec l'appli du club : automatique par le nom ; sinon on choisit l'entreprise parmi celles que la synchro n'a pas reconnues
+    var club = (a.reglages || {}).appli_club || {}, p = presencePartenaire(c);
+    var choixAppli = (club.sans_fiche || []).slice();
+    if (d.appli_nom && choixAppli.indexOf(d.appli_nom) < 0) choixAppli.unshift(d.appli_nom);
+    var lienAppli = (choixAppli.length || d.appli_nom) && !(p && p.dans_appli && !d.appli_nom) ? el("select", { "aria-label": "Entreprise dans l'appli du club" },
+      [el("option", { value: "", text: "Pas encore reliée à l'appli du club" })].concat(choixAppli.map(function (n) { return el("option", { value: n, selected: n === d.appli_nom, text: n }); }))) : null;
     var bloc = el("div", { class: "hs-fiche", style: "--c:" + a.couleur }, [
       el("div", { class: "hs-tete" }, [pastille, pack, nature, el("label", { class: "hs-meta" }, ["Fin du contrat ", cloture])]),
       saisons,
@@ -3094,6 +3224,8 @@
       el("div", {}, [el("p", { class: "etiquette", text: "Contacts" }), corpsContacts,
         el("button", { type: "button", class: "btn-texte", text: "+ Ajouter un contact", onclick: function () { ligneContact({}); } })]),
       el("div", {}, [el("p", { class: "etiquette", text: "Entreprise" }), el("div", { class: "rangee entreprise" }, [entNom, entVille, entSite, entTel])]),
+      lienAppli ? el("div", {}, [el("p", { class: "etiquette", text: "Nom dans l'appli du club" }), lienAppli,
+        el("p", { class: "aide-champ", text: "Si le nom diffère de celui de l'appli : choisis-la ici, ses inscriptions aux matchs apparaîtront au prochain passage de la synchro." })]) : null,
       description
     ]);
     var nombreOuNul = function (i) { return i.value === "" ? null : +i.value; };
@@ -3111,6 +3243,7 @@
       var e = { nom: entNom.value.trim() || null, ville: entVille.value.trim() || null, site: entSite.value.trim() || null, tel: entTel.value.trim() || null };
       donnees.entreprise = e.nom || e.ville || e.site || e.tel ? e : null;
       donnees.description = description.value.trim() || null;
+      if (lienAppli) donnees.appli_nom = lienAppli.value || null;
     } };
   }
 

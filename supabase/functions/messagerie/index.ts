@@ -10,6 +10,8 @@
 //  { action: "deplacer", boite, id, vers, dossier? }     -> vers un autre dossier (identifiant donné par « dossiers »)
 //  { action: "envoyer" | "brouillon", boite, mode, origine?, a, cc?, cci?, objet, texte, pieces?, brouillon_id? }
 //       mode : nouveau | repondre | repondre_tous | transferer ; pièces : [{ nom, type, contenu (base64) }] ; signature de la boîte ajoutée.
+//       Transfert : le mail d'origine part en entier (en-tête, texte, images intégrées, pièces jointes) ; garder? = noms des pièces
+//       d'origine laissées dans la fenêtre. reprise? = brouillon repris : ses pièces jointes repartent avec lui.
 //       Envoi seulement sur clic d'Antonin. Rien n'est jamais effacé définitivement (corbeille, récupérable).
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -47,7 +49,8 @@ async function appel(jeton: string, url: string, init: RequestInit = {}, entetes
 }
 
 // ---------- Message MIME (Gmail et Harnes) : texte, HTML, pièces jointes ----------
-type PieceJointe = { nom: string; type: string; octets: Uint8Array };
+// cid : image intégrée au texte du mail d'origine (citée ou transférée), gardée à sa place dans le HTML
+type PieceJointe = { nom: string; type: string; octets: Uint8Array; cid?: string };
 function mime(o: { de: string; nomDe?: string; a: string[]; cc: string[]; objet: string; texte: string; html: string | null; pieces: PieceJointe[];
   enReponse?: { messageId: string; references: string } | null }) {
   const id = crypto.randomUUID(), alt = "alt-" + id, mix = "mix-" + id;
@@ -56,25 +59,40 @@ function mime(o: { de: string; nomDe?: string; a: string[]; cc: string[]; objet:
     ? [`Content-Type: multipart/alternative; boundary="${alt}"`, "", `--${alt}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
       enc(o.texte), `--${alt}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", enc(o.html), `--${alt}--`]
     : ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", enc(o.texte)];
+  // Images intégrées (cid:) : regroupées avec le HTML (multipart/related) pour s'afficher dans le texte, pas en pièces jointes
+  const integrees = o.html ? o.pieces.filter((p) => p.cid) : [], jointes = o.pieces.filter((p) => !integrees.includes(p));
+  const rel = "rel-" + id;
+  const corpsComplet = !integrees.length ? corps : [`Content-Type: multipart/related; boundary="${rel}"`, "", `--${rel}`, ...corps, "",
+    ...integrees.flatMap((p) => [`--${rel}`, `Content-Type: ${p.type || "application/octet-stream"}; name="${enteteUtf8(p.nom)}"`,
+      `Content-Disposition: inline; filename="${enteteUtf8(p.nom)}"`, `Content-ID: <${p.cid}>`, "Content-Transfer-Encoding: base64", "", lignes76(b64(p.octets))]),
+    `--${rel}--`];
   const tete = [`From: ${enteteUtf8(o.nomDe || "Antonin Rouzier")} <${o.de}>`, `To: ${o.a.join(", ")}`, ...(o.cc.length ? [`Cc: ${o.cc.join(", ")}`] : []),
     `Subject: ${enteteUtf8(o.objet)}`, `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@${o.de.split("@")[1]}>`,
     ...(o.enReponse?.messageId ? [`In-Reply-To: ${o.enReponse.messageId}`, `References: ${[o.enReponse.references, o.enReponse.messageId].filter(Boolean).join(" ")}`] : []),
     "MIME-Version: 1.0"];
-  if (!o.pieces.length) return [...tete, ...corps, ""].join("\r\n");
-  return [...tete, `Content-Type: multipart/mixed; boundary="${mix}"`, "", `--${mix}`, ...corps, "",
-    ...o.pieces.flatMap((p) => [`--${mix}`, `Content-Type: ${p.type || "application/octet-stream"}; name="${enteteUtf8(p.nom)}"`,
+  if (!jointes.length) return [...tete, ...corpsComplet, ""].join("\r\n");
+  return [...tete, `Content-Type: multipart/mixed; boundary="${mix}"`, "", `--${mix}`, ...corpsComplet, "",
+    ...jointes.flatMap((p) => [`--${mix}`, `Content-Type: ${p.type || "application/octet-stream"}; name="${enteteUtf8(p.nom)}"`,
       `Content-Disposition: attachment; filename="${enteteUtf8(p.nom)}"`, "Content-Transfer-Encoding: base64", "", lignes76(b64(p.octets))]),
     `--${mix}--`, ""].join("\r\n");
 }
+// Texte brut tiré du HTML (mail d'origine sans partie texte : la version texte du transfert ne doit pas être vide)
+const texteDeHtml = (h: string) => entites(String(h ?? "").replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<br\s*\/?>/gi, "\n")
+  .replace(/<\/(p|div|tr|li|h\d)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ")).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+// Pièces du mail d'origine pour un transfert ou une citation : pièces jointes, et images intégrées citées dans le HTML (avec leur cid)
+function piecesOrigine<T extends { nom: string; cid: string | null }>(l: T[], html: string) {
+  return l.filter((x) => !x.cid || x.nom.includes(".") || (html ?? "").includes("cid:" + x.cid))
+    .map((x) => ({ x, cid: x.cid && (html ?? "").includes("cid:" + x.cid) ? x.cid : undefined }));
+}
 // Citation du message d'origine, sous la réponse (Gmail et Harnes ; Outlook la met lui-même)
-function citer(o: { de: string; date: string; texte: string; html: string; objet: string; a: string }, mode: string) {
+function citer(o: { de: string; date: string; texte: string; html: string; objet: string; a: string; cc?: string }, mode: string) {
   const quand = o.date ? new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "full", timeStyle: "short" }).format(new Date(o.date)) : "";
   if (mode === "transferer") {
-    const t = `\n\n---------- Message transféré ----------\nDe : ${o.de}\nDate : ${quand}\nObjet : ${o.objet}\nÀ : ${o.a}\n\n${o.texte}`;
-    const h = `<br><div style="border-top:1px solid #ccc;padding-top:8px;color:#555">---------- Message transféré ----------<br>De : ${echapper(o.de)}<br>Date : ${quand}<br>Objet : ${echapper(o.objet)}<br>À : ${echapper(o.a)}</div><br>${o.html || echapper(o.texte).replace(/\n/g, "<br>")}`;
+    const t = `\n\n---------- Message transféré ----------\nDe : ${o.de}\nDate : ${quand}\nObjet : ${o.objet}\nÀ : ${o.a}${o.cc ? `\nCc : ${o.cc}` : ""}\n\n${o.texte || texteDeHtml(o.html)}`;
+    const h = `<br><div style="border-top:1px solid #ccc;padding-top:8px;color:#555">---------- Message transféré ----------<br>De : ${echapper(o.de)}<br>Date : ${quand}<br>Objet : ${echapper(o.objet)}<br>À : ${echapper(o.a)}${o.cc ? `<br>Cc : ${echapper(o.cc)}` : ""}</div><br>${o.html || echapper(o.texte).replace(/\n/g, "<br>")}`;
     return { t, h };
   }
-  const t = `\n\nLe ${quand}, ${o.de} a écrit :\n${o.texte.split("\n").map((l) => "> " + l).join("\n")}`;
+  const t = `\n\nLe ${quand}, ${o.de} a écrit :\n${(o.texte || texteDeHtml(o.html)).split("\n").map((l) => "> " + l).join("\n")}`;
   const h = `<br><div style="color:#555">Le ${quand}, ${echapper(o.de)} a écrit :</div><blockquote style="margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex">${o.html || echapper(o.texte).replace(/\n/g, "<br>")}</blockquote>`;
   return { t, h };
 }
@@ -162,9 +180,9 @@ function gmail(c: Compte, jeton: string) {
     async origine(id: string) {
       const { d, h, p } = await lireBrut(id);
       const pieces: PieceJointe[] = [];
-      for (const x of p.pieces.filter((y: any) => !y.cid || y.nom.includes("."))) {
+      for (const { x, cid } of piecesOrigine<any>(p.pieces, p.html)) {
         const data = x.donnees ?? (await g(`/messages/${id}/attachments/${x.piece}`)).data;
-        pieces.push({ nom: x.nom, type: x.type, octets: deB64(data) });
+        pieces.push({ nom: x.nom, type: x.type, octets: deB64(data), cid });
       }
       return { de: h("from"), a: h("to"), cc: h("cc"), date: new Date(+d.internalDate).toISOString(), objet: h("subject"), texte: p.texte || "", html: p.html || "",
         messageId: h("message-id"), references: h("references"), fil: d.threadId, pieces };
@@ -179,6 +197,11 @@ function gmail(c: Compte, jeton: string) {
       const r = brouillonId ? await g(`/drafts/${brouillonId}`, { method: "PUT", body: JSON.stringify({ message }) })
         : await g("/drafts", { method: "POST", body: JSON.stringify({ message }) });
       return r.id as string;
+    },
+    // Pièces jointes d'un brouillon déjà enregistré (reprise : elles repartent avec le message)
+    async piecesBrouillon(brouillonId: string) {
+      const d = await g(`/drafts/${brouillonId}?format=minimal`);
+      return d.message?.id ? (await this.origine(d.message.id)).pieces.filter((p: PieceJointe) => !p.cid) : [];
     },
     async brouillonDe(id: string) {   // identifiant du brouillon Gmail d'un message du dossier Brouillons
       const l = await g(`/drafts?maxResults=100`);
@@ -260,7 +283,7 @@ function outlook(c: Compte, jeton: string) {
     deplacer: (id: string, vers: string) => o(`/messages/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify({ destinationId: vers }) }),
     // Écrire : brouillon Outlook (réponse, réponse à tous, transfert ou nouveau) complété, puis envoyé si demandé
     async ecrire(e: { mode: string; origine: string | null; a: string[]; cc: string[]; cci: string[]; objet: string; html: string; pieces: PieceJointe[];
-      brouillonId: string | null }, envoyer: boolean) {
+      brouillonId: string | null; garder: string[] | null }, envoyer: boolean) {
       let id = e.brouillonId, avant = "";
       if (!id && e.origine && e.mode !== "nouveau") {
         const action = e.mode === "repondre_tous" ? "createReplyAll" : e.mode === "transferer" ? "createForward" : "createReply";
@@ -278,6 +301,12 @@ function outlook(c: Compte, jeton: string) {
         : avant ? (/<body[^>]*>/i.test(avant) ? avant.replace(/<body[^>]*>/i, (x) => `${x}${notre}<br>`) : `${notre}<br>${avant}`) : notre;
       await o(`/messages/${encodeURIComponent(id!)}`, { method: "PATCH", body: JSON.stringify({ subject: e.objet, toRecipients: dest(e.a), ccRecipients: dest(e.cc),
         bccRecipients: dest(e.cci), body: { contentType: "html", content: contenu } }) });
+      // Pièces du mail transféré (Outlook les met d'office) ou du brouillon repris : celles retirées dans la fenêtre sont enlevées
+      if (e.garder && (e.brouillonId || e.mode === "transferer")) {
+        const l = (await o(`/messages/${encodeURIComponent(id!)}/attachments?$select=id,name,isInline`).catch(() => ({}))).value ?? [];
+        for (const x of l) if (!x.isInline && !e.garder.includes(x.name) && !e.pieces.some((p) => p.nom === x.name))
+          await o(`/messages/${encodeURIComponent(id!)}/attachments/${encodeURIComponent(x.id)}`, { method: "DELETE" }).catch(() => null);
+      }
       const deja = e.brouillonId ? new Set(((await o(`/messages/${encodeURIComponent(id!)}/attachments?$select=name`).catch(() => ({}))).value ?? []).map((x: any) => x.name)) : new Set();
       for (const p of e.pieces.filter((x) => !deja.has(x.nom))) await o(`/messages/${encodeURIComponent(id!)}/attachments`, { method: "POST", body: JSON.stringify({
         "@odata.type": "#microsoft.graph.fileAttachment", name: p.nom, contentType: p.type || "application/octet-stream", contentBytes: b64(p.octets) }) });
@@ -390,7 +419,7 @@ const boiteImap = (acc: Acces) => ({
     const a = analyser(brut);
     return { de: enTete(a.h["from"] ?? ""), a: enTete(a.h["to"] ?? ""), cc: enTete(a.h["cc"] ?? ""), date: dateImap(date) ?? "", objet: enTete(a.h["subject"] ?? ""),
       texte: a.texte, html: a.html, messageId: a.h["message-id"] ?? "", references: a.h["references"] ?? "",
-      pieces: a.pieces.filter((p) => !p.cid || p.nom.includes(".")).map((p) => ({ nom: p.nom, type: p.type, octets: p.octets })) };
+      pieces: piecesOrigine(a.pieces, a.html).map(({ x, cid }) => ({ nom: x.nom, type: x.type, octets: x.octets, cid })) };
   }),
   ranger: (id: string, quoi: string, dossier: string) => ionos(acc, async (x) => {
     const t = await trouver(x, id, dossier, true);
@@ -434,15 +463,22 @@ async function ecrire(db: any, b: any, envoyer: boolean, ctx: Contexte) {
   const htmlSigne = (await messageHtml(db, boite, texteSigne)) ?? `<div style="font-family:Arial,sans-serif;font-size:14px">${echapper(texteSigne).replace(/\n/g, "<br>")}</div>`;
   const [genre, ...reste] = String(b.origine ?? "").split(":"), origine = reste.join(":") || null;
   const brouillonId = b.brouillon_id ? String(b.brouillon_id) : null;
+  // garder : noms des pièces du mail transféré (ou du brouillon repris) laissées dans la fenêtre ; absent = toutes
+  const garder: string[] | null = Array.isArray(b.garder) ? b.garder.map(String) : null;
+  const gardees = (l: PieceJointe[]) => l.filter((p) => !garder || garder.includes(p.nom));
+  // Mail d'origine : tout part en transfert (pièces jointes et images intégrées) ; en réponse, seulement les images intégrées à la citation
+  const piecesDe = (o: { pieces: PieceJointe[] } | null) => !o ? [] : mode === "transferer" ? [...gardees(o.pieces.filter((p) => !p.cid)), ...o.pieces.filter((p) => p.cid)]
+    : o.pieces.filter((p) => p.cid);
 
   const acc = ctx.imap[boite];
   if (acc) {
     const harnes = boiteImap(acc);
     const o = origine && mode !== "nouveau" && genre === "ionos" ? await harnes.origine(`ionos:${origine}`, String(b.dossier ?? "")) : null;
     const c = o ? citer(o, mode) : null;
-    const message = mime({ de: boite, nomDe: ctx.nomDe, a, cc, objet, texte: texteSigne + (c?.t ?? ""), html: htmlSigne + (c?.h ?? ""),
-      pieces: [...pieces, ...(mode === "transferer" && o ? o.pieces : [])], enReponse: o && mode !== "transferer" ? { messageId: o.messageId, references: o.references } : null });
     const ancien = brouillonId ? `ionos:${brouillonId.replace(/^ionos:/, "")}` : null;
+    const reprises = b.reprise && ancien ? gardees((await harnes.origine(ancien, String(b.dossier ?? "")).catch(() => ({ pieces: [] as PieceJointe[] }))).pieces.filter((p) => !p.cid)) : [];
+    const message = mime({ de: boite, nomDe: ctx.nomDe, a, cc, objet, texte: texteSigne + (c?.t ?? ""), html: htmlSigne + (c?.h ?? ""),
+      pieces: [...pieces, ...reprises, ...piecesDe(o)], enReponse: o && mode !== "transferer" ? { messageId: o.messageId, references: o.references } : null });
     if (!envoyer) return { brouillon_id: await harnes.ranger_copie(message, "brouillons", ancien) };
     await envoyerSmtp(Deno.env.get("IONOS_SMTP") || "smtp.ionos.fr", boite, acc.mdp, boite, [...a, ...cc, ...cci].map(nue), message);
     await harnes.ranger_copie(message, "envoyes", ancien).catch((e) => console.error("messagerie : copie non rangée", e instanceof Error ? e.message : e));
@@ -455,14 +491,15 @@ async function ecrire(db: any, b: any, envoyer: boolean, ctx: Contexte) {
     const g = gmail(c, jeton);
     const o = origine && mode !== "nouveau" && genre === "gmail" ? await g.origine(origine) : null;
     const ci = o ? citer(o, mode) : null;
+    const reprises = b.reprise && brouillonId ? gardees(await g.piecesBrouillon(brouillonId).catch(() => [])) : [];
     const raw = mime({ de: boite, nomDe: ctx.nomDe, a, cc: [...cc], objet, texte: texteSigne + (ci?.t ?? ""), html: htmlSigne + (ci?.h ?? ""),
-      pieces: [...pieces, ...(mode === "transferer" && o ? o.pieces : [])], enReponse: o && mode !== "transferer" ? { messageId: o.messageId, references: o.references } : null })
+      pieces: [...pieces, ...reprises, ...piecesDe(o)], enReponse: o && mode !== "transferer" ? { messageId: o.messageId, references: o.references } : null })
       .replace(/^(To: .*)$/m, (l) => cci.length ? `${l}\r\nBcc: ${cci.join(", ")}` : l);
     const id = await g.ecrire(raw, o && mode !== "transferer" ? o.fil : null, envoyer, brouillonId);
     return envoyer ? {} : { brouillon_id: id };
   }
   try {
-    const id = await outlook(c, jeton).ecrire({ mode, origine: genre === "outlook" ? origine : null, a, cc, cci, objet, html: htmlSigne, pieces, brouillonId }, envoyer);
+    const id = await outlook(c, jeton).ecrire({ mode, origine: genre === "outlook" ? origine : null, a, cc, cci, objet, html: htmlSigne, pieces, brouillonId, garder }, envoyer);
     return envoyer ? {} : { brouillon_id: id };
   } catch (e) {
     if (e instanceof Error && e.message === "ENVOI_REFUSE")

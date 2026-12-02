@@ -1909,6 +1909,8 @@
     if (mode === "nouveau" && o.texte) texte.value = o.texte;
     var contacts = el("datalist", { id: "redaction-contacts" }), info = el("p", { class: "redaction-info" });
     var pieces = (o.pieces || []).slice(), listePieces = el("ul", { class: "redaction-pieces" });
+    // Pièces du mail transféré ou du brouillon repris : elles partent avec le message, sauf celles retirées ici (2 décembre 2026)
+    var dOrigine = (mode === "transferer" || mode === "brouillon" ? d.pieces || [] : []).slice();
     var fichier = el("input", { type: "file", multiple: true, hidden: true, onchange: function () { ajouterFichiers(fichier.files); fichier.value = ""; } });
     var brouillonId = null, pret = Promise.resolve(), change = false;
     if (mode === "brouillon" && m) pret = appelMessagerie({ action: "brouillon_de", boite: m.ref.boite, id: m.ref.id, dossier: m.dossier })
@@ -1917,14 +1919,17 @@
       el("label", { class: "redaction-champ" }, [el("span", { text: "Cc" }), cc]),
       el("label", { class: "redaction-champ" }, [el("span", { text: "Cci" }), cci])]);
     var majInfo = function (t) {
-      info.textContent = t || ((S.invite ? "" : "Signé avec ta signature " + nomBoite(de.value) + ". ") + (mode === "transferer" && (d.pieces || []).length ? "Les pièces jointes du mail d'origine partent avec. " : "")
-        + (mode === "brouillon" && (d.pieces || []).length ? "Les pièces jointes du brouillon ne sont pas reprises : ajoute-les de nouveau. " : "") + "Rien ne part avant ton clic sur Envoyer.");
+      info.textContent = t || ((S.invite ? "" : "Signé avec ta signature " + nomBoite(de.value) + ". ") + (mode === "transferer" ? "Le mail d'origine part en entier sous ton texte" + (dOrigine.length ? ", avec ses pièces jointes. " : ". ") : "")
+        + "Rien ne part avant ton clic sur Envoyer.");
     };
     de.addEventListener("change", function () { majInfo(); });
     majInfo();
     function rendrePieces() {
       listePieces.textContent = "";
-      (mode === "transferer" ? d.pieces || [] : []).forEach(function (p) { listePieces.appendChild(el("li", { class: "origine" }, [el("span", { text: p.nom }), el("small", { text: taille(p.taille || 0) })])); });
+      dOrigine.forEach(function (p, i) {
+        listePieces.appendChild(el("li", { class: "origine" }, [el("span", { text: p.nom }), el("small", { text: taille(p.taille || 0) }),
+          el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Retirer " + p.nom, text: "×", onclick: function () { dOrigine.splice(i, 1); change = true; rendrePieces(); majInfo(); } })]));
+      });
       pieces.forEach(function (p, i) {
         listePieces.appendChild(el("li", {}, [el("span", { text: p.nom }), el("small", { text: taille(p.taille) }),
           el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Retirer " + p.nom, text: "×", onclick: function () { pieces.splice(i, 1); change = true; rendrePieces(); } })]));
@@ -1958,7 +1963,8 @@
     var corps = function (action) {
       return { action: action, boite: de.value, mode: mode === "brouillon" ? "nouveau" : mode, origine: m && mode !== "nouveau" && mode !== "brouillon" ? m.ref.id : null,
         dossier: m ? m.dossier : "", a: a.value, cc: cc.value, cci: cci.value, objet: objet.value, texte: texte.value,
-        pieces: pieces.map(function (p) { return { nom: p.nom, type: p.type, contenu: p.contenu }; }), brouillon_id: brouillonId };
+        pieces: pieces.map(function (p) { return { nom: p.nom, type: p.type, contenu: p.contenu }; }), brouillon_id: brouillonId,
+        garder: mode === "transferer" || mode === "brouillon" ? dOrigine.map(function (p) { return p.nom; }) : null, reprise: mode === "brouillon" };
     };
     var envoyer = el("button", { type: "submit", class: "btn-plein", text: "Envoyer" });
     var garder = el("button", { type: "button", class: "btn-contour", text: "Enregistrer le brouillon" });
@@ -1967,7 +1973,7 @@
     var enCours = false, envoye = false;
     var occupe = function (oui) { enCours = oui; envoyer.disabled = oui; garder.disabled = oui; };
     // Un brouillon n'a de sens que s'il y a un texte ou une pièce jointe (en réponse, le destinataire est déjà rempli)
-    var aGarder = function () { return !!(texte.value.trim() || pieces.length); };
+    var aGarder = function () { return !!(texte.value.trim() || pieces.length || (mode === "transferer" && courriels(a.value).length)); };
     function enregistrer(puisFermer) {
       if (enCours || envoye) return Promise.resolve();
       occupe(true); garder.textContent = "Enregistrement…";
@@ -1987,7 +1993,7 @@
       }
       fermer();
     };
-    var form = el("form", { class: "redaction-form", onsubmit: function (ev) {
+    var form = el("form", { class: "redaction-form" + (mode === "transferer" ? " transfert" : ""), onsubmit: function (ev) {
       ev.preventDefault();
       if (enCours || envoye) return;
       if (!courriels(a.value + "," + cc.value + "," + cci.value).length) { majInfo("Il manque le destinataire."); a.focus(); return; }
@@ -2008,7 +2014,7 @@
         el("button", { type: "button", class: "btn-texte redaction-voir-cc", text: "Cc / Cci", onclick: function (ev) { lignesCc.hidden = !lignesCc.hidden; ev.currentTarget.blur(); if (!lignesCc.hidden) cc.focus(); } })]),
       lignesCc,
       el("label", { class: "redaction-champ" }, [el("span", { text: "Objet" }), objet]),
-      texte, listePieces, contacts, info, fichier,
+      texte, mode === "transferer" ? apercuTransfert(d, m) : null, listePieces, contacts, info, fichier,
       el("footer", { class: "redaction-pied" }, [
         el("button", { type: "button", class: "btn-contour", text: "Joindre un fichier", onclick: function () { fichier.click(); } }),
         el("span", { class: "redaction-espace" }), garder, envoyer])
@@ -2025,6 +2031,19 @@
     redaction.showModal();
     (mode === "nouveau" || mode === "transferer" ? a : texte).focus();
     if (mode !== "nouveau" && mode !== "brouillon") texte.setSelectionRange(0, 0);
+  }
+  // Le mail transféré tel qu'il partira, sous le texte : en-tête d'origine puis le message complet
+  function apercuTransfert(d, m) {
+    var quand = d.date ? new Date(d.date) : null;
+    var ligne = function (k, v) { return v ? el("div", {}, [el("span", { text: k + " : " }), document.createTextNode(v)]) : null; };
+    return el("section", { class: "redaction-origine", "aria-label": "Message transféré" }, [
+      el("div", { class: "redaction-origine-tete" }, [
+        el("b", { text: "Message transféré" }),
+        ligne("De", d.de || (m && m.de)),
+        ligne("Date", quand ? fmt(quand, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + " à " + hm(quand) : ""),
+        ligne("Objet", d.objet || (m && m.objet) || ""),
+        ligne("À", d.a || (m && m.a)), ligne("Cc", d.cc)]),
+      d.html ? cadreMail(d, false) : el("div", { class: "lecteur-texte", text: d.texte || "(mail sans texte)" })]);
   }
   LARGE.addEventListener("change", function () { if (S.route === "boite") { fermerLecteurBoite(); rendreLecture(); } });
 

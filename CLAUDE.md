@@ -98,6 +98,9 @@ Fluidité : seule la page change (transition de vue), le menu reste en place ; p
 la phrase part seule 2 s après la dictée vers `ajouter-tache` (session de l'utilisateur, pas de clé). Historique local au téléphone.
 Dans le cockpit, même chose avec la barre « Dis-le à Victor » (touche /, ou une dictée collée sans champ actif).
 Wispr Flow n'a pas d'API : il écrit là où est le curseur, d'où ces champs dédiés.
+Barre de Victor sur téléphone (2 décembre 2026) : champ `textarea` (16 px, jusqu'à 4 lignes, pas de zoom ni de « Préremplir le contact » d'iOS),
+bouton d'envoi toujours visible, Entrée envoie (Maj + Entrée = ligne), réponse posée en bas au-dessus des onglets ; quand Victor pose une
+question, boutons Oui / Non / Répondre. Viewport `maximum-scale=1` : iOS ne zoome plus sur les champs (le pincement reste possible).
 
 ## Rechercher un mail
 Page `#recherche` (touche F, ou « retrouve le mail… » dans la barre de Victor) -> fonction `chercher-mails` (session de l'utilisateur) :

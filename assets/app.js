@@ -2272,8 +2272,14 @@
   // ---------- « Dis-le à Victor » : une phrase (tapée, ou dictée avec Wispr Flow) exécutée par l'agent des dictées ----------
   // Une dictée arrive d'un bloc (collée par Wispr Flow) : envoi automatique après un court délai, annulable en tapant ou avec Échap.
   var victorForm = document.getElementById("dis-victor"), victorChamp = document.getElementById("dis-victor-champ"), victorMinuterie = null;
+  // Sur téléphone, le champ grandit avec la demande (jusqu'à 4 lignes) pour la relire avant l'envoi.
+  var auTelephone = window.matchMedia("(max-width: 900px)");
+  function ajusterChamp() {
+    victorChamp.style.height = "";
+    if (auTelephone.matches && victorChamp.value) victorChamp.style.height = Math.min(victorChamp.scrollHeight, 100) + "px";
+  }
   function direAVictor(texte, envoyer) {
-    victorChamp.value = texte; victorChamp.focus();
+    victorChamp.value = texte; ajusterChamp(); victorChamp.focus();
     victorChamp.setSelectionRange(texte.length, texte.length);
     if (envoyer) programmerEnvoi();
   }
@@ -2308,7 +2314,9 @@
     bulleVictor([el("p", { class: "victor-cite", text: "« " + phrase + " »" }), el("p", { class: "victor-attente", text: "Je m'en occupe…" })], "attente");
     var rendu = function (texte, ok, ouvrir, mails) {
       victorForm.classList.remove("envoi"); victorChamp.readOnly = false;
-      if (ok) { victorChamp.value = ""; victorChamp.blur(); noterVictor("moi", phrase); noterVictor("victor", texte); }
+      if (ok) { victorChamp.value = ""; ajusterChamp(); victorChamp.blur(); noterVictor("moi", phrase); noterVictor("victor", texte); }
+      // Victor pose une question (confirmer un créneau, choisir entre deux rendez-vous…) : réponses en un geste.
+      var question = ok && /\?\s*$/.test(texte || "");
       var liste = (mails || []).map(function (x) { return { boite: x.nom, de: x.de, objet: x.objet, date: x.date, resume: x.raison || "", ref: { boite: x.boite, id: x.id } }; });
       bulleVictor([
         el("p", { class: "victor-cite", text: "« " + phrase + " »" }),
@@ -2316,8 +2324,13 @@
         liste.length ? el("ul", { class: "victor-reponse-mails" }, liste.slice(0, 4).map(function (m, i) {
           return el("li", {}, [el("button", { type: "button", onclick: function () { ouvrirMail(i, liste); } }, [el("b", { text: m.objet || "(sans objet)" }), el("span", { text: m.boite + " · " + nomSeul(m.de) })])]);
         })) : null,
-        ouvrir && ouvrir.indexOf(location.origin) === 0 ? el("a", { href: ouvrir.replace(/^[^#]*/, ""), class: "btn-texte", text: "Voir dans le cockpit →" }) : null
-      ], ok ? "ok" : "erreur", liste.length ? 0 : ok ? 14000 : 20000);
+        ouvrir && ouvrir.indexOf(location.origin) === 0 ? el("a", { href: ouvrir.replace(/^[^#]*/, ""), class: "btn-texte", text: "Voir dans le cockpit →" }) : null,
+        question ? el("div", { class: "victor-reponses-rapides" }, [
+          el("button", { type: "button", class: "oui", text: "Oui", onclick: function () { victorChamp.value = "Oui, vas-y"; envoyerAVictor(); } }),
+          el("button", { type: "button", text: "Non", onclick: function () { victorChamp.value = "Non, laisse tomber"; envoyerAVictor(); } }),
+          el("button", { type: "button", text: "Répondre…", onclick: function () { document.getElementById("victor-reponse").hidden = true; victorChamp.focus(); } })
+        ]) : null
+      ], ok ? "ok" : "erreur", liste.length || question ? 0 : ok ? 14000 : 20000);
       if (ok) chargerTout().then(dessiner);
     };
     db.functions.invoke("assistant", { body: { texte: phrase, historique: victorHisto } }).then(function (r) {
@@ -2361,10 +2374,16 @@
   victorChamp.addEventListener("input", function (ev) {
     var dicte = ev.inputType === "insertFromPaste" || ev.inputType === "insertReplacementText" || ev.inputType === "insertFromDrop" ||
       (ev.inputType === "insertText" && (ev.data || "").length > 10);
+    ajusterChamp();
     if (dicte) programmerEnvoi(); else annulerEnvoi();
   });
+  // Touche Entrée (ou « Envoyer » du clavier de l'iPhone) : la demande part ; Maj + Entrée passe à la ligne.
+  victorChamp.addEventListener("beforeinput", function (ev) {
+    if (ev.inputType === "insertLineBreak" || ev.inputType === "insertParagraph") { ev.preventDefault(); envoyerAVictor(); }
+  });
   victorChamp.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape") { ev.preventDefault(); if (victorMinuterie) annulerEnvoi(); else { victorChamp.value = ""; victorChamp.blur(); } }
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); envoyerAVictor(); return; }
+    if (ev.key === "Escape") { ev.preventDefault(); if (victorMinuterie) annulerEnvoi(); else { victorChamp.value = ""; ajusterChamp(); victorChamp.blur(); } }
     else if (ev.key !== "Enter" && victorMinuterie && !ev.metaKey) annulerEnvoi();
   });
   // Wispr Flow colle la dictée là où se trouve le curseur : sans champ actif dans le cockpit, elle part vers Victor.

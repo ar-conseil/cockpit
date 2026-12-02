@@ -8,6 +8,7 @@
 //  { action: "piece", boite, id, piece, dossier? }       -> une pièce jointe (base64)
 //  { action: "ranger", boite, id, quoi, dossier? }       -> lu | non_lu | drapeau | sans_drapeau | archiver | corbeille | reception
 //  { action: "deplacer", boite, id, vers, dossier? }     -> vers un autre dossier (identifiant donné par « dossiers »)
+//  { action: "contacts" }                                -> carnet d'adresses tiré des en-têtes (envoyés et reçus) de toutes les boîtes
 //  { action: "envoyer" | "brouillon", boite, mode, origine?, a, cc?, cci?, objet, texte, pieces?, brouillon_id? }
 //       mode : nouveau | repondre | repondre_tous | transferer ; pièces : [{ nom, type, contenu (base64) }] ; signature de la boîte ajoutée.
 //       Transfert : le mail d'origine part en entier (en-tête, texte, images intégrées, pièces jointes) ; garder? = noms des pièces
@@ -450,6 +451,73 @@ const boiteImap = (acc: Acces) => ({
 
 // ---------- Écrire (envoyer ou brouillon) ----------
 // ctx : boîtes de la personne connectée (comptes OAuth, accès IMAP) et le nom qui signe l'expéditeur
+// ---------- Carnet d'adresses (autocomplétion du champ À) : les personnes écrites et reçues dans chaque boîte ----------
+// En-têtes seulement (jamais le contenu). Les envois comptent triple : ce sont les vrais contacts.
+type Contact = { nom: string; email: string; n: number };
+const ROBOT = /(no-?reply|ne-?pas-?repondre|notification|mailer-daemon|postmaster|bounce|newsletter|^news@|^marketing@|^info@|^noreply|@.*\.(hubspot|mailchimp|sendgrid)|calendar-notification)/i;
+function lesAdresses(t: string) {
+  const l: { nom: string; email: string }[] = [];
+  for (const x of String(t ?? "").matchAll(/(?:"([^"]*)"|([^,;<>"]*?))\s*<([^>\s]+@[^>\s]+)>|([^\s,;<>"]+@[^\s,;<>"]+)/g)) {
+    const email = (x[3] ?? x[4] ?? "").trim().toLowerCase();
+    const nom = (x[1] ?? x[2] ?? "").trim().replace(/^'|'$/g, "");
+    if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) l.push({ nom: nom.includes("@") ? "" : nom, email });
+  }
+  return l;
+}
+function ajouterContacts(carnet: Map<string, Contact>, t: string, poids: number) {
+  for (const { nom, email } of lesAdresses(t)) {
+    if (ROBOT.test(email)) continue;
+    const c = carnet.get(email);
+    if (c) { c.n += poids; if (!c.nom && nom) c.nom = nom; } else carnet.set(email, { nom, email, n: poids });
+  }
+}
+async function carnetGmail(jeton: string, carnet: Map<string, Contact>) {
+  const api = "https://gmail.googleapis.com/gmail/v1/users/me";
+  for (const [etiquette, n, poids] of [["SENT", 150, 3], ["INBOX", 100, 1]] as const) {
+    const ids: string[] = [];
+    let suite = "";
+    while (ids.length < n) {
+      const l = await appel(jeton, `${api}/messages?maxResults=${Math.min(100, n - ids.length)}&labelIds=${etiquette}${suite ? `&pageToken=${suite}` : ""}`);
+      ids.push(...(l.messages ?? []).map((m: any) => m.id));
+      if (!l.nextPageToken) break;
+      suite = encodeURIComponent(l.nextPageToken);
+    }
+    for (let i = 0; i < ids.length; i += 25) {   // par paquets de 25, une demi-seconde entre deux : Gmail limite les appels par seconde
+      if (i) await new Promise((r) => setTimeout(r, 500));
+      const lot = await Promise.all(ids.slice(i, i + 25).map((id) =>
+        appel(jeton, `${api}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc`).catch(() => null)));
+      for (const d of lot) {
+        const h = (k: string) => (d?.payload?.headers ?? []).filter((x: any) => x.name.toLowerCase() === k).map((x: any) => x.value).join(", ");
+        ajouterContacts(carnet, etiquette === "SENT" ? `${h("to")}, ${h("cc")}` : `${h("from")}, ${h("cc")}`, poids);
+      }
+    }
+  }
+}
+async function carnetOutlook(jeton: string, carnet: Map<string, Contact>) {
+  const api = "https://graph.microsoft.com/v1.0/me/mailFolders";
+  const txt = (l: any[]) => (l ?? []).map((x: any) => x?.emailAddress ? `"${(x.emailAddress.name ?? "").replace(/"/g, "")}" <${x.emailAddress.address ?? ""}>` : "").join(", ");
+  const [env, rec] = await Promise.all([
+    appel(jeton, `${api}/sentitems/messages?$top=250&$select=toRecipients,ccRecipients&$orderby=sentDateTime desc`).catch(() => ({})),
+    appel(jeton, `${api}/inbox/messages?$top=200&$select=from,ccRecipients&$orderby=receivedDateTime desc`).catch(() => ({}))]);
+  for (const m of env.value ?? []) ajouterContacts(carnet, `${txt(m.toRecipients)}, ${txt(m.ccRecipients)}`, 3);
+  for (const m of rec.value ?? []) ajouterContacts(carnet, `${txt([m.from])}, ${txt(m.ccRecipients)}`, 1);
+}
+const carnetImap = (acc: Acces, carnet: Map<string, Contact>) => ionos(acc, async (x) => {
+  const envoyes = x.liste.find((l) => typeIonos(l) === "envoyes")?.nom;
+  for (const [d, n, poids] of [[envoyes, 250, 3], ["INBOX", 200, 1]] as const) {
+    if (!d) continue;
+    await x.cmd(`EXAMINE ${x.cite(d)}`);
+    const uids = (/\* SEARCH([\d ]*)/.exec(await x.cmd("UID SEARCH ALL").catch(() => ""))?.[1] ?? "").trim().split(/\s+/).filter(Boolean).slice(-n);
+    if (!uids.length) continue;
+    const rep = await x.cmd(`UID FETCH ${uids.join(",")} (BODY.PEEK[HEADER.FIELDS (FROM TO CC)])`);
+    for (const bloc of rep.split(/\r\n(?=\* \d+ FETCH )/)) {
+      const i = bloc.indexOf("HEADER.FIELDS"), debut = bloc.indexOf("}\r\n", i) + 3, h: Record<string, string> = {};
+      for (const l of bloc.slice(debut).replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) { const k = l.indexOf(":"); if (k > 0) h[l.slice(0, k).trim().toLowerCase()] = l.slice(k + 1).trim(); }
+      ajouterContacts(carnet, enTete(poids === 3 ? `${h["to"] ?? ""}, ${h["cc"] ?? ""}` : `${h["from"] ?? ""}, ${h["cc"] ?? ""}`), poids);
+    }
+  }
+});
+
 type Contexte = { comptes: Compte[]; imap: Record<string, Acces>; nomDe: string };
 async function ecrire(db: any, b: any, envoyer: boolean, ctx: Contexte) {
   const boite = String(b.boite ?? "").toLowerCase(), mode = ["repondre", "repondre_tous", "transferer"].includes(b.mode) ? b.mode : "nouveau";
@@ -536,6 +604,24 @@ Deno.serve(async (req) => {
     const boite = String(b.boite ?? "").toLowerCase(), estHarnes = !!imap[boite], harnes = estHarnes ? boiteImap(imap[boite]) : null as any;
     const id = String(b.id ?? "").replace(/^(gmail|outlook|ionos):/, ""), dossier = String(b.dossier ?? "");
     const f = boite && fournisseurs[boite] && !estHarnes ? await fournisseurs[boite]() : null;
+    if (b.action === "contacts") {
+      // Toutes les boîtes de la personne connectée ; pour Antonin, aussi la boîte Evoa en lecture seule (agenda Outlook qui a Mail.Read)
+      const sources = [...comptes];
+      if (!invite) {
+        const { data: agendas } = await db.from("comptes_agenda").select("*").eq("usage", "agenda").eq("fournisseur", "microsoft").is("membre_id", null);
+        for (const c of agendas ?? []) if (/Mail\.Read/i.test(c.droits ?? "") && !sources.some((x) => x.email.toLowerCase() === c.email.toLowerCase())) sources.push(c as Compte);
+      }
+      const carnet = new Map<string, Contact>(), erreurs: Record<string, string> = {};
+      await Promise.all([
+        ...sources.map(async (c) => {
+          try { const j = await jetonAcces(db, c); await (c.fournisseur === "google" ? carnetGmail(j, carnet) : carnetOutlook(j, carnet)); }
+          catch (e) { erreurs[c.email] = e instanceof Error ? e.message.slice(0, 200) : String(e); }
+        }),
+        ...Object.values(imap).map((acc) => carnetImap(acc, carnet).catch((e) => { erreurs[acc.email] = e instanceof Error ? e.message.slice(0, 200) : String(e); }))]);
+      const moi = new Set([...Object.keys(fournisseurs), ...sources.map((c) => c.email.toLowerCase())]);
+      const contacts = [...carnet.values()].filter((c) => !moi.has(c.email)).sort((x, y) => y.n - x.n).slice(0, 3000);
+      return json({ contacts, erreurs });
+    }
     if (b.action !== "lister" && b.action !== "envoyer" && b.action !== "brouillon" && !f && !estHarnes) return json({ erreur: "boîte inconnue" }, 404);
 
     switch (b.action) {

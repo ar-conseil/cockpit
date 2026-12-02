@@ -163,6 +163,10 @@ _partage/ranger.ts, envoyer depuis la bonne boîte avec sa signature HTML ; Outl
 - Actions : `dossiers`, `lister` (dossier, q, suites), `lire` (HTML, images intégrées, pièces), `piece`, `ranger` (lu, non_lu, drapeau, sans_drapeau, archiver, corbeille, reception), `deplacer`, `brouillon_de`, `brouillon`, `envoyer` (mode nouveau / repondre / repondre_tous / transferer, cc, cci, pièces base64, brouillon_id).
 - Gmail : identifiant de pièce = partId (les attachmentId changent à chaque lecture). Outlook : notre texte entre `#ar-conseil-texte` et `#ar-conseil-fin` pour qu'un brouillon de réponse ré-enregistré garde la citation ; pièces déjà présentes non rajoutées. Harnes : APPEND en littéral synchronisé (IONOS coupe au-delà de 4 Ko sinon), écritures IMAP/SMTP complètes en boucle.
 - Écran : 3 volets dès 1240 px (colonne des dossiers à partir de 1560 px, liste déroulante en dessous), feuille de lecture sinon. Mail HTML dans un iframe sandbox sans script, images distantes bloquées jusqu'au clic. La feuille s'appelle `.lecteur-mail` (`.lecteur-boite` est déjà la pastille du lecteur).
+- Adresses proposées sous À, Cc et Cci (2 décembre 2026, `suggestionsDestinataires`, `contactsPour`) : liste maison (plus de datalist), quelle que
+  soit la boîte « De ». Sources : carnet `messagerie` { action: "contacts" } (en-têtes seulement des envoyés et reçus récents de toutes les boîtes,
+  Evoa comprise en lecture ; les envois comptent triple ; gardé 12 h sur l'appareil, `cockpit-carnet-v1`), fiches clients et partenaires,
+  invités des rendez-vous, membres, mails déjà affichés, `contacts_mail`. Flèches, Entrée ou Tab, clic.
 - Mails dans chaque projet (rubrique `#<projet>/mails`) : `SOURCES_MAIL` dans app.js (boîte du projet + dossiers « Projets/… » de Gmail et Camp), retrouvés par leur nom. Evoa : pas de rubrique Mails, seulement le lien vers Evoalys (choix d'Antonin).
 - Signatures modifiables (Réglages › Signatures, comme la page Signature d'Evoalys) : `signatures.infos` (nom, fonction, téléphone, photo, avis Google,
   marque, couleur, logo, lignes, mentions) ; le cockpit en tire `html` et `texte` à l'enregistrement (`signatureHtml`, `signatureTexte`).

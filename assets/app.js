@@ -1960,8 +1960,14 @@
     };
     var envoyer = el("button", { type: "submit", class: "btn-plein", text: "Envoyer" });
     var garder = el("button", { type: "button", class: "btn-contour", text: "Enregistrer le brouillon" });
-    var occupe = function (oui) { envoyer.disabled = oui; garder.disabled = oui; };
+    // Un seul envoi ou enregistrement à la fois : un double appui, Cmd+Entrée répété ou une fermeture tapée deux fois
+    // ne doivent jamais faire partir deux mails ni créer deux brouillons (2 décembre 2026).
+    var enCours = false, envoye = false;
+    var occupe = function (oui) { enCours = oui; envoyer.disabled = oui; garder.disabled = oui; };
+    // Un brouillon n'a de sens que s'il y a un texte ou une pièce jointe (en réponse, le destinataire est déjà rempli)
+    var aGarder = function () { return !!(texte.value.trim() || pieces.length); };
     function enregistrer(puisFermer) {
+      if (enCours || envoye) return Promise.resolve();
       occupe(true); garder.textContent = "Enregistrement…";
       return pret.then(function () { return appelMessagerie(corps("brouillon")); }).then(function (r) {
         brouillonId = r.brouillon_id || brouillonId; change = false;
@@ -1973,19 +1979,21 @@
     }
     function fermer() { redaction.quitter = null; redaction.close(); }
     redaction.quitter = function () {
-      if (change && (texte.value.trim() || a.value.trim() || pieces.length)) {
+      if (enCours) return;   // envoi ou enregistrement en route : on attend sa fin
+      if (!envoye && change && aGarder()) {
         if (confirm("Garder ce message dans les brouillons ?")) { enregistrer(true); return; }
       }
       fermer();
     };
     var form = el("form", { class: "redaction-form", onsubmit: function (ev) {
       ev.preventDefault();
+      if (enCours || envoye) return;
       if (!courriels(a.value + "," + cc.value + "," + cci.value).length) { majInfo("Il manque le destinataire."); a.focus(); return; }
       if (!texte.value.trim() && !pieces.length && mode !== "transferer") { majInfo("Le message est vide."); texte.focus(); return; }
       if (!objet.value.trim() && !confirm("Envoyer sans objet ?")) return;
       occupe(true); envoyer.textContent = "Envoi…";
       pret.then(function () { return appelMessagerie(corps("envoyer")); }).then(function () {
-        fermer(); signaler("Envoyé depuis " + nomBoite(de.value));
+        envoye = true; enCours = false; fermer(); signaler("Envoyé depuis " + nomBoite(de.value));
         if (o.apresEnvoi) o.apresEnvoi({ a: a.value, objet: objet.value, boite: de.value });
         if (["brouillons", "envoyes"].indexOf(typeActuel()) >= 0) chargerBoite();
       }).catch(function (e) { occupe(false); envoyer.textContent = "Envoyer"; majInfo("Non envoyé : " + e.message); });

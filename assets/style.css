@@ -2475,3 +2475,22 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
   .mode-invite .cote-lien small, .mode-invite .cote:hover .cote-lien small { left: auto; right: 10px; top: 50%; transform: translateY(-50%); transition: none; }
   .mode-invite .cote-lien.projet small { opacity: 1; }
 }
+
+/* Assistant de rédaction (bouton « Améliorer » de la fenêtre d'écriture, 3 décembre 2026) */
+.assistant-zone { margin: 0 18px 10px; padding: 10px 12px; border-radius: 12px; background: var(--papier-2); display: grid; gap: 8px; }
+.assistant-zone.occupe { opacity: .7; }
+.assistant-puces { display: flex; flex-wrap: wrap; gap: 6px; }
+.assistant-puce { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--filet); background: var(--blanc); color: var(--encre);
+  font: 500 12.5px var(--sans); cursor: pointer; }
+.assistant-puce:hover:not(:disabled) { background: var(--survol); }
+.assistant-puce:disabled, .assistant-go:disabled { cursor: progress; }
+.assistant-ligne { display: flex; gap: 8px; }
+.assistant-consigne { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--filet); background: var(--blanc);
+  color: var(--encre); font: 14px var(--sans); }
+.assistant-pied { display: flex; align-items: center; gap: 10px; min-height: 18px; font-size: 12.5px; color: var(--encre-3); }
+.assistant-pied:has(.assistant-etat:empty):has(button[hidden]) { display: none; }
+.assistant-etat { flex: 1; }
+.assistant-bouton { display: inline-flex; align-items: center; gap: 6px; }
+.assistant-bouton[aria-expanded="true"] { background: var(--survol); }
+.assistant-etoile { color: #6a4fe0; font-size: 13px; }
+@media (max-width: 640px) { .assistant-consigne { font-size: 16px; } }

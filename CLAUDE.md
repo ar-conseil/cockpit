@@ -170,6 +170,12 @@ _partage/ranger.ts, envoyer depuis la bonne boîte avec sa signature HTML ; Outl
   soit la boîte « De ». Sources : carnet `messagerie` { action: "contacts" } (en-têtes seulement des envoyés et reçus récents de toutes les boîtes,
   Evoa comprise en lecture ; les envois comptent triple ; gardé 12 h sur l'appareil, `cockpit-carnet-v1`), fiches clients et partenaires,
   invités des rendez-vous, membres, mails déjà affichés, `contacts_mail`. Flèches, Entrée ou Tab, clic.
+  Depuis le 3 décembre 2026 (comme Evoalys) : champ vide, ou juste après une adresse (choisie ou suivie d'une virgule), la liste des contacts
+  les plus utilisés s'ouvre d'elle-même, sans présélection (Entrée et Tab gardent leur rôle, flèche du bas pour choisir).
+- Assistant de rédaction (3 décembre 2026, comme Evoalys) : bouton « Améliorer » de la fenêtre d'écriture (`assistantRedaction`) : Améliorer,
+  Corriger les fautes, Plus professionnel, Plus court, Plus chaleureux, Plus ferme, ou demande libre (rédige aussi sans brouillon).
+  `messagerie` { action: "reecrire", texte, consigne?, style?, a?, objet?, origine? } -> { texte } (Claude Sonnet, secret ANTHROPIC_API_KEY) ;
+  le texte remplace celui de la fenêtre, « Revenir à mon texte » le rend ; rien n'est envoyé ni enregistré ; jamais de signature ajoutée.
 - Mails dans chaque projet (rubrique `#<projet>/mails`) : `SOURCES_MAIL` dans app.js (boîte du projet + dossiers « Projets/… » de Gmail et Camp), retrouvés par leur nom. Evoa : pas de rubrique Mails, seulement le lien vers Evoalys (choix d'Antonin).
 - Signatures modifiables (Réglages › Signatures, comme la page Signature d'Evoalys) : `signatures.infos` (nom, fonction, téléphone, photo, avis Google,
   marque, couleur, logo, lignes, mentions) ; le cockpit en tire `html` et `texte` à l'enregistrement (`signatureHtml`, `signatureTexte`).
@@ -230,6 +236,12 @@ Présence dans l'appli du club : `sync-harnes` lit la fonction `cockpit-partenai
 secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE ici, COCKPIT_CLE là-bas ; chiffres par entreprise seulement), rapproche par le nom (choix à la main `donnees.appli_nom`, nom exact, puis nom contenu ou même premier mot s'il n'y a qu'un candidat ;
 entreprises non reconnues dans `activites.reglages.appli_club.sans_fiche`, proposées dans la fiche) et écrit `donnees.appli` = { dans_appli, comptes, places_vip, places_prochain, match, debut }. Code de la fonction côté appli :
 dossier partagé du projet (harnes-partenaires/hvb-app), à commiter dans le dépôt de l'appli.
+Synchro en temps réel avec l'appli (3 décembre 2026) : une seule liste de partenaires des deux côtés. Déclencheur `synchro_appli_harnes`
+sur `clients` (projet harnes-volley : nom, étape, pack, entreprise, appli_nom ; pas `donnees.appli`) -> fonction `synchro-appli-harnes`
+(x-cle-synchro) -> fonction `synchro-cockpit` de l'appli. Fiche signée = entreprise active dans l'appli, perdue ou supprimée = retirée
+(désactivée) ; prospects et financements publics jamais envoyés ; jamais de montant. Dans l'autre sens, l'appli appelle
+`synchro-appli-harnes` (x-cle-cockpit = HVB_COCKPIT_CLE) : fiche créée à l'étape signée (note au journal) ou mise à jour.
+Lien stable : `donnees.appli_id` ici, `entreprises.cockpit_id` là-bas. Rattrapage : `{ tout: true }` (essai par défaut, `essai: false` pour écrire).
 
 ## Tâches partagées par personne (1er décembre 2026)
 Une couleur par membre (`couleurMembre`, propriétaire d'abord puis ordre d'invitation), pastille `pastillePour` sur les cartes et liseré.

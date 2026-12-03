@@ -2087,6 +2087,9 @@
       });
     }
     rendrePieces();
+    var assistant = assistantRedaction(texte, function () {
+      return { a: a.value, objet: objet.value, mode: mode, origine: mode !== "nouveau" && mode !== "brouillon" ? String(d.texte || "").slice(0, 8000) : "" };
+    });
     // Suggestions sous À, Cc et Cci : tous les contacts, quelle que soit la boîte choisie dans « De »
     [a, cc, cci].forEach(function (c) { suggestionsDestinataires(c, function () { return courriels(a.value + "," + cc.value + "," + cci.value).concat(moi); }); });
     carnetAdresses();   // prépare (ou rafraîchit) le carnet pendant que la fenêtre s'ouvre
@@ -2144,9 +2147,10 @@
         el("button", { type: "button", class: "btn-texte redaction-voir-cc", text: "Cc / Cci", onclick: function (ev) { lignesCc.hidden = !lignesCc.hidden; ev.currentTarget.blur(); if (!lignesCc.hidden) cc.focus(); } })]),
       lignesCc,
       el("label", { class: "redaction-champ" }, [el("span", { text: "Objet" }), objet]),
-      texte, mode === "transferer" ? apercuTransfert(d, m) : null, listePieces, info, fichier,
+      texte, assistant.zone, mode === "transferer" ? apercuTransfert(d, m) : null, listePieces, info, fichier,
       el("footer", { class: "redaction-pied" }, [
         el("button", { type: "button", class: "btn-contour", text: "Joindre un fichier", onclick: function () { fichier.click(); } }),
+        assistant.bouton,
         el("span", { class: "redaction-espace" }), garder, envoyer])
     ]);
     garder.addEventListener("click", function () { enregistrer(false); });
@@ -2161,6 +2165,61 @@
     redaction.showModal();
     (mode === "nouveau" || mode === "transferer" ? a : texte).focus();
     if (mode !== "nouveau" && mode !== "brouillon") texte.setSelectionRange(0, 0);
+  }
+  // Assistant de rédaction (3 décembre 2026, comme Evoalys) : bouton « Améliorer » de la fenêtre d'écriture.
+  // Réécrit le texte en cours (ou le rédige d'après une demande) avec Claude, via `messagerie` { action: "reecrire" }.
+  // Le résultat remplace le texte dans la fenêtre, « Revenir à mon texte » le rend ; rien n'est envoyé ni enregistré.
+  function assistantRedaction(texte, contexte) {
+    var avant = null, enCours = false;
+    var consigne = el("input", { type: "text", class: "assistant-consigne", placeholder: "Ou dis ce que tu veux (ex. décline poliment, propose mardi 10 h)…",
+      "aria-label": "Demande à l'assistant", autocomplete: "off" });
+    var etat = el("span", { class: "assistant-etat", "aria-live": "polite" });
+    var revenir = el("button", { type: "button", class: "btn-texte", text: "Revenir à mon texte", hidden: true, onclick: function () {
+      if (avant === null) return;
+      texte.value = avant; avant = null; revenir.hidden = true; etat.textContent = "";
+      texte.dispatchEvent(new Event("input", { bubbles: true })); texte.focus();
+    } });
+    var choix = [["ameliorer", "Améliorer"], ["corriger", "Corriger les fautes"], ["pro", "Plus professionnel"], ["court", "Plus court"],
+      ["chaleureux", "Plus chaleureux"], ["ferme", "Plus ferme"]];
+    var puces = choix.map(function (c) {
+      return el("button", { type: "button", class: "assistant-puce", text: c[1], onclick: function () { lancer(c[0]); } });
+    });
+    var go = el("button", { type: "button", class: "btn-plein assistant-go", text: "Écrire", onclick: function () { lancer(""); } });
+    consigne.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); ev.stopPropagation(); lancer(""); }
+      else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); ouvrir(false); }
+    });
+    var zone = el("div", { class: "assistant-zone", hidden: true }, [
+      el("div", { class: "assistant-puces" }, puces),
+      el("div", { class: "assistant-ligne" }, [consigne, go]),
+      el("div", { class: "assistant-pied" }, [etat, revenir])]);
+    var bouton = el("button", { type: "button", class: "btn-contour assistant-bouton", "aria-expanded": "false", onclick: function () { ouvrir(zone.hidden); } },
+      [el("span", { class: "assistant-etoile", "aria-hidden": "true", text: "✦" }), el("span", { text: "Améliorer" })]);
+    function ouvrir(oui) {
+      zone.hidden = !oui; bouton.setAttribute("aria-expanded", oui ? "true" : "false");
+      if (oui) (texte.value.trim() ? puces[0] : consigne).focus();
+    }
+    function lancer(style) {
+      if (enCours) return;
+      var t = texte.value, q = consigne.value.trim();
+      if (!t.trim() && !q) { etat.textContent = "Écris un brouillon, ou dis ce que tu veux écrire."; consigne.focus(); return; }
+      enCours = true; zone.classList.add("occupe");
+      puces.concat([go]).forEach(function (b) { b.disabled = true; });
+      etat.textContent = t.trim() ? "Réécriture en cours…" : "Rédaction en cours…";
+      var c = contexte();
+      appelMessagerie({ action: "reecrire", texte: t, consigne: q, style: style || (q ? "" : "ameliorer"), a: c.a, objet: c.objet, mode: c.mode, origine: c.origine })
+        .then(function (r) {
+          if (!r || !r.texte) throw new Error("réponse vide");
+          if (avant === null) avant = t;
+          texte.value = r.texte; revenir.hidden = false; consigne.value = "";
+          etat.textContent = "Texte remplacé. Relis-le avant d'envoyer.";
+          texte.dispatchEvent(new Event("input", { bubbles: true }));
+          texte.scrollTop = 0; texte.focus(); texte.setSelectionRange(0, 0);
+        })
+        .catch(function (e) { etat.textContent = "L'assistant n'a pas pu répondre : " + e.message; })
+        .then(function () { enCours = false; zone.classList.remove("occupe"); puces.concat([go]).forEach(function (b) { b.disabled = false; }); });
+    }
+    return { zone: zone, bouton: bouton };
   }
   // Le mail transféré tel qu'il partira, sous le texte : en-tête d'origine puis le message complet
   function apercuTransfert(d, m) {
@@ -4598,8 +4657,8 @@
     return carnetEnCours || Promise.resolve();
   }
   function contactsPour(q, exclus) {
+    // Sans texte tapé (champ vide ou juste après une adresse) : tous les contacts, les plus utilisés d'abord (3 décembre 2026)
     var mots = normeTexte(q).split(" ").filter(Boolean), vus = {}, l = [];
-    if (!mots.length) return l;
     var ajoute = function (nom, email, poids) {
       email = String(email || "").trim().toLowerCase(); nom = String(nom || "").replace(/^["']+|["']+$/g, "").trim();
       if (!EMAIL_OK.test(email) || exclus.indexOf(email) >= 0) return;
@@ -4645,10 +4704,23 @@
       champ.value = avant.concat([x.email]).join(", ") + ", ";
       fermer(); champ.focus();
       if (champ.form) champ.form.dispatchEvent(new Event("input"));   // le message est marqué comme modifié
+      chercher();   // la liste se rouvre tout de suite pour l'adresse suivante (comme Evoalys)
+    };
+    // Champ vide ou adresse terminée par une virgule : la liste des contacts les plus utilisés s'ouvre d'elle-même,
+    // sans présélection (Entrée et Tab gardent leur rôle ; flèche du bas pour choisir).
+    var habituels = function (n) {
+      var l = contactsPour("", exclus());
+      sugg = l.slice(0, 8); index = -1; if (n === demande && document.activeElement === champ) montrer();
     };
     var chercher = function () {
       var q = morceau(), n = ++demande;
-      if (!q) { fermer(); return; }
+      if (!q) {
+        clearTimeout(minuterie);
+        if (document.activeElement !== champ) { fermer(); return; }
+        habituels(n);
+        carnetAdresses().then(function () { if (!morceau() && n === demande) habituels(n); });
+        return;
+      }
       var maj = function (plus) {
         if (n !== demande) return;
         var ex = exclus(), l = contactsPour(q, ex), vus = {};
@@ -4668,11 +4740,13 @@
       }, 180);
     };
     champ.addEventListener("input", chercher);
-    champ.addEventListener("blur", function () { setTimeout(fermer, 120); });
+    champ.addEventListener("focus", function () { if (!morceau()) chercher(); });
+    champ.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== champ) fermer(); }, 120); });
     champ.addEventListener("keydown", function (ev) {
       if (!sugg.length || liste.hidden) return;
       if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-        ev.preventDefault(); index = (index + (ev.key === "ArrowDown" ? 1 : -1) + sugg.length) % sugg.length; montrer();
+        ev.preventDefault();
+        index = index < 0 ? (ev.key === "ArrowDown" ? 0 : sugg.length - 1) : (index + (ev.key === "ArrowDown" ? 1 : -1) + sugg.length) % sugg.length; montrer();
       } else if ((ev.key === "Enter" || ev.key === "Tab") && index >= 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey) {
         ev.preventDefault(); choisir(sugg[index]);
       } else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fermer(); }

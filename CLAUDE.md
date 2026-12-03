@@ -170,6 +170,12 @@ _partage/ranger.ts, envoyer depuis la bonne boîte avec sa signature HTML ; Outl
   soit la boîte « De ». Sources : carnet `messagerie` { action: "contacts" } (en-têtes seulement des envoyés et reçus récents de toutes les boîtes,
   Evoa comprise en lecture ; les envois comptent triple ; gardé 12 h sur l'appareil, `cockpit-carnet-v1`), fiches clients et partenaires,
   invités des rendez-vous, membres, mails déjà affichés, `contacts_mail`. Flèches, Entrée ou Tab, clic.
+  Depuis le 3 décembre 2026 (comme Evoalys) : champ vide, ou juste après une adresse (choisie ou suivie d'une virgule), la liste des contacts
+  les plus utilisés s'ouvre d'elle-même, sans présélection (Entrée et Tab gardent leur rôle, flèche du bas pour choisir).
+- Assistant de rédaction (3 décembre 2026, comme Evoalys) : bouton « Améliorer » de la fenêtre d'écriture (`assistantRedaction`) : Améliorer,
+  Corriger les fautes, Plus professionnel, Plus court, Plus chaleureux, Plus ferme, ou demande libre (rédige aussi sans brouillon).
+  `messagerie` { action: "reecrire", texte, consigne?, style?, a?, objet?, origine? } -> { texte } (Claude Sonnet, secret ANTHROPIC_API_KEY) ;
+  le texte remplace celui de la fenêtre, « Revenir à mon texte » le rend ; rien n'est envoyé ni enregistré ; jamais de signature ajoutée.
 - Mails dans chaque projet (rubrique `#<projet>/mails`) : `SOURCES_MAIL` dans app.js (boîte du projet + dossiers « Projets/… » de Gmail et Camp), retrouvés par leur nom. Evoa : pas de rubrique Mails, seulement le lien vers Evoalys (choix d'Antonin).
 - Signatures modifiables (Réglages › Signatures, comme la page Signature d'Evoalys) : `signatures.infos` (nom, fonction, téléphone, photo, avis Google,
   marque, couleur, logo, lignes, mentions) ; le cockpit en tire `html` et `texte` à l'enregistrement (`signatureHtml`, `signatureTexte`).

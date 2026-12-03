@@ -2583,3 +2583,19 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .redaction-champ .bulle-texte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: inherit; }
 .bulle-retirer { width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; opacity: .75; cursor: pointer; font-size: 15px; line-height: 1; padding: 0; }
 .bulle-retirer:hover { opacity: 1; background: rgb(255 255 255 / .22); }
+/* Comptabilité en rubrique (3 décembre 2026) : lignes de recettes en lecture seule */
+.cpt-entete.rec, .cpt-ligne.rec { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px 110px 96px; }
+.cpt-entete.rec .nb { padding-right: 0; }
+.cpt-ligne.rec { padding: 11px 0; font-size: 13.5px; }
+.cpt-ligne.rec b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpt-ligne.rec .nb { text-align: right; font-variant-numeric: tabular-nums; }
+.cpt-src { color: var(--encre-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpt-bloc .gm-tete a.gm-tout { margin-left: auto; }
+@media (max-width: 900px) {
+  .cpt-ligne.rec { grid-template-columns: 1fr auto; }
+  .cpt-ligne.rec .cpt-src { grid-column: 1; font-size: 12.5px; }
+  .cpt-ligne.rec .nb:nth-child(3) { grid-row: 1; grid-column: 2; font-weight: 600; }
+  .cpt-ligne.rec .nb:nth-child(4) { display: none; }
+  .cpt-ligne.rec .cpt-reste { grid-row: 2; grid-column: 2; }
+}
+.cpt-bloc .gm-tete { align-items: center; } .cpt-bloc .gm-tete a.gm-tout { text-decoration: none; margin-top: 0; }

@@ -403,12 +403,23 @@
       var n = S.taches.filter(function (t) { return t.activite_id === a.id && t.statut !== "fait"; }).length;
       var lien = lienCote("#" + a.id, a.id === S.route && !S.rubrique, [iconeProjet(a), el("span", { text: a.nom })], n, String(i + 1));
       lien.classList.add("projet"); if (a.id === S.route) lien.classList.add("ouvert");
-      if (a.id !== S.route) return lien;
+      // Invités (3 décembre 2026) : le menu de leur projet reste toujours déplié, avec Financements publics à part
+      if (a.id !== S.route && !S.invite) return lien;
+      var ici = a.id === S.route;
       // Projet ouvert : ses rubriques en sous-menu, pour passer de l'une à l'autre sans descendre dans la page
       return el("div", { class: "cote-projet-ouvert", style: "--c:" + a.couleur }, [lien,
-        el("div", { class: "cote-sous-menu" }, rubriquesDe(a).map(function (x) {
-          return lienCote("#" + a.id + "/" + x.id, S.rubrique === x.id, [icone(x.icone), el("span", { text: x.nom })]);
-        }))]);
+        el("div", { class: "cote-sous-menu" }, rubriquesDe(a).reduce(function (liste, x) {
+          var part = S.invite && x.id === "clients" && estPartenaires(a), publics = S.vuePart === "publics";
+          var l = lienCote("#" + a.id + "/" + x.id, ici && S.rubrique === x.id && !(part && publics), [icone(x.icone), el("span", { text: x.nom })]);
+          if (part) l.addEventListener("click", function () { S.vuePart = "prives"; S.ouvert = null; if (ici && S.rubrique === "clients") dessiner(); });
+          liste.push(l);
+          if (part) {
+            var lp = lienCote("#" + a.id + "/clients", ici && S.rubrique === "clients" && publics, [icone("factures"), el("span", { text: "Financements publics" })]);
+            lp.addEventListener("click", function () { S.vuePart = "publics"; S.ouvert = null; if (ici && S.rubrique === "clients") dessiner(); });
+            liste.push(lp);
+          }
+          return liste;
+        }, []))]);
     }))));
     // Fil d'Ariane de la barre du haut
     var fil = document.getElementById("fil"), a = activite(S.route);
@@ -3099,7 +3110,7 @@
         sousTitre ? el("p", { class: "gm-col-sous", text: sousTitre }) : null,
         cs.length ? el("ul", { class: "gm-liste" }, cs.slice(0, 5).map(function (c) {
           var dt = detail(c);
-          return el("li", {}, [el("button", { type: "button", onclick: ouvrir(c, onglet) }, [el("span", { class: "gm-nom", text: c.nom }), el("small", { class: dt.cls || "", text: dt.texte })])]);
+          return el("li", { style: "--pc:" + couleurPartenaire(c) }, [el("button", { type: "button", onclick: ouvrir(c, onglet) }, [el("span", { class: "gm-nom" }, [el("i", { class: "pastille-part", "aria-hidden": "true" }), c.nom]), el("small", { class: dt.cls || "", text: dt.texte })])]);
         })) : el("p", { class: "gm-rien", text: vide }),
         cs.length > 5 ? el("button", { type: "button", class: "gm-tout", text: "Voir les " + cs.length, onclick: voirTout }) : null
       ]);
@@ -3308,9 +3319,9 @@
       var d = c.donnees || {}, j = c.prochaine_action_le ? joursDepuis(lireJour(c.prochaine_action_le)) : null, p = presencePartenaire(c);
       var initiales = c.nom.split(/\s+/).filter(Boolean).slice(0, 2).map(function (m) { return m.charAt(0); }).join("").toUpperCase();
       var statut = estAbandonne(c) ? "perdu" : estSigne(c) ? "signe" : "prospect";
-      return el("li", { class: "ligne-part" + (S.ouvert === c.id ? " ouverte" : "") + (S.vientDeBouger === c.id ? " vient-de-bouger" : "") + (statut === "perdu" ? " abandon" : ""), "data-id": c.id }, [
+      return el("li", { class: "ligne-part" + (S.ouvert === c.id ? " ouverte" : "") + (S.vientDeBouger === c.id ? " vient-de-bouger" : "") + (statut === "perdu" ? " abandon" : ""), "data-id": c.id, style: "--pc:" + couleurPartenaire(c) }, [
         el("button", { type: "button", class: "ligne-part-btn", onclick: function () { S.ouvert = c.id; S.ongletPart = S.ongletPart || "infos"; dessiner(); } }, [
-          el("span", { class: "part-avatar", "aria-hidden": "true", text: initiales }),
+          el("span", { class: "part-avatar perso", "aria-hidden": "true", text: initiales }),
           el("span", { class: "part-nom" }, [el("b", { text: c.nom }), el("small", { text: (function () {
             var k = (d.contacts || [])[0];
             return [k && [k.nom, k.fonction].filter(Boolean).join(", "), d.entreprise && d.entreprise.ville].filter(Boolean).join(" · ") || (statut === "prospect" ? "Prospect" : "");
@@ -3406,8 +3417,8 @@
     var contenu = onglet === "historique" ? el("div", { class: "panneau-corps" }, [formS, journal])
       : onglet === "contreparties" ? el("div", { class: "panneau-corps" }, [listeCp, formCp])
       : el("div", { class: "panneau-corps" }, [form]);
-    var panneau = el("aside", { class: "panneau-part", role: "dialog", "aria-label": "Fiche " + c.nom, style: "--c:" + a.couleur }, [
-      el("header", { class: "panneau-tete" }, [
+    var panneau = el("aside", { class: "panneau-part", role: "dialog", "aria-label": "Fiche " + c.nom, style: "--c:" + a.couleur + ";--pc:" + couleurPartenaire(c) }, [
+      el("header", { class: "panneau-tete teinte-part" }, [
         el("div", {}, [el("p", { class: "surtitre", text: estSigne(c) ? "Partenaire" : estAbandonne(c) ? "Perdu" : "Prospect" }), el("h3", { text: c.nom }),
           el("div", { class: "panneau-puces" }, [d.pack ? el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }) : null,
             el("span", { class: "part-etape " + (estAbandonne(c) ? "perdu" : estSigne(c) ? "signe" : "prospect"), text: c.etape || "Sans étape" }),
@@ -3578,6 +3589,16 @@
 
   // ---------- Fiche partenaire (Harnes) : pack, saisons, avantages, contacts et entreprise, tout se modifie ici ----------
   var COULEURS_PACK = { "Bronze": "#b0784a", "Argent": "#8e99a6", "Or": "#c9a227", "Platine": "#5f7386", "À la carte": "#d01818", "Parrainage de match": "#0e0e0f" };
+  // Une couleur par partenaire (3 décembre 2026) : automatique d'après la fiche, ou choisie dans la fiche (donnees.couleur)
+  var PALETTE_PARTENAIRES = ["#d9480f", "#c2255c", "#9c36b5", "#6741d9", "#3b5bdb", "#1971c2", "#0c8599", "#099268",
+    "#2f9e44", "#66a80f", "#e67700", "#a5602b", "#5c7cfa", "#e8590c", "#ae3ec9", "#495057"];
+  function couleurPartenaire(c) {
+    var d = (c && c.donnees) || {};
+    if (d.couleur && /^#[0-9a-f]{6}$/i.test(d.couleur)) return d.couleur;
+    var s = String((c && (c.id || c.nom)) || ""), h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return PALETTE_PARTENAIRES[h % PALETTE_PARTENAIRES.length];
+  }
   var AVANTAGES_PARTENAIRE = ["Visibilité terrain", "Communication digitale", "Places VIP", "Animation de match"];
   // Fiche soignée (2 décembre 2026) : sections titrées, chaque champ avec son intitulé au-dessus
   function sectionFiche(titre, contenu) { return el("section", { class: "fp-section" }, [el("h4", { class: "fp-titre", text: titre })].concat(contenu)); }
@@ -3604,7 +3625,7 @@
       }
     };
   }
-  var CHAMPS_PARTENAIRE = ["pack", "nature", "avantages", "cloture", "saison_precedente", "saison_suivante", "description", "contacts", "entreprise", "appli_nom"];
+  var CHAMPS_PARTENAIRE = ["pack", "nature", "avantages", "cloture", "saison_precedente", "saison_suivante", "description", "contacts", "entreprise", "appli_nom", "couleur"];
   function editeurPartenaire(c, a, montant) {
     var d = c.donnees || {};
     var packs = Object.keys(COULEURS_PACK);
@@ -3646,10 +3667,24 @@
     if (d.appli_nom && choixAppli.indexOf(d.appli_nom) < 0) choixAppli.unshift(d.appli_nom);
     var lienAppli = (choixAppli.length || d.appli_nom) && !(p && p.dans_appli && !d.appli_nom) ? el("select", { "aria-label": "Entreprise dans l'appli du club" },
       [el("option", { value: "", text: "Pas encore reliée à l'appli du club" })].concat(choixAppli.map(function (n) { return el("option", { value: n, selected: n === d.appli_nom, text: n }); }))) : null;
+    var couleurChoisie = d.couleur || "";
+    var couleurs = el("div", { class: "fp-couleurs", role: "radiogroup", "aria-label": "Couleur du partenaire" });
+    var dessinerCouleurs = function () {
+      couleurs.textContent = "";
+      var auto = couleurPartenaire({ id: c.id, nom: c.nom, donnees: {} });
+      [""].concat(PALETTE_PARTENAIRES).forEach(function (k) {
+        var actif = k === couleurChoisie;
+        couleurs.appendChild(el("button", { type: "button", class: "fp-couleur" + (k ? "" : " auto") + (actif ? " actif" : ""), role: "radio", "aria-checked": actif ? "true" : "false",
+          title: k ? "Choisir cette couleur" : "Automatique", "aria-label": k ? "Couleur " + k : "Couleur automatique", style: "--pc:" + (k || auto),
+          text: k ? "" : "Auto", onclick: function () { couleurChoisie = k; dessinerCouleurs(); } }));
+      });
+    };
+    dessinerCouleurs();
     var bloc = el("div", { class: "hs-fiche fp", style: "--c:" + a.couleur }, [
       sectionFiche("Partenariat", [
         el("div", { class: "fp-grille trois" }, [champFiche("Pack", pack), champFiche("Nature", nature), champFiche("Fin du contrat", cloture)]),
-        saisons]),
+        saisons,
+        champFiche("Couleur", couleurs, "large")]),
       sectionFiche("Entreprise", [
         el("div", { class: "fp-grille" }, [champFiche("Raison sociale", entNom, "large"), champFiche("Métier, activité", entActivite, "large"),
           champFiche("Ville", entVille), champFiche("Téléphone", entTel), champFiche("Site internet", entSite, "large")])]),
@@ -3673,6 +3708,7 @@
       donnees.entreprise = e.nom || e.activite || e.ville || e.site || e.tel ? e : null;
       donnees.description = description.value.trim() || null;
       if (lienAppli) donnees.appli_nom = lienAppli.value || null;
+      donnees.couleur = couleurChoisie || null;
     } };
   }
 

@@ -3588,7 +3588,9 @@
   }
 
   // ---------- Fiche partenaire (Harnes) : pack, saisons, avantages, contacts et entreprise, tout se modifie ici ----------
-  var COULEURS_PACK = { "Bronze": "#b0784a", "Argent": "#8e99a6", "Or": "#c9a227", "Platine": "#5f7386", "À la carte": "#d01818", "Parrainage de match": "#0e0e0f" };
+  // Packs 2026-2027 du site du club et de l'appli (3 décembre 2026, demande d'Antonin) ; mécénat sur mesure
+  var COULEURS_PACK = { "Basic": "#7a838e", "Club": "#2c5d8f", "Business": "#111111", "Premium": "#c8141b", "Mécénat": "#7b5ea7" };
+  var PRIX_PACK = { "Basic": 3000, "Club": 8000, "Business": 15000, "Premium": 25000 };
   // Une couleur par partenaire (3 décembre 2026) : automatique d'après la fiche, ou choisie dans la fiche (donnees.couleur)
   var PALETTE_PARTENAIRES = ["#d9480f", "#c2255c", "#9c36b5", "#6741d9", "#3b5bdb", "#1971c2", "#0c8599", "#099268",
     "#2f9e44", "#66a80f", "#e67700", "#a5602b", "#5c7cfa", "#e8590c", "#ae3ec9", "#495057"];
@@ -3630,9 +3632,11 @@
     var d = c.donnees || {};
     var packs = Object.keys(COULEURS_PACK);
     if (d.pack && packs.indexOf(d.pack) < 0) packs.push(d.pack);
-    var pack = el("select", { "aria-label": "Pack" }, [el("option", { value: "", text: "Pack à choisir" })].concat(packs.map(function (x) { return el("option", { value: x, selected: x === d.pack, text: "Pack " + x }); })));
+    var pack = el("select", { "aria-label": "Pack" }, [el("option", { value: "", text: "Pack à choisir" })].concat(packs.map(function (x) { return el("option", { value: x, selected: x === d.pack, text: x === "Mécénat" ? "Mécénat (sur mesure)" : "Pack " + x + (PRIX_PACK[x] ? " · " + fmtN.format(PRIX_PACK[x]) + " €" : "") }); })));
+    // Un pack choisi remplit le montant 2026-2027 s'il est vide
+    pack.addEventListener("change", function () { if (PRIX_PACK[pack.value] && montant.value === "") montant.value = PRIX_PACK[pack.value]; });
     var pastille = el("span", { class: "hs-pack" });
-    var majPastille = function () { pastille.textContent = pack.value ? "Pack " + pack.value : "Sans pack"; pastille.style.setProperty("--p", COULEURS_PACK[pack.value] || "#8f8c85"); };
+    var majPastille = function () { pastille.textContent = pack.value ? (pack.value === "Mécénat" ? "Mécénat" : "Pack " + pack.value) : "Sans pack"; pastille.style.setProperty("--p", COULEURS_PACK[pack.value] || "#8f8c85"); };
     pack.addEventListener("change", majPastille); majPastille();
     var cloture = el("input", { type: "date", value: d.cloture || "", "aria-label": "Fin du contrat", title: "Fin du contrat" });
     var nature = el("select", { "aria-label": "Nature du partenariat" }, [el("option", { value: "", text: "Nature à choisir" })].concat(Object.keys(NATURES).map(function (k) {

@@ -230,6 +230,12 @@ Présence dans l'appli du club : `sync-harnes` lit la fonction `cockpit-partenai
 secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE ici, COCKPIT_CLE là-bas ; chiffres par entreprise seulement), rapproche par le nom (choix à la main `donnees.appli_nom`, nom exact, puis nom contenu ou même premier mot s'il n'y a qu'un candidat ;
 entreprises non reconnues dans `activites.reglages.appli_club.sans_fiche`, proposées dans la fiche) et écrit `donnees.appli` = { dans_appli, comptes, places_vip, places_prochain, match, debut }. Code de la fonction côté appli :
 dossier partagé du projet (harnes-partenaires/hvb-app), à commiter dans le dépôt de l'appli.
+Synchro en temps réel avec l'appli (3 décembre 2026) : une seule liste de partenaires des deux côtés. Déclencheur `synchro_appli_harnes`
+sur `clients` (projet harnes-volley : nom, étape, pack, entreprise, appli_nom ; pas `donnees.appli`) -> fonction `synchro-appli-harnes`
+(x-cle-synchro) -> fonction `synchro-cockpit` de l'appli. Fiche signée = entreprise active dans l'appli, perdue ou supprimée = retirée
+(désactivée) ; prospects et financements publics jamais envoyés ; jamais de montant. Dans l'autre sens, l'appli appelle
+`synchro-appli-harnes` (x-cle-cockpit = HVB_COCKPIT_CLE) : fiche créée à l'étape signée (note au journal) ou mise à jour.
+Lien stable : `donnees.appli_id` ici, `entreprises.cockpit_id` là-bas. Rattrapage : `{ tout: true }` (essai par défaut, `essai: false` pour écrire).
 
 ## Tâches partagées par personne (1er décembre 2026)
 Une couleur par membre (`couleurMembre`, propriétaire d'abord puis ordre d'invitation), pastille `pastillePour` sur les cartes et liseré.

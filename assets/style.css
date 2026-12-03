@@ -2441,3 +2441,37 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .redaction-sugg li span:empty { display: none; }
 .redaction-sugg li[aria-selected="true"], .redaction-sugg li:hover { background: var(--survol); }
 @media (max-width: 640px) { .redaction-sugg { left: 8px; right: 8px; } }
+
+/* Une couleur par partenaire (3 décembre 2026) */
+.part-avatar.perso { background: color-mix(in srgb, var(--pc) 15%, var(--blanc)); color: var(--pc); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pc) 28%, transparent); }
+.ligne-part { position: relative; }
+.ligne-part::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--pc); opacity: .85; }
+.pastille-part { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pc); margin-right: 8px; vertical-align: middle; }
+.gm-nom { display: inline-flex; align-items: center; }
+.panneau-tete.teinte-part { border-top: 4px solid var(--pc); background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 9%, transparent), transparent 85%); }
+.panneau-tete.teinte-part .surtitre { color: var(--pc); }
+.fp-couleurs { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
+.fp-couleur { width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--pc);
+  box-shadow: 0 0 0 2px var(--blanc), 0 0 0 3px transparent; transition: box-shadow .12s, transform .12s; }
+.fp-couleur:hover { transform: scale(1.08); }
+.fp-couleur.actif { box-shadow: 0 0 0 2px var(--blanc), 0 0 0 4px var(--pc); }
+.fp-couleur.auto { width: auto; padding: 0 11px; border-radius: 14px; font: 600 11.5px var(--sans); color: var(--pc);
+  background: color-mix(in srgb, var(--pc) 13%, var(--blanc)); }
+.fp-couleur:focus-visible { outline: 2px solid var(--pc); outline-offset: 3px; }
+
+/* Invités (3 décembre 2026) : sur ordinateur, menu toujours ouvert avec le projet et ses rubriques (le propriétaire garde la barre d'icônes) */
+@media (min-width: 901px) {
+  :root.mode-invite { --l-cote: 268px; }
+  .mode-invite .cote, .mode-invite .cote:hover { width: var(--l-cote); background: var(--cote); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; transition: none; }
+  .mode-invite :is(.espace-nom, .cote-bouton span, .cote-bouton kbd, .cote-lien > span:not(.icone):not(.icone-projet), #etat-synchro, .cote-bas .btn-texte span) { opacity: 1; transition: none; }
+  .mode-invite .cote-titre { display: block; margin: 2px 10px 2px; font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--encre-3); }
+  .mode-invite .cote-projet-ouvert { display: grid; gap: 4px; }
+  .mode-invite .cote-sous-menu { display: grid; gap: 2px; margin: 2px 0 4px 22px; padding-left: 8px; }
+  .mode-invite .cote-sous-menu .cote-lien { height: 36px; padding: 0 10px; gap: 10px; border-radius: 10px; font-size: 13.5px; }
+  .mode-invite .cote-sous-menu .cote-lien .icone { width: 17px; height: 17px; }
+  .mode-invite .cote-sous-menu .cote-lien .icone svg { width: 16px; height: 16px; }
+  .mode-invite .cote-sous-menu .cote-lien[aria-current="page"] { background: color-mix(in srgb, var(--c) 12%, var(--blanc)); color: var(--encre); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent); }
+  .mode-invite .cote-lien.projet.ouvert:not([aria-current]) { background: transparent; box-shadow: none; color: var(--encre); }
+  .mode-invite .cote-lien small, .mode-invite .cote:hover .cote-lien small { left: auto; right: 10px; top: 50%; transform: translateY(-50%); transition: none; }
+  .mode-invite .cote-lien.projet small { opacity: 1; }
+}

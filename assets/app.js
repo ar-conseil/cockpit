@@ -117,6 +117,11 @@
       calcules = [
         { label: "Partenaires signés", valeur: signes.length, unite: "", detail: Object.keys(parPack).map(function (p) { return p + " : " + parPack[p]; }).join(" · ") + (nouveaux ? " · " + nouveaux + " nouveau" + (nouveaux > 1 ? "x" : "") : "") },
         { label: "Montant 2026-2027", valeur: signe, unite: "€", precedent: avant || undefined },
+        (function () {
+          var pub = publicsSaison(S.clients.filter(function (c) { return c.activite_id === a.id && estPublic(c) && !estDepense(c); }), "2026-2027");
+          return { label: "Budget 2026-2027 avec les publics", valeur: Math.round(signe + pub.attendu), unite: "€",
+            detail: "Privés " + compact(signe) + " € · publics " + compact(pub.attendu) + " €" + (pub.attente ? " (dont " + compact(pub.attente) + " € en attente de décision)" : "") };
+        })(),
         { label: "Facturé", valeur: facture, unite: "€", objectif: signe || undefined, alerte: signe > 0 && facture === 0 },
         { label: "Encaissé", valeur: encaisse, unite: "€", objectif: signe || undefined },
         { label: "Prospects en cours", valeur: prospects.length, unite: "", detail: total(prospects, montantDe) ? compact(total(prospects, montantDe)) + " € espérés" : null },
@@ -3232,6 +3237,30 @@
   // Mêmes fiches que les partenaires (table clients, donc mêmes droits pour Yannick), marquées donnees.public ; étapes propres.
   var ETAPES_PUBLIC = ["À préparer", "Déposé", "Accordé", "Versé", "Refusé"];
   var SAISONS_PUBLIC = ["2025-2026", "2026-2027", "2027-2028"];
+  // Une saison va du 1er juillet au 30 juin (règle du club, 3 décembre 2026) : la saison ouverte par défaut suit la date du jour
+  var SAISON_COURANTE = (function () { var d = new Date(), y = d.getFullYear() - (d.getMonth() < 6 ? 1 : 0); return y + "-" + (y + 1); })();
+  if (SAISONS_PUBLIC.indexOf(SAISON_COURANTE) < 0) SAISONS_PUBLIC.push(SAISON_COURANTE);
+  // Part d'un financement public dans une saison : une subvention d'année civile (ex. « année civile 2027 ») se partage
+  // entre deux saisons, 6 mois chacune (janvier-juin sur la saison qui finit, juillet-décembre sur celle qui commence).
+  function anneeCivilePublic(c) { var d = c.donnees || {}, m = /ann[ée]e\s+civile\s*(\d{4})/i.exec((d.dispositif || "") + " " + c.nom); return +d.annee_civile || (m ? +m[1] : 0); }
+  function partPublic(c, saison) {
+    var an = anneeCivilePublic(c), y = +String(saison).slice(0, 4);
+    if (an) return an === y || an === y + 1 ? 0.5 : 0;
+    return ((c.donnees || {}).saison || "2026-2027") === saison ? 1 : 0;
+  }
+  // Montants d'un dossier public (toute la subvention) : accordé (un versement partiel vaut accord au moins pour ce montant),
+  // attendu (accordé, sinon demandé pour un dossier en attente), versé
+  function versePublic(c) { var d = c.donnees || {}; return d.verse != null && d.verse !== "" ? +d.verse || 0 : statutPublic(c) === "verse" ? +c.montant || 0 : 0; }
+  function accordePublic(c) { var s = statutPublic(c); return s === "refuse" ? 0 : s === "accorde" || s === "verse" ? Math.max(+c.montant || +(c.donnees || {}).demande || 0, versePublic(c)) : versePublic(c); }
+  function attenduPublic(c) { var s = statutPublic(c); return s === "refuse" ? 0 : s === "accorde" || s === "verse" ? accordePublic(c) : Math.max(+(c.donnees || {}).demande || 0, accordePublic(c)); }
+  // Totaux publics d'une saison (montants au prorata pour les subventions d'année civile)
+  function publicsSaison(publics, saison) {
+    var l = publics.filter(function (c) { return partPublic(c, saison) > 0 && statutPublic(c) !== "refuse"; });
+    var t = function (f) { return l.reduce(function (s, c) { return s + f(c) * partPublic(c, saison); }, 0); };
+    var enAttente = l.filter(function (c) { var s = statutPublic(c); return s === "depose" || s === "prepa"; });
+    return { liste: l, accorde: t(accordePublic), attendu: t(attenduPublic), verse: t(versePublic), demande: t(function (c) { return +(c.donnees || {}).demande || 0; }),
+      enAttente: enAttente, attente: t(attenduPublic) - t(accordePublic) };
+  }
   function voletsPartenaires(actif, nbPrives, nbPublics) {
     var bouton = function (cle, titre, n) {
       return el("button", { type: "button", class: actif === cle ? "actif" : "", "aria-pressed": actif === cle ? "true" : "false",
@@ -3255,12 +3284,12 @@
   function recettesSaison(prives, publics, saison) {
     var montantPrive = function (c) { var d = c.donnees || {}; return +(saison === "2025-2026" ? d.saison_precedente : saison === "2027-2028" ? d.saison_suivante : c.montant) || 0; };
     var signes = prives.filter(function (c) { return !estAbandonne(c) && estSigne(c) && montantPrive(c) > 0; });
-    var pubs = publics.filter(function (c) { var s = statutPublic(c); return ((c.donnees || {}).saison || "2026-2027") === saison && (s === "accorde" || s === "verse"); });
+    var ps = publicsSaison(publics, saison);
     var somme = function (cs, f) { return cs.reduce(function (t, c) { return t + (+f(c) || 0); }, 0); };
     var services = somme(signes.filter(function (c) { return natureDe(c) === "services"; }), montantPrive);
-    return { prive: somme(signes, montantPrive), services: services, public: somme(pubs, function (c) { return c.montant; }),
-      encaisse: (saison === "2026-2027" ? somme(signes.filter(function (c) { return /encaiss/i.test(c.etape || ""); }), montantPrive) : 0)
-        + somme(pubs, function (c) { var d = c.donnees || {}; return d.verse != null ? d.verse : statutPublic(c) === "verse" ? c.montant : 0; }) };
+    // Financements publics comptés au budget : accordés, et demandés pour les dossiers en attente de décision
+    return { prive: somme(signes, montantPrive), services: services, public: ps.attendu, publicAccorde: ps.accorde, publicAttente: ps.attente,
+      encaisse: (saison === "2026-2027" ? somme(signes.filter(function (c) { return /encaiss/i.test(c.etape || ""); }), montantPrive) : 0) + ps.verse };
   }
   function depensesSaison(depenses, saison) {
     var ds = depenses.filter(function (c) { return ((c.donnees || {}).saison || "2026-2027") === saison; });
@@ -3272,7 +3301,7 @@
   }
   function sectionCompta(a, prives, publics, depenses) {
     var euros = function (v) { return (v < 0 ? "- " : "") + fmtN.format(Math.abs(Math.round(v || 0))) + " €"; };
-    var saison = S.saisonPublic || "2026-2027";
+    var saison = S.saisonPublic || SAISON_COURANTE;
     var rec = recettesSaison(prives, publics, saison), dep = depensesSaison(depenses, saison);
     var recettes = rec.prive - rec.services + rec.public; // les services ne paient pas de dépenses
     var resultat = recettes - dep.prevu;
@@ -3289,7 +3318,7 @@
         el("div", {}, [el("span", { text: "Recettes" }), el("span", { class: "cpt-barre" }, [el("i", { class: "rec", style: "width:" + recettes / max * 100 + "%" })]), el("b", { text: euros(recettes) })]),
         el("div", {}, [el("span", { text: "Dépenses" }), el("span", { class: "cpt-barre" }, [el("i", { class: "dep", style: "width:" + dep.prevu / max * 100 + "%" })]), el("b", { text: euros(dep.prevu) })])]),
       el("div", { class: "gm-chiffres" }, [
-        chiffre("Recettes partenaires", euros(recettes), "privés " + euros(rec.prive - rec.services) + " · publics " + euros(rec.public)),
+        chiffre("Recettes prévues", euros(recettes), "privés " + euros(rec.prive - rec.services) + " · publics " + euros(rec.public) + (rec.publicAttente ? " (dont " + euros(rec.publicAttente) + " en attente de décision)" : "")),
         chiffre("Dépenses prévues", euros(dep.prevu), dep.liste.length + (dep.liste.length > 1 ? " lignes" : " ligne")),
         chiffre("Déjà payé", euros(dep.paye), dep.prevu ? Math.round(dep.paye / dep.prevu * 100) + " % des dépenses" : null),
         chiffre("Trésorerie partenaires", euros(rec.encaisse - dep.paye), "encaissé moins payé", rec.encaisse - dep.paye < 0 ? "attention" : "ok")])
@@ -3347,8 +3376,11 @@
     var montantPrive = function (c) { var d = c.donnees || {}; return +(saison === "2025-2026" ? d.saison_precedente : saison === "2027-2028" ? d.saison_suivante : c.montant) || 0; };
     var lignesRec = prives.filter(function (c) { return !estAbandonne(c) && estSigne(c) && montantPrive(c) > 0 && natureDe(c) !== "services"; })
       .map(function (c) { var enc = saison === "2026-2027" && /encaiss/i.test(c.etape || ""); return { nom: c.nom, src: "Partenaire" + ((c.donnees || {}).pack ? " · " + c.donnees.pack : ""), v: montantPrive(c), recu: enc ? montantPrive(c) : 0 }; })
-      .concat(publics.filter(function (c) { var s = statutPublic(c); return ((c.donnees || {}).saison || "2026-2027") === saison && (s === "accorde" || s === "verse"); })
-        .map(function (c) { var d = c.donnees || {}; return { nom: c.nom, src: "Subvention" + (d.dispositif ? " · " + d.dispositif : ""), v: +c.montant || 0, recu: d.verse != null ? +d.verse : statutPublic(c) === "verse" ? +c.montant || 0 : 0 }; }))
+      .concat(publicsSaison(publics, saison).liste.map(function (c) {
+        var d = c.donnees || {}, p = partPublic(c, saison), s = statutPublic(c), attente = s === "depose" || s === "prepa";
+        return { nom: c.nom, src: (attente ? "Subvention demandée, en attente" : "Subvention accordée") + (d.dispositif ? " · " + d.dispositif : "") + (p < 1 ? " · moitié sur cette saison" : ""),
+          v: attenduPublic(c) * p, recu: versePublic(c) * p, attente: attente };
+      }))
       .sort(function (x, y) { return y.v - x.v; });
     var blocRec = el("section", { class: "gm-bloc cpt-bloc" }, [
       el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Recettes " + saison }),
@@ -3356,10 +3388,10 @@
       el("div", { class: "cpt-entete rec", "aria-hidden": "true" }, [el("span", { text: "Origine" }), el("span", { text: "Type" }), el("span", { class: "nb", text: "Montant" }), el("span", { class: "nb", text: "Reçu" }), el("span", { class: "nb", text: "Reste" })]),
       el("ul", { class: "cpt-liste" }, lignesRec.length ? lignesRec.map(function (l) {
         var reste = l.v - l.recu;
-        return el("li", { class: "cpt-ligne rec" }, [el("b", { text: l.nom }), el("span", { class: "cpt-src", text: l.src }), el("span", { class: "nb", text: euros(l.v) }),
+        return el("li", { class: "cpt-ligne rec" + (l.attente ? " en-attente" : "") }, [el("b", { text: l.nom }), el("span", { class: "cpt-src", text: l.src }), el("span", { class: "nb", text: euros(l.v) }),
           el("span", { class: "nb", text: l.recu ? euros(l.recu) : "—" }), el("span", { class: "cpt-reste" + (reste > 0 ? " attention" : ""), text: reste > 0 ? euros(reste) : "Reçu" })]);
       }) : [el("li", { class: "vide", text: "Aucune recette signée ou accordée pour " + saison + "." })]),
-      el("p", { class: "aide-champ", text: "Les recettes se mettent à jour depuis les fiches partenaires et les financements publics. Les partenariats en services ne sont pas comptés." })]);
+      el("p", { class: "aide-champ", text: "Les recettes viennent des fiches partenaires et des financements publics (accordés, ou demandés tant que la décision n'est pas tombée). Une subvention d'année civile compte pour moitié sur chaque saison (1er juillet - 30 juin). Les partenariats en services ne sont pas comptés." })]);
     return el("section", { class: "section", id: "s-compta" }, [
       el("div", { class: "gm bg", style: "--c:" + a.couleur }, [hero, blocCats,
         el("section", { class: "gm-bloc cpt-bloc" }, [
@@ -3373,7 +3405,7 @@
   // ---------- Budget global (3 décembre 2026) : partenaires privés + financements publics, saison par saison ----------
   function sectionBudget(a, prives, publics, depenses) {
     var euros = function (v) { return fmtN.format(Math.round(v || 0)) + " €"; };
-    var saison = S.saisonPublic || "2026-2027";
+    var saison = S.saisonPublic || SAISON_COURANTE;
     var montantPrive = function (c) { var d = c.donnees || {}; return +(saison === "2025-2026" ? d.saison_precedente : saison === "2027-2028" ? d.saison_suivante : c.montant) || 0; };
     var somme = function (cs, f) { return cs.reduce(function (s, c) { return s + (+f(c) || 0); }, 0); };
     // Privés : fiches signées (pour 2025-2026 et 2027-2028, toute fiche signée qui a un montant cette saison-là)
@@ -3386,19 +3418,18 @@
     var pipePrive = courante ? somme(prospects, function (c) { return c.montant; }) : 0;
     // Publics : dossiers de la saison, hors refusés
     var dp = function (c) { return c.donnees || {}; };
-    var pubs = publics.filter(function (c) { return (dp(c).saison || "2026-2027") === saison && statutPublic(c) !== "refuse"; });
-    var accordes = pubs.filter(function (c) { var s = statutPublic(c); return s === "accorde" || s === "verse"; });
-    var publicAcc = somme(accordes, function (c) { return c.montant; });
-    var verse = somme(pubs, function (c) { return dp(c).verse != null ? dp(c).verse : statutPublic(c) === "verse" ? c.montant : 0; });
-    var attente = pubs.filter(function (c) { var s = statutPublic(c); return s === "depose" || s === "prepa"; });
-    var pipePublic = somme(attente, function (c) { return dp(c).demande; });
-    var total = prive + publicAcc, percu = (encaissePrive || 0) + verse, pipe = pipePrive + pipePublic;
+    // Publics : accordés, et demandés pour les dossiers en attente de décision (au prorata pour les subventions d'année civile)
+    var psn = publicsSaison(publics, saison), pubs = psn.liste;
+    var accordes = pubs.filter(function (c) { return accordePublic(c) > 0; });
+    var publicAcc = psn.accorde, publicAtt = psn.attente, publicTot = psn.attendu, verse = psn.verse;
+    var attente = psn.enAttente;
+    var total = prive + publicTot, percu = (encaissePrive || 0) + verse, pipe = pipePrive;
     // Saison précédente, pour l'évolution
     var avant = SAISONS_PUBLIC[SAISONS_PUBLIC.indexOf(saison) - 1], evol = null;
     if (avant) {
       var pAvant = somme(prives.filter(function (c) { return !estAbandonne(c) && estSigne(c); }), function (c) { var d = c.donnees || {}; return avant === "2025-2026" ? d.saison_precedente : c.montant; });
-      var gAvant = somme(publics.filter(function (c) { var s = statutPublic(c); return (dp(c).saison || "2026-2027") === avant && (s === "accorde" || s === "verse"); }), function (c) { return c.montant; });
-      if (pAvant + gAvant) evol = Math.round((total - pAvant - gAvant) / (pAvant + gAvant) * 100);
+      var gAvant = publicsSaison(publics, avant).attendu;
+      if (pAvant + gAvant && (gAvant || !publicTot)) evol = Math.round((total - pAvant - gAvant) / (pAvant + gAvant) * 100);
     }
     var choixSaison = el("div", { class: "groupe-choix" }, SAISONS_PUBLIC.map(function (x) {
       return el("button", { type: "button", class: "puce-choix" + (x === saison ? " actif" : ""), "aria-pressed": x === saison ? "true" : "false", onclick: function () { S.saisonPublic = x; dessiner(); } }, [x]);
@@ -3408,18 +3439,19 @@
     var chiffre = function (lib, val, sous, cls) { return el("div", { class: "gm-chiffre" + (cls ? " " + cls : "") }, [el("span", { class: "gm-lib", text: lib }), el("b", { text: val }), sous ? el("small", { text: sous }) : null]); };
     var hero = el("section", { class: "gm-bloc bg-hero" }, [
       el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Budget partenariats " + saison }), choixSaison]),
-      el("div", { class: "bg-total" }, [el("p", { class: "gm-gros" }, [el("b", { text: euros(total) }), el("span", { text: courante ? " signés ou accordés" : saison === "2027-2028" ? " déjà prévus" : " sur la saison" })]),
+      el("div", { class: "bg-total" }, [el("p", { class: "gm-gros" }, [el("b", { text: euros(total) }), el("span", { text: publicAtt ? " prévus, dont " + euros(publicAtt) + " de subventions en attente de décision" : courante ? " signés ou accordés" : " prévus sur la saison" })]),
         evol != null ? el("span", { class: "gm-evol " + (evol >= 0 ? "hausse" : "baisse"), text: (evol >= 0 ? "+" : "") + evol + " % sur " + avant }) : null]),
-      total ? el("div", { class: "gm-repart bg-repart" }, [seg(prive - services, "bg-prive", "Privés en argent"), seg(services, "bg-srv", "Privés en services"), seg(publicAcc, "bg-pub", "Financements publics")]) : null,
+      total ? el("div", { class: "gm-repart bg-repart" }, [seg(prive - services, "bg-prive", "Privés en argent"), seg(services, "bg-srv", "Privés en services"), seg(publicAcc, "bg-pub", "Financements publics accordés"), seg(publicAtt, "bg-pub-att", "Financements publics en attente")]) : null,
       total ? el("ul", { class: "gm-legende" }, [
         el("li", {}, [el("i", { class: "bg-prive" }), "Partenaires privés ", el("b", { text: euros(prive - services) }), el("small", { text: " " + pct(prive - services) })]),
         services ? el("li", {}, [el("i", { class: "bg-srv" }), "dont services ", el("b", { text: euros(services) }), el("small", { text: " " + pct(services) })]) : null,
-        el("li", {}, [el("i", { class: "bg-pub" }), "Financements publics ", el("b", { text: euros(publicAcc) }), el("small", { text: " " + pct(publicAcc) })])]) : el("p", { class: "vide", text: "Aucun montant noté pour " + saison + "." }),
+        el("li", {}, [el("i", { class: "bg-pub" }), "Publics accordés ", el("b", { text: euros(publicAcc) }), el("small", { text: " " + pct(publicAcc) })]),
+        publicAtt ? el("li", {}, [el("i", { class: "bg-pub-att" }), "Publics en attente ", el("b", { text: euros(publicAtt) }), el("small", { text: " " + pct(publicAtt) })]) : null]) : el("p", { class: "vide", text: "Aucun montant noté pour " + saison + "." }),
       el("div", { class: "gm-chiffres" }, [
         chiffre("Perçu", courante ? euros(percu) : saison === "2027-2028" ? "—" : euros(verse), courante && total ? Math.round(percu / total * 100) + " % du budget" : saison === "2025-2026" ? "subventions versées" : "saison à venir", "ok"),
-        chiffre("Reste à percevoir", courante ? euros(total - services - percu) : "—", courante ? "hors services" : null, courante && total - services - percu > 0 ? "attention" : ""),
-        chiffre("En discussion", euros(pipe), prospects.length + (prospects.length > 1 ? " prospects" : " prospect") + " · " + attente.length + (attente.length > 1 ? " dossiers publics" : " dossier public")),
-        chiffre("Potentiel", euros(total + pipe), "si tout aboutit")])
+        chiffre("Reste à percevoir", euros(total - services - percu), "hors services", total - services - percu > 0 ? "attention" : ""),
+        chiffre("Sûr", euros(prive - services + publicAcc), "signé ou accordé, hors services", "ok"),
+        chiffre("Prospects privés", euros(pipe), prospects.length + (prospects.length > 1 ? " prospects" : " prospect") + " en discussion, non comptés")])
     ]);
     var lien = function (vue, texte) { return el("button", { type: "button", class: "gm-tout", text: texte, onclick: function () { S.vuePart = vue; S.ouvert = null; dessiner(); window.scrollTo({ top: 0, behavior: "instant" }); } }); };
     var carte = function (titre, montant, sous, lignes, bouton, cls) {
@@ -3434,11 +3466,11 @@
       courante ? ["Reste à encaisser", euros(prive - services - encaissePrive), prive - services - encaissePrive > 0 ? "attention" : ""] : null,
       services ? ["En services (prestations)", euros(services)] : null,
       courante ? ["Prospects en discussion", prospects.length + " · " + euros(pipePrive)] : null], lien("prives", "Voir les partenaires"), "prive");
-    var cPublic = carte("Financements publics", publicAcc, accordes.length + (accordes.length > 1 ? " subventions accordées" : " subvention accordée"), [
-      ["Demandé", euros(somme(pubs, function (c) { return dp(c).demande; }))],
+    var cPublic = carte("Financements publics", publicTot, pubs.length + (pubs.length > 1 ? " dossiers" : " dossier"), [
+      ["Accordé", euros(publicAcc), "ok"],
+      ["En attente de décision", attente.length + " · " + euros(publicAtt), publicAtt ? "attention" : ""],
       ["Versé", euros(verse), "ok"],
-      ["Reste à percevoir", euros(publicAcc - verse), publicAcc - verse > 0 ? "attention" : ""],
-      ["En attente de réponse", attente.length + " · " + euros(pipePublic)]], lien("publics", "Voir les dossiers"), "public");
+      ["Reste à percevoir", euros(publicTot - verse), publicTot - verse > 0 ? "attention" : ""]], lien("publics", "Voir les dossiers"), "public");
     // Détail par source : packs puis organismes publics
     var sources = [];
     var packs = {};
@@ -3446,9 +3478,10 @@
     Object.keys(COULEURS_PACK).concat(Object.keys(packs).filter(function (k) { return !COULEURS_PACK[k]; })).forEach(function (k) {
       if (packs[k]) sources.push({ nom: k === "Mécénat" || k === "Sans pack" ? k : "Pack " + k, sous: packs[k].n + (packs[k].n > 1 ? " partenaires" : " partenaire"), v: packs[k].v, coul: COULEURS_PACK[k] || "#9a968f", type: "Privé" });
     });
-    accordes.slice().sort(function (x, y) { return (+y.montant || 0) - (+x.montant || 0); }).forEach(function (c) {
-      sources.push({ nom: c.nom, sous: dp(c).dispositif || "Subvention", v: +c.montant || 0, coul: "#2f5f9e", type: "Public" });
-    });
+    pubs.map(function (c) { var s = statutPublic(c), att = s === "depose" || s === "prepa"; return { c: c, v: attenduPublic(c) * partPublic(c, saison), att: att }; })
+      .filter(function (x) { return x.v > 0; }).sort(function (x, y) { return y.v - x.v; }).forEach(function (x) {
+        sources.push({ nom: x.c.nom, sous: (dp(x.c).dispositif || "Subvention") + (partPublic(x.c, saison) < 1 ? " · moitié sur la saison" : ""), v: x.v, coul: x.att ? "#9bb3d4" : "#2f5f9e", type: x.att ? "Public, en attente" : "Public, accordé" });
+      });
     var maxS = Math.max.apply(null, sources.map(function (s) { return s.v; }).concat([1]));
     var detail = sources.length ? el("section", { class: "gm-bloc bg-detail" }, [
       el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "D'où vient l'argent" })]),
@@ -3478,14 +3511,14 @@
   function sectionPublics(a, publics, nbPrives) {
     var euros = function (v) { return v ? fmtN.format(Math.round(v)) + " €" : "—"; };
     var d = function (c) { return c.donnees || {}; };
-    var saison = S.saisonPublic || "2026-2027";
-    var deLaSaison = publics.filter(function (c) { return (d(c).saison || "2026-2027") === saison; });
+    var saison = S.saisonPublic || SAISON_COURANTE;
+    var deLaSaison = publics.filter(function (c) { return partPublic(c, saison) > 0; });
     var vivants = deLaSaison.filter(function (c) { return statutPublic(c) !== "refuse"; });
     var somme = function (cs, f) { return cs.reduce(function (s, c) { return s + (+f(c) || 0); }, 0); };
     var demande = somme(vivants, function (c) { return d(c).demande; });
     var accordes = vivants.filter(function (c) { var s = statutPublic(c); return s === "accorde" || s === "verse"; });
-    var accorde = somme(accordes, function (c) { return c.montant; });
-    var verse = somme(vivants, function (c) { return d(c).verse != null ? d(c).verse : statutPublic(c) === "verse" ? c.montant : 0; });
+    var accorde = somme(vivants, accordePublic);
+    var verse = somme(vivants, versePublic);
     var enAttente = vivants.filter(function (c) { return statutPublic(c) === "depose"; });
     var aDeposer = vivants.filter(function (c) { return statutPublic(c) === "prepa"; });
     var chiffre = function (lib, val, sous, cls) { return el("div", { class: "pub-chiffre" + (cls ? " " + cls : "") }, [el("span", { text: lib }), el("b", { text: val }), sous ? el("small", { text: sous }) : null]); };
@@ -3497,7 +3530,7 @@
       chiffre("En attente de réponse", String(enAttente.length), aDeposer.length ? aDeposer.length + " à déposer" : "aucun à déposer")
     ]);
     var choixSaison = el("div", { class: "groupe-choix" }, SAISONS_PUBLIC.map(function (x) {
-      var n = publics.filter(function (c) { return (d(c).saison || "2026-2027") === x; }).length;
+      var n = publics.filter(function (c) { return partPublic(c, x) > 0; }).length;
       return el("button", { type: "button", class: "puce-choix" + (x === saison ? " actif" : ""), "aria-pressed": x === saison ? "true" : "false", onclick: function () { S.saisonPublic = x; dessiner(); } },
         [x, el("em", { text: String(n) })]);
     }));

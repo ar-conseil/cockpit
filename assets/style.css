@@ -2599,3 +2599,6 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
   .cpt-ligne.rec .cpt-reste { grid-row: 2; grid-column: 2; }
 }
 .cpt-bloc .gm-tete { align-items: center; } .cpt-bloc .gm-tete a.gm-tout { text-decoration: none; margin-top: 0; }
+/* Financements publics en attente de décision (3 décembre 2026) */
+.gm-repart .bg-pub-att, .gm-legende .bg-pub-att { background: repeating-linear-gradient(135deg, #2f5f9e 0 3px, #9bb3d4 3px 7px); }
+.cpt-ligne.rec.en-attente .nb:nth-child(3) { color: var(--encre-2); font-style: italic; }

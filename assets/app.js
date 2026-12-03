@@ -538,22 +538,18 @@
     return el("span", { class: "carte-pour", style: "--m:" + couleurMembre(t.pour) }, [el("i", { "aria-hidden": "true", text: nom.charAt(0).toUpperCase() }), nom.split(" ")[0]]);
   }
   // Barre « Tout le monde / Antonin / Yannick / Arnaud » ; une tâche créée pendant ce filtre est confiée à la personne choisie.
-  // o (facultatif, partenaires) : { etat: clé de S, pour: personne d'un élément, compte: élément compté ?, titre }
-  function filtrePersonnes(activiteId, ts, o) {
-    o = o || { etat: "filtrePour", pour: function (t) { return t.pour; }, compte: function (t) { return t.statut !== "fait"; }, titre: "Tâches de" };
+  function filtrePersonnes(activiteId, ts) {
     var ms = membresDuProjet(activiteId);
     if (ms.length < 2) return null;
-    var actuel = S[o.etat] || "";
+    var actuel = S.filtrePour || "";
     var bouton = function (id, nom, coul) {
-      var n = ts.filter(function (t) { var q = o.pour(t); return o.compte(t) && (!id || (id === "personne" ? !q : q === id)); }).length;
+      var n = ts.filter(function (t) { return t.statut !== "fait" && (!id || (id === "personne" ? !t.pour : t.pour === id)); }).length;
       return el("button", { type: "button", class: "puce-choix puce-personne" + (actuel === id ? " actif" : ""), style: coul ? "--m:" + coul : null, "aria-pressed": actuel === id ? "true" : "false",
-        onclick: function () { S[o.etat] = actuel === id ? "" : id; dessiner(); } }, [coul ? el("i", { "aria-hidden": "true" }) : null, nom, el("em", { text: String(n) })]);
+        onclick: function () { S.filtrePour = actuel === id ? "" : id; dessiner(); } }, [coul ? el("i", { "aria-hidden": "true" }) : null, nom, el("em", { text: String(n) })]);
     };
-    return el("div", { class: "filtre-personnes groupe-choix", role: "group", "aria-label": o.titre }, [bouton("", "Tout le monde")]
+    return el("div", { class: "filtre-personnes groupe-choix", role: "group", "aria-label": "Tâches de" }, [bouton("", "Tout le monde")]
       .concat(ms.map(function (m) { return bouton(m.user_id, (m.nom || "Membre").split(" ")[0], couleurMembre(m.user_id)); }), [bouton("personne", "Sans personne")]));
   }
-  // Partenaires Harnes (3 décembre 2026) : chaque fiche « suivie par » un membre, avec sa couleur comme dans les tâches.
-  var OPTIONS_SUIVI = { etat: "filtreSuivi", pour: function (c) { return (c.donnees || {}).suivi_par || null; }, compte: function (c) { return !estAbandonne(c); }, titre: "Partenaires suivis par" };
   function filtrerPour(ts) {
     var p = S.filtrePour || "";
     return !p ? ts : ts.filter(function (t) { return p === "personne" ? !t.pour : t.pour === p; });
@@ -2878,16 +2874,15 @@
       var nbs = { tous: tri.length, partenaires: tri.filter(estSigne).length, prospects: tri.filter(function (c) { return !estSigne(c) && !estAbandonne(c); }).length,
         financier: tri.filter(function (c) { return natureDe(c) === "financier"; }).length, services: tri.filter(function (c) { return natureDe(c) === "services"; }).length,
         relance: tri.filter(estARelancer).length };
-      var fm = S.filtreMatch || "";
+      var fm = S.filtreMatch || "", toutes = tri.filter(function (c) { return !estAbandonne(c); });
       tri = tri.filter(function (c) {
         var p = presencePartenaire(c);
         return (filtre === "partenaires" ? estSigne(c) : filtre === "prospects" ? !estSigne(c) && !estAbandonne(c) : true)
           && (!nature || natureDe(c) === nature) && (!aRelancer || estARelancer(c))
           && (!fm || (estSigne(c) && p && p.match && (fm === "inscrits" ? p.places_prochain > 0 : fm === "a-inviter" ? p.dans_appli && !p.places_prochain : p.dans_appli === false)))
-          && (!S.filtreRenouv || aRenouveler(c)) && (!S.filtreCp || (estSigne(c) && cpRestantes(c) > 0));
+          && (!S.filtreRenouv || aRenouveler(c)) && (!S.filtreCp || (estSigne(c) && cpRestantes(c) > 0))
+          && (!S.filtreSuivi || (S.filtreSuivi === "personne" ? !suiviPar(c) : suiviPar(c) === S.filtreSuivi));
       });
-      var parPersonne = filtrePersonnes(a.id, tri, OPTIONS_SUIVI), fs = parPersonne ? S.filtreSuivi || "" : "";
-      if (fs) tri = tri.filter(function (c) { var q = OPTIONS_SUIVI.pour(c); return fs === "personne" ? !q : q === fs; });
       filtreGm = fm === "inscrits" ? "Inscrits au prochain match" : fm === "a-inviter" ? "À inviter au prochain match" : fm === "hors" ? "Sans compte dans l'appli"
         : S.filtreRenouv ? "Renouvellements à faire" : S.filtreCp ? "Contreparties à livrer" : "";
       var bouton = function (cle, libelle, actif, clic) { return el("button", { type: "button", class: "puce-choix" + (actif ? " actif" : ""), "aria-pressed": actif ? "true" : "false", onclick: clic }, [libelle, nbs[cle] != null ? el("em", { text: String(nbs[cle]) }) : null]); };
@@ -2899,7 +2894,13 @@
           return bouton(x[0], x[1], nature === x[0], function () { S.filtreNature = nature === x[0] ? "" : x[0]; dessiner(); });
         })),
         el("div", { class: "groupe-choix" }, [bouton("relance", "À relancer", aRelancer, function () { S.filtreRelance = !aRelancer; dessiner(); })]),
-        parPersonne
+        // Suivi par (couleurs des tâches) : un clic n'affiche que les partenaires de cette personne
+        membresDuProjet(a.id).length > 1 ? el("div", { class: "groupe-choix filtre-personnes", role: "group", "aria-label": "Suivi par" },
+          membresDuProjet(a.id).map(function (m) { return [m.user_id, (m.nom || "Membre").split(" ")[0], couleurMembre(m.user_id)]; }).concat([["personne", "Personne", null]]).map(function (x) {
+            var actif = S.filtreSuivi === x[0], n = toutes.filter(function (c) { return x[0] === "personne" ? !suiviPar(c) : suiviPar(c) === x[0]; }).length;
+            return el("button", { type: "button", class: "puce-choix puce-personne" + (actif ? " actif" : ""), style: x[2] ? "--m:" + x[2] : null, "aria-pressed": actif ? "true" : "false",
+              onclick: function () { S.filtreSuivi = actif ? "" : x[0]; dessiner(); } }, [x[2] ? el("i", { "aria-hidden": "true" }) : null, x[1], el("em", { text: String(n) })]);
+          })) : null
       ]);
     }
     if (!pm && r.champs && FACTURATION[a.id]) {
@@ -2920,8 +2921,7 @@
     ajout.addEventListener("submit", function (ev) {
       ev.preventDefault();
       if (!nom.value.trim()) return;
-      var suivi = pm && S.filtreSuivi && S.filtreSuivi !== "personne" ? { donnees: { suivi_par: S.filtreSuivi } } : {};
-      db.from("clients").insert(Object.assign({ activite_id: a.id, nom: nom.value.trim(), etape: etapes[0] || null }, suivi)).select().single().then(verifier).then(function (res) {
+      db.from("clients").insert({ activite_id: a.id, nom: nom.value.trim(), etape: etapes[0] || null }).select().single().then(verifier).then(function (res) {
         S.clients.push(res.data); S.ouvert = res.data.id; dessiner();
       });
     });
@@ -3386,12 +3386,10 @@
       var d = c.donnees || {}, j = c.prochaine_action_le ? joursDepuis(lireJour(c.prochaine_action_le)) : null, p = presencePartenaire(c);
       var initiales = c.nom.split(/\s+/).filter(Boolean).slice(0, 2).map(function (m) { return m.charAt(0); }).join("").toUpperCase();
       var statut = estAbandonne(c) ? "perdu" : estSigne(c) ? "signe" : "prospect";
-      var suivi = pastillePour({ pour: d.suivi_par });
-      return el("li", { class: "ligne-part" + (S.ouvert === c.id ? " ouverte" : "") + (S.vientDeBouger === c.id ? " vient-de-bouger" : "") + (statut === "perdu" ? " abandon" : "") + (suivi ? " a-personne" : ""), "data-id": c.id,
-        style: "--pc:" + couleurPartenaire(c) + (suivi ? ";--m:" + couleurMembre(d.suivi_par) : "") }, [
+      return el("li", { class: "ligne-part" + (S.ouvert === c.id ? " ouverte" : "") + (S.vientDeBouger === c.id ? " vient-de-bouger" : "") + (statut === "perdu" ? " abandon" : ""), "data-id": c.id, style: "--pc:" + couleurPartenaire(c) }, [
         el("button", { type: "button", class: "ligne-part-btn", onclick: function () { S.ouvert = c.id; S.ongletPart = S.ongletPart || "infos"; dessiner(); } }, [
           el("span", { class: "part-avatar perso", "aria-hidden": "true", text: initiales }),
-          el("span", { class: "part-nom" }, [el("span", { class: "part-nom-haut" }, [el("b", { text: c.nom }), suivi]), el("small", { text: (function () {
+          el("span", { class: "part-nom" }, [el("span", { class: "part-nom-tete" }, [el("b", { text: c.nom }), pastilleSuivi(c)]), el("small", { text: (function () {
             var k = (d.contacts || [])[0];
             return [k && [k.nom, k.fonction].filter(Boolean).join(", "), d.entreprise && d.entreprise.ville].filter(Boolean).join(" · ") || (statut === "prospect" ? "Prospect" : "");
           })() })]),
@@ -3489,7 +3487,7 @@
     var panneau = el("aside", { class: "panneau-part", role: "dialog", "aria-label": "Fiche " + c.nom, style: "--c:" + a.couleur + ";--pc:" + couleurPartenaire(c) }, [
       el("header", { class: "panneau-tete teinte-part" }, [
         el("div", {}, [el("p", { class: "surtitre", text: estSigne(c) ? "Partenaire" : estAbandonne(c) ? "Perdu" : "Prospect" }), el("h3", { text: c.nom }),
-          el("div", { class: "panneau-puces" }, [d.pack ? el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }) : null,
+          el("div", { class: "panneau-puces" }, [pastilleSuivi(c), d.pack ? el("span", { class: "hs-pack petit", style: "--p:" + (COULEURS_PACK[d.pack] || a.couleur), text: d.pack }) : null,
             el("span", { class: "part-etape " + (estAbandonne(c) ? "perdu" : estSigne(c) ? "signe" : "prospect"), text: c.etape || "Sans étape" }),
             c.montant ? el("span", { class: "panneau-montant", text: fmtN.format(Math.round(+c.montant)) + " €" }) : null,
             p && p.match ? el("span", { class: "presence " + (p.places_prochain ? "oui" : p.dans_appli === false ? "hors" : "non"), title: p.match,
@@ -3663,12 +3661,15 @@
   // Une couleur par partenaire (3 décembre 2026) : automatique d'après la fiche, ou choisie dans la fiche (donnees.couleur)
   var PALETTE_PARTENAIRES = ["#d9480f", "#c2255c", "#9c36b5", "#6741d9", "#3b5bdb", "#1971c2", "#0c8599", "#099268",
     "#2f9e44", "#66a80f", "#e67700", "#a5602b", "#5c7cfa", "#e8590c", "#ae3ec9", "#495057"];
+  // Le soir même, Antonin a précisé : la couleur dit QUI suit le partenaire (donnees.suivi_par), avec les couleurs des tâches ; gris = personne
+  function suiviPar(c) { var id = ((c && c.donnees) || {}).suivi_par; return id && nomMembre(id) ? id : null; }
   function couleurPartenaire(c) {
-    var d = (c && c.donnees) || {};
-    if (d.couleur && /^#[0-9a-f]{6}$/i.test(d.couleur)) return d.couleur;
-    var s = String((c && (c.id || c.nom)) || ""), h = 0;
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return PALETTE_PARTENAIRES[h % PALETTE_PARTENAIRES.length];
+    var id = suiviPar(c);
+    return id ? couleurMembre(id) : "#9a968f";
+  }
+  function pastilleSuivi(c) {
+    var id = suiviPar(c);
+    return id ? pastillePour({ pour: id }) : null;
   }
   var AVANTAGES_PARTENAIRE = ["Visibilité terrain", "Communication digitale", "Places VIP", "Animation de match"];
   // Fiche soignée (2 décembre 2026) : sections titrées, chaque champ avec son intitulé au-dessus
@@ -3740,36 +3741,24 @@
     if (d.appli_nom && choixAppli.indexOf(d.appli_nom) < 0) choixAppli.unshift(d.appli_nom);
     var lienAppli = (choixAppli.length || d.appli_nom) && !(p && p.dans_appli && !d.appli_nom) ? el("select", { "aria-label": "Entreprise dans l'appli du club" },
       [el("option", { value: "", text: "Pas encore reliée à l'appli du club" })].concat(choixAppli.map(function (n) { return el("option", { value: n, selected: n === d.appli_nom, text: n }); }))) : null;
-    // Suivi par : un membre du projet, avec sa couleur (comme les tâches)
-    var membresP = membresDuProjet(a.id);
-    var suiviPar = membresP.length > 1 ? el("select", { "aria-label": "Suivi par" }, [el("option", { value: "", text: "Personne" })].concat(membresP.map(function (m) {
-      return el("option", { value: m.user_id, selected: m.user_id === d.suivi_par, text: m.nom || "Membre" }); }))) : null;
-    var pastilleSuivi = el("span", { class: "fp-suivi-pastille" });
-    var majSuivi = function () {
-      pastilleSuivi.textContent = "";
-      var pp = suiviPar && suiviPar.value ? pastillePour({ pour: suiviPar.value }) : null;
-      if (pp) pastilleSuivi.appendChild(pp);
+    // Suivi par : Antonin, Yannick, Arnaud (couleurs des tâches) ou personne
+    var suiviChoisi = suiviPar(c) || "";
+    var suivi = el("div", { class: "groupe-choix fp-suivi", role: "radiogroup", "aria-label": "Suivi par" });
+    var dessinerSuivi = function () {
+      suivi.textContent = "";
+      membresDuProjet(a.id).map(function (m) { return [m.user_id, (m.nom || "Membre").split(" ")[0], couleurMembre(m.user_id)]; })
+        .concat([["", "Personne", null]]).forEach(function (x) {
+          var actif = x[0] === suiviChoisi;
+          suivi.appendChild(el("button", { type: "button", class: "puce-choix puce-personne" + (actif ? " actif" : ""), role: "radio", "aria-checked": actif ? "true" : "false",
+            style: x[2] ? "--m:" + x[2] : null, onclick: function () { suiviChoisi = x[0]; dessinerSuivi(); } }, [x[2] ? el("i", { "aria-hidden": "true" }) : null, x[1]]));
+        });
     };
-    if (suiviPar) { suiviPar.addEventListener("change", majSuivi); majSuivi(); }
-    var couleurChoisie = d.couleur || "";
-    var couleurs = el("div", { class: "fp-couleurs", role: "radiogroup", "aria-label": "Couleur du partenaire" });
-    var dessinerCouleurs = function () {
-      couleurs.textContent = "";
-      var auto = couleurPartenaire({ id: c.id, nom: c.nom, donnees: {} });
-      [""].concat(PALETTE_PARTENAIRES).forEach(function (k) {
-        var actif = k === couleurChoisie;
-        couleurs.appendChild(el("button", { type: "button", class: "fp-couleur" + (k ? "" : " auto") + (actif ? " actif" : ""), role: "radio", "aria-checked": actif ? "true" : "false",
-          title: k ? "Choisir cette couleur" : "Automatique", "aria-label": k ? "Couleur " + k : "Couleur automatique", style: "--pc:" + (k || auto),
-          text: k ? "" : "Auto", onclick: function () { couleurChoisie = k; dessinerCouleurs(); } }));
-      });
-    };
-    dessinerCouleurs();
+    dessinerSuivi();
     var bloc = el("div", { class: "hs-fiche fp", style: "--c:" + a.couleur }, [
       sectionFiche("Partenariat", [
+        membresDuProjet(a.id).length > 1 ? champFiche("Suivi par", suivi, "large") : null,
         el("div", { class: "fp-grille trois" }, [champFiche("Pack", pack), champFiche("Nature", nature), champFiche("Fin du contrat", cloture)]),
-        suiviPar ? el("div", { class: "fp-grille" }, [champFiche("Suivi par", el("span", { class: "fp-suivi" }, [suiviPar, pastilleSuivi]))]) : null,
-        saisons,
-        champFiche("Couleur", couleurs, "large")]),
+        saisons]),
       sectionFiche("Entreprise", [
         el("div", { class: "fp-grille" }, [champFiche("Raison sociale", entNom, "large"), champFiche("Métier, activité", entActivite, "large"),
           champFiche("Ville", entVille), champFiche("Téléphone", entTel), champFiche("Site internet", entSite, "large")])]),
@@ -3793,8 +3782,8 @@
       donnees.entreprise = e.nom || e.activite || e.ville || e.site || e.tel ? e : null;
       donnees.description = description.value.trim() || null;
       if (lienAppli) donnees.appli_nom = lienAppli.value || null;
-      donnees.couleur = couleurChoisie || null;
-      if (suiviPar) donnees.suivi_par = suiviPar.value || null;
+      donnees.suivi_par = suiviChoisi || null;
+      delete donnees.couleur;
     } };
   }
 

@@ -2495,11 +2495,10 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .assistant-etoile { color: #6a4fe0; font-size: 13px; }
 @media (max-width: 640px) { .assistant-consigne { font-size: 16px; } }
 
-/* Partenaires suivis par un membre (3 décembre 2026) : même pastille et même couleur que les tâches */
-.part-nom-haut { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.part-nom-haut b { min-width: 0; }
-.part-nom-haut .carte-pour { flex: none; font-size: 12px; }
-.ligne-part.a-personne::before { background: var(--m); opacity: 1; }
-.fp-suivi { display: flex; align-items: center; gap: 10px; }
-.fp-suivi select { flex: 1; min-width: 0; }
-.fp-suivi-pastille:empty { display: none; }
+/* Partenaires attribués à une personne (3 décembre 2026, soir) : couleur de la personne, comme les tâches */
+.part-nom-tete { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.part-nom-tete b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-nom-tete .carte-pour { flex: none; }
+.fp-suivi { flex-wrap: wrap; }
+.panneau-puces .carte-pour { align-self: center; }
+.barre-partenaires .filtre-personnes { margin: 0; }

@@ -250,8 +250,8 @@ défaut) = liste de la fiche + celle de l'appli + contreparties du pack (`CP_PAC
 Une couleur par membre (`couleurMembre`, propriétaire d'abord puis ordre d'invitation), pastille `pastillePour` sur les cartes et liseré.
 Barre `filtrePersonnes` (Tout le monde / chaque membre / Sans personne, `S.filtrePour`) sur la rubrique Tâches d'un projet partagé
 et sur `#taches` ; une tâche créée pendant le filtre d'une personne lui est confiée (`creerTache`).
-Partenaires Harnes (3 décembre 2026) : même chose avec « Suivi par » (`donnees.suivi_par`, champ de la fiche) : pastille et liseré
-de la couleur du membre dans la liste, barre « Tout le monde / … » (`OPTIONS_SUIVI`, `S.filtreSuivi`) ; jamais envoyé à l'appli du club.
+Partenaires Harnes (3 décembre 2026) : même chose avec « Suivi par » (`donnees.suivi_par`, `suiviPar`) : couleur du membre sur la liste,
+la fiche et le tableau de bord, filtre par personne ; jamais envoyé à l'appli du club.
 
 ## Boîte mail et agenda des invités (1er décembre 2026)
 Page « Mes comptes » (`#mes-comptes`, menu d'un invité) et fonction `mes-comptes` (session du membre seulement). Un invité relie

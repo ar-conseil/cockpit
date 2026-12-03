@@ -242,6 +242,9 @@ sur `clients` (projet harnes-volley : nom, étape, pack, entreprise, appli_nom ;
 (désactivée) ; prospects et financements publics jamais envoyés ; jamais de montant. Dans l'autre sens, l'appli appelle
 `synchro-appli-harnes` (x-cle-cockpit = HVB_COCKPIT_CLE) : fiche créée à l'étape signée (note au journal) ou mise à jour.
 Lien stable : `donnees.appli_id` ici, `entreprises.cockpit_id` là-bas. Rattrapage : `{ tout: true }` (essai par défaut, `essai: false` pour écrire).
+Contreparties (3 décembre 2026) : `donnees.contreparties` suit la liste de l'appli dans les deux sens (texte + livrée ; `le` posé ici).
+La liste ne part que quand elle change (`contreparties: true` du déclencheur). Remplissage : `{ contreparties_pack: true }` (essai par
+défaut) = liste de la fiche + celle de l'appli + contreparties du pack (`CP_PACK`, comme data/packs.json de l'appli) pour chaque fiche signée.
 
 ## Tâches partagées par personne (1er décembre 2026)
 Une couleur par membre (`couleurMembre`, propriétaire d'abord puis ordre d'invitation), pastille `pastillePour` sur les cartes et liseré.

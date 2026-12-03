@@ -2502,3 +2502,73 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .fp-suivi { flex-wrap: wrap; }
 .panneau-puces .carte-pour { align-self: center; }
 .barre-partenaires .filtre-personnes { margin: 0; }
+
+/* Budget global (3 décembre 2026) : privés + publics */
+.gm.bg { display: grid; gap: 14px; }
+.bg-hero .gm-tete { flex-wrap: wrap; gap: 10px; }
+.bg-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; }
+.bg-total .gm-gros b { font-size: 40px; }
+.bg-repart { height: 14px; }
+.gm-repart .bg-prive, .gm-legende .bg-prive { background: var(--c); }
+.gm-repart .bg-srv, .gm-legende .bg-srv { background: color-mix(in srgb, var(--c) 45%, var(--blanc)); }
+.gm-repart .bg-pub, .gm-legende .bg-pub { background: #2f5f9e; }
+.gm-legende small { color: var(--encre-3); font: 500 11.5px var(--mono); }
+.bg-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.bg-carte { position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.bg-carte::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--c); }
+.bg-carte.public::before { background: #2f5f9e; }
+.bg-part { font: 600 12px var(--mono); color: var(--encre-2); background: var(--papier-2); border-radius: 999px; padding: 2px 9px; }
+.bg-lignes { display: grid; grid-template-columns: 1fr auto; gap: 9px 12px; margin: 14px 0 6px; padding-top: 14px; border-top: 1px solid var(--filet); font-size: 13.5px; }
+.bg-lignes dt { color: var(--encre-2); }
+.bg-lignes dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.bg-lignes dd.ok { color: #1f8a4c; } .bg-lignes dd.attention { color: #b26a00; }
+.bg-carte .gm-tout { margin-top: auto; align-self: flex-start; }
+.bg-sources li { grid-template-columns: 220px minmax(0, 1fr) 44px 96px; }
+.bg-sources .gm-pack-nom > span { display: grid; min-width: 0; color: var(--encre); }
+.bg-sources .gm-pack-nom small { color: var(--encre-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) {
+  .bg-deux { grid-template-columns: 1fr; }
+  .bg-total .gm-gros b { font-size: 32px; }
+  .bg-sources li { grid-template-columns: 120px minmax(0, 1fr) 34px 72px; gap: 8px; }
+}
+
+/* Comptabilité (3 décembre 2026) : dépenses face aux recettes */
+.gm-gros b.negatif { color: #c0392b; } .gm-gros b.positif { color: #1f8a4c; }
+.cpt-balance { display: grid; gap: 8px; margin: 16px 0 4px; }
+.cpt-balance > div { display: grid; grid-template-columns: 76px minmax(0, 1fr) 110px; align-items: center; gap: 12px; font-size: 13px; color: var(--encre-2); }
+.cpt-balance b { text-align: right; font-weight: 600; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--encre); }
+.cpt-barre { height: 12px; border-radius: 999px; background: var(--papier-2); overflow: hidden; }
+.cpt-barre i { display: block; height: 100%; border-radius: 999px; }
+.cpt-barre i.rec { background: #2f8a5a; } .cpt-barre i.dep { background: #b5533c; }
+.bg-carte.depense::before { background: #b5533c; }
+.cpt-ajout { display: grid; grid-template-columns: minmax(0, 1fr) 210px 150px auto; gap: 8px; margin: 12px 0 16px; }
+.cpt-ajout input, .cpt-ajout select, .cpt-ligne input, .cpt-ligne select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--filet-fort); border-radius: 8px; background: var(--papier); color: var(--encre); font: 400 13.5px var(--sans); }
+.cpt-entete, .cpt-ligne { display: grid; grid-template-columns: minmax(0, 1fr) 210px 110px 110px 96px 64px; gap: 8px; align-items: center; }
+.cpt-entete { padding: 0 0 6px; border-bottom: 1px solid var(--filet); font-size: 11.5px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--encre-3); }
+.cpt-entete .nb, .cpt-ligne input.nb { text-align: right; }
+.cpt-ligne input.nb { font-variant-numeric: tabular-nums; }
+.cpt-entete .nb { padding-right: 30px; }
+.cpt-entete .nb:nth-child(5) { padding-right: 0; }
+.cpt-liste { list-style: none; margin: 0; padding: 0; }
+.cpt-ligne { padding: 7px 0; border-bottom: 1px solid var(--filet); }
+.cpt-ligne input:not(:focus), .cpt-ligne select:not(:focus) { border-color: transparent; background: transparent; }
+.cpt-ligne:hover input, .cpt-ligne:hover select { border-color: var(--filet-fort); }
+.cpt-reste { text-align: right; font-weight: 600; font-size: 13.5px; font-variant-numeric: tabular-nums; color: #1f8a4c; }
+.cpt-reste.attention { color: #b26a00; }
+.cpt-ligne .fp-retirer { position: static; justify-self: end; }
+.cpt-liste .vide { padding: 14px 0; color: var(--encre-3); font-size: 13.5px; }
+.cpt-bloc .aide-champ { margin: 12px 0 0; font-size: 12.5px; color: var(--encre-3); }
+@media (max-width: 900px) {
+  .cpt-ajout { grid-template-columns: 1fr 1fr; }
+  .cpt-ajout input:first-child { grid-column: 1 / -1; }
+  .cpt-entete { display: none; }
+  .cpt-ligne { grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 0; }
+  .cpt-ligne input:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .cpt-ligne select { grid-column: 1 / -1; }
+  .cpt-ligne input:not(:focus), .cpt-ligne select:not(:focus) { border-color: var(--filet); }
+  .cpt-balance > div { grid-template-columns: 64px minmax(0, 1fr) 92px; }
+}
+@media (max-width: 700px) {
+  .volets-choix { display: grid; grid-template-columns: 1fr 1fr; }
+  .gm.bg, .gm.bg > * { min-width: 0; }
+}

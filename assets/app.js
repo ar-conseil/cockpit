@@ -87,6 +87,7 @@
   function estSigne(c) { return !estPublic(c) && /sign|factur|encaiss/i.test(c.etape || ""); }
   // Financement public (subventions : Région, Département, Ville, ANS…) : fiches du même projet, marquées donnees.public
   function estPublic(c) { return !!(c && c.donnees && c.donnees.public); }
+  function estDepense(c) { return !!(c && c.donnees && c.donnees.public && c.donnees.depense); }
   // Indicateurs calculés en direct à partir des fiches, puis indicateurs saisis (activites.kpis).
   function kpisProjet(a) {
     var r = reglages(a), calcules = [];
@@ -410,13 +411,19 @@
       return el("div", { class: "cote-projet-ouvert", style: "--c:" + a.couleur }, [lien,
         el("div", { class: "cote-sous-menu" }, rubriquesDe(a).reduce(function (liste, x) {
           var part = S.invite && x.id === "clients" && estPartenaires(a), publics = S.vuePart === "publics";
-          var l = lienCote("#" + a.id + "/" + x.id, ici && S.rubrique === x.id && !(part && publics), [icone(x.icone), el("span", { text: x.nom })]);
+          var l = lienCote("#" + a.id + "/" + x.id, ici && S.rubrique === x.id && !(part && (publics || S.vuePart === "budget" || S.vuePart === "compta")), [icone(x.icone), el("span", { text: x.nom })]);
           if (part) l.addEventListener("click", function () { S.vuePart = "prives"; S.ouvert = null; if (ici && S.rubrique === "clients") dessiner(); });
           liste.push(l);
           if (part) {
             var lp = lienCote("#" + a.id + "/clients", ici && S.rubrique === "clients" && publics, [icone("factures"), el("span", { text: "Financements publics" })]);
             lp.addEventListener("click", function () { S.vuePart = "publics"; S.ouvert = null; if (ici && S.rubrique === "clients") dessiner(); });
             liste.push(lp);
+            var lb = lienCote("#" + a.id + "/clients", ici && S.rubrique === "clients" && S.vuePart === "budget", [icone("chiffres"), el("span", { text: "Budget global" })]);
+            lb.addEventListener("click", function () { S.vuePart = "budget"; S.ouvert = null; if (ici && S.rubrique === "clients") dessiner(); });
+            liste.push(lb);
+            var lc = lienCote("#" + a.id + "/clients", ici && S.rubrique === "clients" && S.vuePart === "compta", [icone("factures"), el("span", { text: "Comptabilité" })]);
+            lc.addEventListener("click", function () { S.vuePart = "compta"; S.ouvert = null; if (ici && S.rubrique === "clients") dessiner(); });
+            liste.push(lc);
           }
           return liste;
         }, []))]);
@@ -2663,7 +2670,7 @@
     }
     if (id === "agenda") { var rdv = prochainRdv(a.id); return rdv ? (rdv.titre || "Rendez-vous") + " · " + quand(new Date(rdv.debut)) + " à " + hm(new Date(rdv.debut)) : "Rien dans les 60 jours"; }
     if (id === "clients") {
-      var cs = S.clients.filter(function (c) { return c.activite_id === a.id && !estAbandonne(c); });
+      var cs = S.clients.filter(function (c) { return c.activite_id === a.id && !estAbandonne(c) && !estDepense(c); });
       if (reglages(a).total) return cs.length + " affaires · " + argent(kpisProjet(a)[0].valeur) + " signés";
       var somme = cs.reduce(function (t, c) { return t + (+c.montant || 0); }, 0);
       return cs.length + " fiche" + (cs.length > 1 ? "s" : "") + (somme ? " · " + argent(somme) : "");
@@ -2840,10 +2847,14 @@
     var nbPublics = 0;
     if (estPartenaires(a)) {
       // Deux volets : partenaires privés (sponsors, mécènes) et financements publics (subventions)
-      var publics = clients.filter(estPublic);
+      // Dépenses (onglet Comptabilité) : mêmes fiches, marquées donnees.public ET donnees.depense (jamais envoyées à l'appli du club)
+      var depenses = clients.filter(estDepense);
+      var publics = clients.filter(function (c) { return estPublic(c) && !estDepense(c); });
       clients = clients.filter(function (c) { return !estPublic(c); });
       nbPublics = publics.length;
       if (S.vuePart === "publics") return sectionPublics(a, publics, clients.length);
+      if (S.vuePart === "budget") return sectionBudget(a, clients, publics, depenses);
+      if (S.vuePart === "compta") return sectionCompta(a, clients, publics, depenses);
     }
     var etapes = (a.etapes || []).length ? a.etapes : Array.from(new Set(clients.map(function (c) { return c.etape; }).filter(Boolean)));
     var pipe = null;
@@ -3229,9 +3240,220 @@
         onclick: function () { if (actif === cle) return; S.vuePart = cle; S.ouvert = null; dessiner(); window.scrollTo({ top: 0, behavior: "instant" }); } },
         [el("span", { text: titre }), el("em", { text: String(n) })]);
     };
+    var simple = function (cle, titre) {
+      return el("button", { type: "button", class: actif === cle ? "actif" : "", "aria-pressed": actif === cle ? "true" : "false",
+        onclick: function () { if (actif === cle) return; S.vuePart = cle; S.ouvert = null; dessiner(); window.scrollTo({ top: 0, behavior: "instant" }); } }, [el("span", { text: titre })]);
+    };
     return el("div", { class: "volets-part" }, [
-      el("h2", { text: actif === "publics" ? "Financements publics" : "Partenaires" }),
-      el("div", { class: "volets-choix", role: "group", "aria-label": "Volet" }, [bouton("prives", "Partenaires privés", nbPrives), bouton("publics", "Financements publics", nbPublics)])
+      el("h2", { text: actif === "publics" ? "Financements publics" : actif === "budget" ? "Budget global" : actif === "compta" ? "Comptabilité" : "Partenaires" }),
+      el("div", { class: "volets-choix", role: "group", "aria-label": "Volet" }, [bouton("prives", "Partenaires privés", nbPrives), bouton("publics", "Financements publics", nbPublics),
+        simple("budget", "Budget global"), simple("compta", "Comptabilité")])
+    ]);
+  }
+  // ---------- Comptabilité (3 décembre 2026) : dépenses du club par catégorie, face aux recettes partenaires ----------
+  var CATEGORIES_DEPENSE = ["Salaires joueurs", "Salaires staff", "Charges sociales", "Déplacements", "Hébergement et repas", "Salle et matériel",
+    "Licences et arbitrage", "Réceptions VIP", "Communication", "Contreparties partenaires", "Assurances", "Autres"];
+  // Recettes d'une saison : privés signés (montant de la saison) + subventions accordées ; encaissé = privés encaissés + subventions versées
+  function recettesSaison(prives, publics, saison) {
+    var montantPrive = function (c) { var d = c.donnees || {}; return +(saison === "2025-2026" ? d.saison_precedente : saison === "2027-2028" ? d.saison_suivante : c.montant) || 0; };
+    var signes = prives.filter(function (c) { return !estAbandonne(c) && estSigne(c) && montantPrive(c) > 0; });
+    var pubs = publics.filter(function (c) { var s = statutPublic(c); return ((c.donnees || {}).saison || "2026-2027") === saison && (s === "accorde" || s === "verse"); });
+    var somme = function (cs, f) { return cs.reduce(function (t, c) { return t + (+f(c) || 0); }, 0); };
+    var services = somme(signes.filter(function (c) { return natureDe(c) === "services"; }), montantPrive);
+    return { prive: somme(signes, montantPrive), services: services, public: somme(pubs, function (c) { return c.montant; }),
+      encaisse: (saison === "2026-2027" ? somme(signes.filter(function (c) { return /encaiss/i.test(c.etape || ""); }), montantPrive) : 0)
+        + somme(pubs, function (c) { var d = c.donnees || {}; return d.verse != null ? d.verse : statutPublic(c) === "verse" ? c.montant : 0; }) };
+  }
+  function depensesSaison(depenses, saison) {
+    var ds = depenses.filter(function (c) { return ((c.donnees || {}).saison || "2026-2027") === saison; });
+    return { liste: ds, prevu: ds.reduce(function (t, c) { return t + (+c.montant || 0); }, 0), paye: ds.reduce(function (t, c) { return t + (+(c.donnees || {}).paye || 0); }, 0) };
+  }
+  function sectionCompta(a, prives, publics, depenses) {
+    var euros = function (v) { return (v < 0 ? "- " : "") + fmtN.format(Math.abs(Math.round(v || 0))) + " €"; };
+    var saison = S.saisonPublic || "2026-2027";
+    var rec = recettesSaison(prives, publics, saison), dep = depensesSaison(depenses, saison);
+    var recettes = rec.prive - rec.services + rec.public; // les services ne paient pas de dépenses
+    var resultat = recettes - dep.prevu;
+    var choixSaison = el("div", { class: "groupe-choix" }, SAISONS_PUBLIC.map(function (x) {
+      return el("button", { type: "button", class: "puce-choix" + (x === saison ? " actif" : ""), "aria-pressed": x === saison ? "true" : "false", onclick: function () { S.saisonPublic = x; dessiner(); } }, [x]);
+    }));
+    var chiffre = function (lib, val, sous, cls) { return el("div", { class: "gm-chiffre" + (cls ? " " + cls : "") }, [el("span", { class: "gm-lib", text: lib }), el("b", { text: val }), sous ? el("small", { text: sous }) : null]); };
+    var max = Math.max(recettes, dep.prevu, 1);
+    var hero = el("section", { class: "gm-bloc bg-hero" }, [
+      el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Équilibre " + saison }), choixSaison]),
+      el("div", { class: "bg-total" }, [el("p", { class: "gm-gros" }, [el("b", { class: resultat < 0 ? "negatif" : "positif", text: (resultat > 0 ? "+ " : "") + euros(resultat) }),
+        el("span", { text: resultat < 0 ? " de déficit prévu" : " d'excédent prévu" })])]),
+      el("div", { class: "cpt-balance" }, [
+        el("div", {}, [el("span", { text: "Recettes" }), el("span", { class: "cpt-barre" }, [el("i", { class: "rec", style: "width:" + recettes / max * 100 + "%" })]), el("b", { text: euros(recettes) })]),
+        el("div", {}, [el("span", { text: "Dépenses" }), el("span", { class: "cpt-barre" }, [el("i", { class: "dep", style: "width:" + dep.prevu / max * 100 + "%" })]), el("b", { text: euros(dep.prevu) })])]),
+      el("div", { class: "gm-chiffres" }, [
+        chiffre("Recettes partenaires", euros(recettes), "privés " + euros(rec.prive - rec.services) + " · publics " + euros(rec.public)),
+        chiffre("Dépenses prévues", euros(dep.prevu), dep.liste.length + (dep.liste.length > 1 ? " lignes" : " ligne")),
+        chiffre("Déjà payé", euros(dep.paye), dep.prevu ? Math.round(dep.paye / dep.prevu * 100) + " % des dépenses" : null),
+        chiffre("Trésorerie partenaires", euros(rec.encaisse - dep.paye), "encaissé moins payé", rec.encaisse - dep.paye < 0 ? "attention" : "ok")])
+    ]);
+    // Par catégorie
+    var parCat = {};
+    dep.liste.forEach(function (c) { var k = (c.donnees || {}).categorie || "Autres"; parCat[k] = (parCat[k] || 0) + (+c.montant || 0); });
+    var cats = CATEGORIES_DEPENSE.concat(Object.keys(parCat).filter(function (k) { return CATEGORIES_DEPENSE.indexOf(k) < 0; })).filter(function (k) { return parCat[k]; });
+    var maxC = Math.max.apply(null, cats.map(function (k) { return parCat[k]; }).concat([1]));
+    var blocCats = cats.length ? el("section", { class: "gm-bloc" }, [
+      el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Dépenses par catégorie" })]),
+      el("ul", { class: "gm-barres bg-sources" }, cats.map(function (k) {
+        return el("li", {}, [el("span", { class: "gm-pack-nom" }, [el("i", { style: "background:#b5533c" }), k]),
+          el("span", { class: "gm-barre" }, [el("i", { style: "width:" + Math.max(2, parCat[k] / maxC * 100) + "%;background:#b5533c" })]),
+          el("span", { class: "gm-pack-n", text: dep.prevu ? Math.round(parCat[k] / dep.prevu * 100) + " %" : "" }), el("b", { text: euros(parCat[k]) })]);
+      }))]) : null;
+    // Lignes modifiables sur place
+    var enregistrer = function (c, maj) {
+      Object.assign(c, maj);
+      db.from("clients").update(maj).eq("id", c.id).then(verifier).then(function () { dessiner(); });
+    };
+    var choixCat = function (v) { var s = el("select", { "aria-label": "Catégorie" }, CATEGORIES_DEPENSE.concat(v && CATEGORIES_DEPENSE.indexOf(v) < 0 ? [v] : []).map(function (k) { return el("option", { value: k, selected: k === v, text: k }); })); return s; };
+    var tri = dep.liste.slice().sort(function (x, y) {
+      var cx = CATEGORIES_DEPENSE.indexOf((x.donnees || {}).categorie), cy = CATEGORIES_DEPENSE.indexOf((y.donnees || {}).categorie);
+      return cx !== cy ? cx - cy : (+y.montant || 0) - (+x.montant || 0);
+    });
+    var lignes = tri.map(function (c) {
+      var d = c.donnees || {};
+      var nom = el("input", { type: "text", value: c.nom, "aria-label": "Libellé" });
+      var cat = choixCat(d.categorie || "Autres");
+      var prevu = el("input", { type: "number", step: "any", value: c.montant == null ? "" : c.montant, placeholder: "—", "aria-label": "Montant prévu", class: "nb" });
+      var paye = el("input", { type: "number", step: "any", value: d.paye == null ? "" : d.paye, placeholder: "—", "aria-label": "Déjà payé", class: "nb" });
+      nom.addEventListener("change", function () { if (nom.value.trim()) enregistrer(c, { nom: nom.value.trim() }); });
+      cat.addEventListener("change", function () { enregistrer(c, { donnees: Object.assign({}, c.donnees, { categorie: cat.value }) }); });
+      prevu.addEventListener("change", function () { enregistrer(c, { montant: prevu.value === "" ? null : +prevu.value }); });
+      paye.addEventListener("change", function () { enregistrer(c, { donnees: Object.assign({}, c.donnees, { paye: paye.value === "" ? null : +paye.value }) }); });
+      var solde = (+c.montant || 0) - (+d.paye || 0);
+      return el("li", { class: "cpt-ligne" }, [nom, cat, prevu, paye,
+        el("span", { class: "cpt-reste" + (solde > 0 ? " attention" : ""), text: c.montant ? (solde > 0 ? euros(solde) : "Payé") : "" }),
+        el("button", { type: "button", class: "fp-retirer", title: "Supprimer cette ligne", "aria-label": "Supprimer cette ligne", text: "Retirer", onclick: function () {
+          if (!window.confirm || !confirm("Supprimer « " + c.nom + " » ?")) return;
+          db.from("clients").delete().eq("id", c.id).then(verifier).then(function () { S.clients = S.clients.filter(function (x) { return x.id !== c.id; }); dessiner(); });
+        } })]);
+    });
+    var nNom = el("input", { type: "text", placeholder: "Nouvelle dépense (ex. Salaires joueurs, Bus pour Tourcoing)", "aria-label": "Libellé" });
+    var nCat = choixCat("Salaires joueurs"), nMontant = el("input", { type: "number", step: "any", placeholder: "Montant prévu €", "aria-label": "Montant prévu", class: "nb" });
+    var ajout = el("form", { class: "cpt-ajout" }, [nNom, nCat, nMontant, el("button", { type: "submit", class: "btn-plein petit", text: "Ajouter" })]);
+    ajout.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (!nNom.value.trim()) return;
+      db.from("clients").insert({ activite_id: a.id, nom: nNom.value.trim(), type: "autre", montant: nMontant.value === "" ? null : +nMontant.value,
+        donnees: { public: true, depense: true, saison: saison, categorie: nCat.value } }).select().single().then(verifier).then(function (res) { S.clients.push(res.data); dessiner(); });
+    });
+    return el("section", { class: "section", id: "s-clients" }, [
+      voletsPartenaires("compta", prives.length, publics.length),
+      el("div", { class: "gm bg", style: "--c:" + a.couleur }, [hero, blocCats,
+        el("section", { class: "gm-bloc cpt-bloc" }, [
+          el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Dépenses " + saison })]),
+          ajout,
+          el("div", { class: "cpt-entete", "aria-hidden": "true" }, [el("span", { text: "Libellé" }), el("span", { text: "Catégorie" }), el("span", { class: "nb", text: "Prévu" }), el("span", { class: "nb", text: "Payé" }), el("span", { class: "nb", text: "Reste" }), el("span")]),
+          el("ul", { class: "cpt-liste" }, lignes.length ? lignes : [el("li", { class: "vide", text: "Aucune dépense notée pour " + saison + ". Ajoute les grandes lignes : salaires, déplacements, salle…" })]),
+          el("p", { class: "aide-champ", text: "Visible par Yannick et Arnaud : note des totaux par poste plutôt que le salaire de chaque personne." })])])
+    ]);
+  }
+  // ---------- Budget global (3 décembre 2026) : partenaires privés + financements publics, saison par saison ----------
+  function sectionBudget(a, prives, publics, depenses) {
+    var euros = function (v) { return fmtN.format(Math.round(v || 0)) + " €"; };
+    var saison = S.saisonPublic || "2026-2027";
+    var montantPrive = function (c) { var d = c.donnees || {}; return +(saison === "2025-2026" ? d.saison_precedente : saison === "2027-2028" ? d.saison_suivante : c.montant) || 0; };
+    var somme = function (cs, f) { return cs.reduce(function (s, c) { return s + (+f(c) || 0); }, 0); };
+    // Privés : fiches signées (pour 2025-2026 et 2027-2028, toute fiche signée qui a un montant cette saison-là)
+    var signes = prives.filter(function (c) { return !estAbandonne(c) && estSigne(c) && montantPrive(c) > 0; });
+    var prospects = prives.filter(function (c) { return !estAbandonne(c) && !estSigne(c); });
+    var courante = saison === "2026-2027";
+    var prive = somme(signes, montantPrive);
+    var services = somme(signes.filter(function (c) { return natureDe(c) === "services"; }), montantPrive);
+    var encaissePrive = courante ? somme(signes.filter(function (c) { return /encaiss/i.test(c.etape || ""); }), montantPrive) : null;
+    var pipePrive = courante ? somme(prospects, function (c) { return c.montant; }) : 0;
+    // Publics : dossiers de la saison, hors refusés
+    var dp = function (c) { return c.donnees || {}; };
+    var pubs = publics.filter(function (c) { return (dp(c).saison || "2026-2027") === saison && statutPublic(c) !== "refuse"; });
+    var accordes = pubs.filter(function (c) { var s = statutPublic(c); return s === "accorde" || s === "verse"; });
+    var publicAcc = somme(accordes, function (c) { return c.montant; });
+    var verse = somme(pubs, function (c) { return dp(c).verse != null ? dp(c).verse : statutPublic(c) === "verse" ? c.montant : 0; });
+    var attente = pubs.filter(function (c) { var s = statutPublic(c); return s === "depose" || s === "prepa"; });
+    var pipePublic = somme(attente, function (c) { return dp(c).demande; });
+    var total = prive + publicAcc, percu = (encaissePrive || 0) + verse, pipe = pipePrive + pipePublic;
+    // Saison précédente, pour l'évolution
+    var avant = SAISONS_PUBLIC[SAISONS_PUBLIC.indexOf(saison) - 1], evol = null;
+    if (avant) {
+      var pAvant = somme(prives.filter(function (c) { return !estAbandonne(c) && estSigne(c); }), function (c) { var d = c.donnees || {}; return avant === "2025-2026" ? d.saison_precedente : c.montant; });
+      var gAvant = somme(publics.filter(function (c) { var s = statutPublic(c); return (dp(c).saison || "2026-2027") === avant && (s === "accorde" || s === "verse"); }), function (c) { return c.montant; });
+      if (pAvant + gAvant) evol = Math.round((total - pAvant - gAvant) / (pAvant + gAvant) * 100);
+    }
+    var choixSaison = el("div", { class: "groupe-choix" }, SAISONS_PUBLIC.map(function (x) {
+      return el("button", { type: "button", class: "puce-choix" + (x === saison ? " actif" : ""), "aria-pressed": x === saison ? "true" : "false", onclick: function () { S.saisonPublic = x; dessiner(); } }, [x]);
+    }));
+    var seg = function (v, cls, titre) { return v > 0 ? el("i", { class: cls, style: "flex:" + v, title: titre + " : " + euros(v) }) : null; };
+    var pct = function (v) { return total ? Math.round(v / total * 100) + " %" : "—"; };
+    var chiffre = function (lib, val, sous, cls) { return el("div", { class: "gm-chiffre" + (cls ? " " + cls : "") }, [el("span", { class: "gm-lib", text: lib }), el("b", { text: val }), sous ? el("small", { text: sous }) : null]); };
+    var hero = el("section", { class: "gm-bloc bg-hero" }, [
+      el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Budget partenariats " + saison }), choixSaison]),
+      el("div", { class: "bg-total" }, [el("p", { class: "gm-gros" }, [el("b", { text: euros(total) }), el("span", { text: courante ? " signés ou accordés" : saison === "2027-2028" ? " déjà prévus" : " sur la saison" })]),
+        evol != null ? el("span", { class: "gm-evol " + (evol >= 0 ? "hausse" : "baisse"), text: (evol >= 0 ? "+" : "") + evol + " % sur " + avant }) : null]),
+      total ? el("div", { class: "gm-repart bg-repart" }, [seg(prive - services, "bg-prive", "Privés en argent"), seg(services, "bg-srv", "Privés en services"), seg(publicAcc, "bg-pub", "Financements publics")]) : null,
+      total ? el("ul", { class: "gm-legende" }, [
+        el("li", {}, [el("i", { class: "bg-prive" }), "Partenaires privés ", el("b", { text: euros(prive - services) }), el("small", { text: " " + pct(prive - services) })]),
+        services ? el("li", {}, [el("i", { class: "bg-srv" }), "dont services ", el("b", { text: euros(services) }), el("small", { text: " " + pct(services) })]) : null,
+        el("li", {}, [el("i", { class: "bg-pub" }), "Financements publics ", el("b", { text: euros(publicAcc) }), el("small", { text: " " + pct(publicAcc) })])]) : el("p", { class: "vide", text: "Aucun montant noté pour " + saison + "." }),
+      el("div", { class: "gm-chiffres" }, [
+        chiffre("Perçu", courante ? euros(percu) : saison === "2027-2028" ? "—" : euros(verse), courante && total ? Math.round(percu / total * 100) + " % du budget" : saison === "2025-2026" ? "subventions versées" : "saison à venir", "ok"),
+        chiffre("Reste à percevoir", courante ? euros(total - services - percu) : "—", courante ? "hors services" : null, courante && total - services - percu > 0 ? "attention" : ""),
+        chiffre("En discussion", euros(pipe), prospects.length + (prospects.length > 1 ? " prospects" : " prospect") + " · " + attente.length + (attente.length > 1 ? " dossiers publics" : " dossier public")),
+        chiffre("Potentiel", euros(total + pipe), "si tout aboutit")])
+    ]);
+    var lien = function (vue, texte) { return el("button", { type: "button", class: "gm-tout", text: texte, onclick: function () { S.vuePart = vue; S.ouvert = null; dessiner(); window.scrollTo({ top: 0, behavior: "instant" }); } }); };
+    var carte = function (titre, montant, sous, lignes, bouton, cls) {
+      return el("section", { class: "gm-bloc bg-carte " + cls }, [
+        el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: titre }), el("span", { class: "bg-part", text: pct(montant) })]),
+        el("p", { class: "gm-gros" }, [el("b", { text: euros(montant) }), el("span", { text: " " + sous })]),
+        el("dl", { class: "bg-lignes" }, lignes.filter(Boolean).reduce(function (t, l) { return t.concat([el("dt", { text: l[0] }), el("dd", { class: l[2] || "", text: l[1] })]); }, [])),
+        bouton]);
+    };
+    var cPrive = carte("Partenaires privés", prive, signes.length + (signes.length > 1 ? " partenaires" : " partenaire"), [
+      courante ? ["Encaissé", euros(encaissePrive), "ok"] : null,
+      courante ? ["Reste à encaisser", euros(prive - services - encaissePrive), prive - services - encaissePrive > 0 ? "attention" : ""] : null,
+      services ? ["En services (prestations)", euros(services)] : null,
+      courante ? ["Prospects en discussion", prospects.length + " · " + euros(pipePrive)] : null], lien("prives", "Voir les partenaires"), "prive");
+    var cPublic = carte("Financements publics", publicAcc, accordes.length + (accordes.length > 1 ? " subventions accordées" : " subvention accordée"), [
+      ["Demandé", euros(somme(pubs, function (c) { return dp(c).demande; }))],
+      ["Versé", euros(verse), "ok"],
+      ["Reste à percevoir", euros(publicAcc - verse), publicAcc - verse > 0 ? "attention" : ""],
+      ["En attente de réponse", attente.length + " · " + euros(pipePublic)]], lien("publics", "Voir les dossiers"), "public");
+    // Détail par source : packs puis organismes publics
+    var sources = [];
+    var packs = {};
+    signes.forEach(function (c) { var k = (c.donnees || {}).pack || "Sans pack"; packs[k] = packs[k] || { n: 0, v: 0 }; packs[k].n++; packs[k].v += montantPrive(c); });
+    Object.keys(COULEURS_PACK).concat(Object.keys(packs).filter(function (k) { return !COULEURS_PACK[k]; })).forEach(function (k) {
+      if (packs[k]) sources.push({ nom: k === "Mécénat" || k === "Sans pack" ? k : "Pack " + k, sous: packs[k].n + (packs[k].n > 1 ? " partenaires" : " partenaire"), v: packs[k].v, coul: COULEURS_PACK[k] || "#9a968f", type: "Privé" });
+    });
+    accordes.slice().sort(function (x, y) { return (+y.montant || 0) - (+x.montant || 0); }).forEach(function (c) {
+      sources.push({ nom: c.nom, sous: dp(c).dispositif || "Subvention", v: +c.montant || 0, coul: "#2f5f9e", type: "Public" });
+    });
+    var maxS = Math.max.apply(null, sources.map(function (s) { return s.v; }).concat([1]));
+    var detail = sources.length ? el("section", { class: "gm-bloc bg-detail" }, [
+      el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "D'où vient l'argent" })]),
+      el("ul", { class: "gm-barres bg-sources" }, sources.map(function (s) {
+        return el("li", {}, [el("span", { class: "gm-pack-nom" }, [el("i", { style: "background:" + s.coul }), el("span", {}, [s.nom, el("small", { text: s.type + " · " + s.sous })])]),
+          el("span", { class: "gm-barre" }, [el("i", { style: "width:" + Math.max(2, s.v / maxS * 100) + "%;background:" + s.coul })]),
+          el("span", { class: "gm-pack-n", text: pct(s.v) }), el("b", { text: euros(s.v) })]);
+      }))]) : null;
+    // Face aux dépenses (onglet Comptabilité)
+    var dep = depensesSaison(depenses || [], saison), res = total - services - dep.prevu;
+    var cDepenses = el("section", { class: "gm-bloc bg-carte depense" }, [
+      el("header", { class: "gm-tete" }, [el("p", { class: "etiquette", text: "Face aux dépenses" })]),
+      dep.liste.length ? el("p", { class: "gm-gros" }, [el("b", { class: res < 0 ? "negatif" : "positif", text: (res > 0 ? "+ " : res < 0 ? "- " : "") + euros(Math.abs(res)) }),
+        el("span", { text: res < 0 ? " de déficit prévu" : " d'excédent prévu" })])
+        : el("p", { class: "vide", text: "Aucune dépense notée pour " + saison + ". Note les salaires, déplacements, salle… dans Comptabilité pour voir l'équilibre." }),
+      dep.liste.length ? el("dl", { class: "bg-lignes" }, [
+        el("dt", { text: "Recettes (hors services)" }), el("dd", { text: euros(total - services) }),
+        el("dt", { text: "Dépenses prévues" }), el("dd", { text: euros(dep.prevu) }),
+        el("dt", { text: "Déjà payé" }), el("dd", { text: euros(dep.paye) })]) : null,
+      lien("compta", dep.liste.length ? "Voir la comptabilité" : "Ouvrir la comptabilité")]);
+    return el("section", { class: "section", id: "s-clients" }, [
+      voletsPartenaires("budget", prives.length, publics.length),
+      el("div", { class: "gm bg", style: "--c:" + a.couleur }, [hero, el("div", { class: "bg-deux" }, [cPrive, cPublic]), cDepenses, detail])
     ]);
   }
   function statutPublic(c) { return estAbandonne(c) || /refus/i.test(c.etape || "") ? "refuse" : /vers/i.test(c.etape || "") ? "verse" : /accord/i.test(c.etape || "") ? "accorde" : /d[ée]pos/i.test(c.etape || "") ? "depose" : "prepa"; }
@@ -4028,7 +4250,7 @@
   // Ligne de saisie rapide (Entrée pour ajouter) ; dans la vue globale, on choisit le recommandeur.
   function ligneAjoutReco(client, activiteId) {
     var choix = client ? null : el("select", { class: "cellule", "aria-label": "Recommandeur" },
-      S.clients.filter(function (c) { return c.activite_id === activiteId; }).map(function (c) { return el("option", { value: c.id, text: c.nom }); }));
+      S.clients.filter(function (c) { return c.activite_id === activiteId && !estDepense(c); }).map(function (c) { return el("option", { value: c.id, text: c.nom }); }));
     var champ = function (place, type) { return el("input", { type: type || "text", class: "cellule", placeholder: place, "aria-label": place }); };
     var nNom = champ("+ Nom"), nPrenom = champ("Prénom"), nAdresse = champ("Adresse"), nTel = champ("Tél.", "tel"), nNotes = champ("Commentaire"), nDate = champ("Reçue le", "date");
     nDate.value = isoJour(new Date());

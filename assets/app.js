@@ -2048,10 +2048,9 @@
     var objetOrigine = d.objet || (m && m.objet) || "";
     var objetInitial = mode === "repondre" || mode === "repondre_tous" ? (/^\s*(re|rép|réf)\s*:/i.test(objetOrigine) ? objetOrigine : "Re: " + objetOrigine)
       : mode === "transferer" ? (/^\s*(tr|fwd?)\s*:/i.test(objetOrigine) ? objetOrigine : "Tr : " + objetOrigine) : mode === "brouillon" ? objetOrigine : o.objet || "";
-    var champ = function (val, place, label) { return el("input", { type: "text", value: val, placeholder: place, "aria-label": label, autocomplete: "off", spellcheck: "false",
-      autocapitalize: "off", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false" }); };
-    var a = champ(versA.join(", "), "Destinataires (séparés par une virgule)", "À");
-    var cc = champ(versCc.join(", "), "Copie", "Cc"), cci = champ("", "Copie cachée", "Cci");
+    // À, Cc et Cci : chaque adresse validée (Entrée, virgule, choix dans la liste) devient une bulle bleue (3 décembre 2026)
+    var a = champBulles(versA, "Destinataires", "À");
+    var cc = champBulles(versCc, "Copie", "Cc"), cci = champBulles([], "Copie cachée", "Cci");
     var objet = el("input", { type: "text", value: objetInitial, placeholder: "Objet", "aria-label": "Objet" });
     var texte = el("textarea", { rows: "12", placeholder: "Ton message… (la signature de la boîte est ajoutée automatiquement)", "aria-label": "Message" });
     if (mode === "brouillon") texte.value = d.texte || "";
@@ -2065,8 +2064,8 @@
     if (mode === "brouillon" && m) pret = appelMessagerie({ action: "brouillon_de", boite: m.ref.boite, id: m.ref.id, dossier: m.dossier })
       .then(function (r) { brouillonId = r.brouillon_id || null; }).catch(function () { brouillonId = null; });
     var lignesCc = el("div", { class: "redaction-cc", hidden: !versCc.length }, [
-      el("label", { class: "redaction-champ" }, [el("span", { text: "Cc" }), cc]),
-      el("label", { class: "redaction-champ" }, [el("span", { text: "Cci" }), cci])]);
+      el("div", { class: "redaction-champ" }, [el("span", { text: "Cc" }), cc.bloc]),
+      el("div", { class: "redaction-champ" }, [el("span", { text: "Cci" }), cci.bloc])]);
     var majInfo = function (t) {
       info.textContent = t || ((S.invite ? "" : "Signé avec ta signature " + nomBoite(de.value) + ". ") + (mode === "transferer" ? "Le mail d'origine part en entier sous ton texte" + (dOrigine.length ? ", avec ses pièces jointes. " : ". ") : "")
         + "Rien ne part avant ton clic sur Envoyer.");
@@ -2098,7 +2097,7 @@
       return { a: a.value, objet: objet.value, mode: mode, origine: mode !== "nouveau" && mode !== "brouillon" ? String(d.texte || "").slice(0, 8000) : "" };
     });
     // Suggestions sous À, Cc et Cci : tous les contacts, quelle que soit la boîte choisie dans « De »
-    [a, cc, cci].forEach(function (c) { suggestionsDestinataires(c, function () { return courriels(a.value + "," + cc.value + "," + cci.value).concat(moi); }); });
+    [a, cc, cci].forEach(function (c) { suggestionsDestinataires(c.input, function () { return courriels(a.value + "," + cc.value + "," + cci.value).concat(moi); }); });
     carnetAdresses();   // prépare (ou rafraîchit) le carnet pendant que la fenêtre s'ouvre
     var corps = function (action) {
       return { action: action, boite: de.value, mode: mode === "brouillon" ? "nouveau" : mode, origine: m && mode !== "nouveau" && mode !== "brouillon" ? m.ref.id : null,
@@ -2150,7 +2149,7 @@
         el("b", { text: { nouveau: "Nouveau message", repondre: "Répondre", repondre_tous: "Répondre à tous", transferer: "Transférer", brouillon: "Brouillon" }[mode] }),
         el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Fermer", text: "×", onclick: function () { redaction.quitter(); } })]),
       el("label", { class: "redaction-champ" }, [el("span", { text: "De" }), de]),
-      el("div", { class: "redaction-champ avec-cc" }, [el("span", { text: "À" }), a,
+      el("div", { class: "redaction-champ avec-cc" }, [el("span", { text: "À" }), a.bloc,
         el("button", { type: "button", class: "btn-texte redaction-voir-cc", text: "Cc / Cci", onclick: function (ev) { lignesCc.hidden = !lignesCc.hidden; ev.currentTarget.blur(); if (!lignesCc.hidden) cc.focus(); } })]),
       lignesCc,
       el("label", { class: "redaction-champ" }, [el("span", { text: "Objet" }), objet]),
@@ -4919,26 +4918,94 @@
     });
     return l.sort(function (x, y) { return (y.debut - x.debut) || (y.poids - x.poids) || x.email.localeCompare(y.email); });
   }
+  // Champ d'adresses à bulles (À, Cc, Cci) : { bloc, input, value (adresses séparées par des virgules), focus(), ajouter(email, nom) }.
+  // Entrée, virgule, point-virgule, Tab ou sortie du champ transforment une adresse tapée en bulle ; Retour arrière sur un champ vide
+  // reprend la dernière bulle pour la corriger ; une adresse collée (ou plusieurs) devient des bulles.
+  function champBulles(depart, place, label) {
+    var adresses = [], noms = {};
+    var input = el("input", { type: "text", placeholder: place, "aria-label": label, autocomplete: "off", spellcheck: "false",
+      autocapitalize: "off", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false" });
+    var puces = el("span", { class: "bulles-liste" });
+    var bloc = el("div", { class: "bulles-champ", onclick: function (ev) { if (ev.target === bloc || ev.target === puces) input.focus(); } }, [puces, input]);
+    var signaleChange = function () { if (input.form) input.form.dispatchEvent(new Event("input")); };
+    var dessiner = function () {
+      puces.textContent = "";
+      adresses.forEach(function (e, i) {
+        var ok = EMAIL_OK.test(e);
+        puces.appendChild(el("span", { class: "bulle-adresse" + (ok ? "" : " erreur"), title: ok ? e : e + " : adresse incomplète" }, [
+          el("span", { class: "bulle-texte", text: noms[e] || e }),
+          el("button", { type: "button", class: "bulle-retirer", "aria-label": "Retirer " + e, text: "×", tabindex: "-1",
+            onclick: function (ev) { ev.preventDefault(); ev.stopPropagation(); adresses.splice(i, 1); dessiner(); signaleChange(); input.focus(); } })]));
+      });
+      input.placeholder = adresses.length ? "" : place;
+    };
+    var ajouter = function (e, nom) {
+      e = String(e || "").replace(/^.*</, "").replace(/>.*$/, "").trim().toLowerCase().replace(/^mailto:/, "");
+      if (!e) return false;
+      if (nom && !noms[e]) noms[e] = String(nom).replace(/^["']+|["']+$/g, "").trim();
+      if (adresses.indexOf(e) < 0) adresses.push(e);
+      input.value = ""; dessiner(); signaleChange();
+      return true;
+    };
+    // Ce qui est tapé, découpé aux virgules : chaque morceau qui ressemble à une adresse devient une bulle
+    var valider = function () {
+      var t = input.value.trim().replace(/[,;]+$/, "");
+      if (!t) return false;
+      var l = courriels(t);
+      if (!l.length) return false;
+      l.forEach(function (e) { ajouter(e); });
+      return true;
+    };
+    input.bulles = { ajouter: ajouter };
+    // Écouté sur le bloc, donc après la liste de suggestions : si elle a déjà pris la touche (contact choisi), on ne fait rien
+    bloc.addEventListener("keydown", function (ev) {
+      if (ev.defaultPrevented || ev.target !== input) return;
+      if ((ev.key === "Enter" && !ev.metaKey && !ev.ctrlKey) || ev.key === "," || ev.key === ";" || (ev.key === "Tab" && input.value.trim())) {
+        if (valider()) { ev.preventDefault(); input.dispatchEvent(new Event("input")); }
+        else if (ev.key === "Enter") ev.preventDefault();   // jamais d'envoi par Entrée dans un champ d'adresse
+      } else if (ev.key === "Backspace" && !input.value && adresses.length && input.selectionStart === 0) {
+        ev.preventDefault();
+        input.value = adresses.pop(); dessiner(); signaleChange();
+      }
+    });
+    input.addEventListener("input", function () { if (/[,;]\s*$/.test(input.value) && valider()) input.dispatchEvent(new Event("input")); });
+    input.addEventListener("paste", function (ev) {
+      var t = ev.clipboardData && ev.clipboardData.getData("text");
+      if (t && courriels(t).length) { ev.preventDefault(); courriels(t).forEach(function (e) { ajouter(e); }); input.dispatchEvent(new Event("input")); }
+    });
+    input.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== input) valider(); }, 150); });
+    (depart || []).forEach(function (e) { if (e) adresses.push(String(e).toLowerCase()); });
+    dessiner();
+    return {
+      bloc: bloc, input: input, ajouter: ajouter, focus: function () { input.focus(); },
+      get value() { return adresses.concat(input.value.trim() ? [input.value.trim()] : []).join(", "); }
+    };
+  }
   function suggestionsDestinataires(champ, exclus) {
     var liste = el("ul", { class: "rdv-suggestions redaction-sugg", role: "listbox", hidden: true }), sugg = [], index = -1, minuterie = null, demande = 0;
     var morceau = function () { return champ.value.split(/[,;]/).pop().trim(); };
     var fermer = function () { sugg = []; index = -1; liste.hidden = true; liste.textContent = ""; champ.setAttribute("aria-expanded", "false"); };
     var montrer = function () {
-      if (!liste.parentNode && champ.parentNode) champ.parentNode.appendChild(liste);
+      if (!liste.parentNode && champ.parentNode) (champ.closest(".redaction-champ") || champ.parentNode).appendChild(liste);
       liste.textContent = "";
       sugg.forEach(function (x, i) {
         liste.appendChild(el("li", { role: "option", "aria-selected": i === index ? "true" : "false", class: "sugg-contact",
-          onmousedown: function (ev) { ev.preventDefault(); choisir(x); } }, [el("b", { text: x.nom || x.email }), el("span", { text: x.nom ? x.email : "" })]));
+          onmousedown: function (ev) { ev.preventDefault(); ev.stopPropagation(); choisir(x, true); } }, [el("b", { text: x.nom || x.email }), el("span", { text: x.nom ? x.email : "" })]));
       });
       liste.hidden = !sugg.length; champ.setAttribute("aria-expanded", sugg.length ? "true" : "false");
       var actif = liste.children[index]; if (actif && actif.scrollIntoView) actif.scrollIntoView({ block: "nearest" });
     };
-    var choisir = function (x) {
-      var avant = champ.value.split(/[,;]/).slice(0, -1).map(function (t) { return t.trim(); }).filter(Boolean);
-      champ.value = avant.concat([x.email]).join(", ") + ", ";
+    var choisir = function (x, souris) {
+      if (champ.bulles) champ.bulles.ajouter(x.email, x.nom);   // champ à bulles : l'adresse choisie devient une bulle
+      else {
+        var avant = champ.value.split(/[,;]/).slice(0, -1).map(function (t) { return t.trim(); }).filter(Boolean);
+        champ.value = avant.concat([x.email]).join(", ") + ", ";
+      }
       fermer(); champ.focus();
       if (champ.form) champ.form.dispatchEvent(new Event("input"));   // le message est marqué comme modifié
-      chercher();   // la liste se rouvre tout de suite pour l'adresse suivante (comme Evoalys)
+      // La liste se rouvre pour l'adresse suivante (comme Evoalys) ; après un clic, seulement une fois le bouton relâché,
+      // sinon le relâchement tombait sur la nouvelle liste ou sur ce qu'il y a dessous (3 décembre 2026)
+      if (souris) setTimeout(function () { if (document.activeElement === champ) chercher(); }, 250); else chercher();
     };
     // Champ vide ou adresse terminée par une virgule : la liste des contacts les plus utilisés s'ouvre d'elle-même,
     // sans présélection (Entrée et Tab gardent leur rôle ; flèche du bas pour choisir).

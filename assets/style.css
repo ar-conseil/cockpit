@@ -2572,3 +2572,14 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
   .volets-choix { display: grid; grid-template-columns: 1fr 1fr; }
   .gm.bg, .gm.bg > * { min-width: 0; }
 }
+
+/* Adresses en bulles bleues dans À, Cc et Cci (3 décembre 2026) */
+.bulles-champ { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; padding: 5px 0; cursor: text; }
+.bulles-liste { display: contents; }
+.redaction-champ .bulles-champ input { flex: 1 1 140px; min-width: 120px; padding: 4px 0; }
+.redaction-champ .bulle-adresse { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 3px 3px 3px 10px; border-radius: 999px;
+  font: 500 13px var(--sans); color: #fff; background: #2f6fdb; cursor: default; }
+.redaction-champ .bulle-adresse.erreur { background: #c4413a; }
+.redaction-champ .bulle-texte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: inherit; }
+.bulle-retirer { width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; opacity: .75; cursor: pointer; font-size: 15px; line-height: 1; padding: 0; }
+.bulle-retirer:hover { opacity: 1; background: rgb(255 255 255 / .22); }

@@ -7,7 +7,10 @@
 //    la fiche est créée ou mise à jour ici.
 //  - rattrapage (Antonin connecté, ou x-cle-synchro) : { tout: true, essai: true } montre ce que donnerait l'envoi
 //    de toutes les fiches signées, sans rien écrire ; { tout: true } le fait.
-// Champs partagés : nom, métier, ville, site, pack, et « partenaire actif » (fiche signée / perdue).
+//  - contreparties (3 décembre 2026) : même liste des deux côtés (texte + livrée), envoyée quand elle change ;
+//    { contreparties_pack: true, essai? } remplit chaque partenaire signé : liste de la fiche + celle de l'appli
+//    + contreparties de son pack (essai par défaut, essai: false pour écrire ; la synchro l'envoie ensuite à l'appli).
+// Champs partagés : nom, métier, ville, site, pack, « partenaire actif » (fiche signée / perdue) et contreparties.
 // Jamais envoyés : montant, contacts, notes, avantages, contrat, financements publics.
 // Secrets déjà en place : CLE_SYNCHRO, HVB_COCKPIT_URL (adresse de cockpit-partenaires, dont on déduit celle de
 // synchro-cockpit) et HVB_COCKPIT_CLE.
@@ -27,10 +30,35 @@ const cle = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCas
 const estSigne = (e: string | null) => /sign|factur|encaiss/i.test(e ?? "");
 const estPerdu = (e: string | null) => /abandon|perdu/i.test(e ?? "");
 const PACKS: Record<string, string> = { basic: "Basic", club: "Club", business: "Business", premium: "Premium" };
+// Contreparties de chaque pack 2026-2027 (comme data/packs.json de l'appli : chaque pack reprend celles du précédent).
+const CP_BASIC = ["Goodies HVB", "Panneau LED", "Réseaux sociaux"];
+const CP_CLUB = [...CP_BASIC, "Tenue de match", "Communication Arena"];
+const CP_BUSINESS = [...CP_CLUB, "Trophée MVP", "Événement B to B"];
+const CP_PACK: Record<string, string[]> = { basic: CP_BASIC, club: CP_CLUB, business: CP_BUSINESS,
+  premium: [...CP_BUSINESS, "Stickers terrain", "Événement privé"] };
+const cleCp = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+type Cp = { texte: string; fait?: boolean; le?: string | null };
+const aujourdhui = () => new Date(Date.now() + 3600e3).toISOString().slice(0, 10);
+// Liste du cockpit mise à jour d'après une liste reçue (ordre reçu ; date de livraison gardée, ou posée si nouvelle).
+const fusionner = (avant: Cp[], recu: { texte: string; fait?: boolean }[]) => {
+  const vu = new Set<string>();
+  const res: Cp[] = [];
+  for (const r of recu) {
+    const t = (r?.texte ?? "").trim(), k = cleCp(t);
+    if (!t || vu.has(k)) continue;
+    vu.add(k);
+    const a = avant.find((x) => cleCp(x.texte ?? "") === k);
+    const fait = !!r.fait;
+    res.push({ texte: a?.texte ?? t, fait, le: fait ? (a?.fait && a.le ? a.le : aujourdhui()) : null });
+  }
+  return res;
+};
+const memeListe = (a: Cp[], b: Cp[]) => a.length === b.length && a.every((x, i) => cleCp(x.texte) === cleCp(b[i].texte) && !!x.fait === !!b[i].fait);
 
 // deno-lint-ignore no-explicit-any
 type Fiche = { id: string; nom: string; etape: string | null; type: string; donnees: Record<string, any> | null };
-type Entreprise = { appli_id: number; cockpit_id: string | null; nom: string; metier: string | null; ville: string | null; site: string | null; pack: string | null; actif: boolean };
+type Entreprise = { appli_id: number; cockpit_id: string | null; nom: string; metier: string | null; ville: string | null; site: string | null; pack: string | null; actif: boolean;
+  contreparties?: { texte: string; fait?: boolean }[] };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -39,7 +67,7 @@ Deno.serve(async (req) => {
   const corps = await req.json().catch(() => ({}));
 
   // Ce que l'appli doit savoir d'une fiche (null : rien à envoyer).
-  const versAppli = (f: Fiche) => {
+  const versAppli = (f: Fiche, avecContreparties = false) => {
     const d = f.donnees ?? {};
     if (d.public) return null; // financements publics : jamais dans l'appli
     const lie = !!d.appli_id;
@@ -47,7 +75,9 @@ Deno.serve(async (req) => {
     if (!lie && actif !== true) return null; // prospect jamais passé par l'appli
     const e = d.entreprise ?? {};
     return { cockpit_id: f.id, nom: (d.appli_nom || f.nom || "").trim(), metier: e.activite ?? null, ville: e.ville ?? null,
-      site: e.site ?? null, pack: typeof d.pack === "string" ? d.pack.toLowerCase() : null, actif };
+      site: e.site ?? null, pack: typeof d.pack === "string" ? d.pack.toLowerCase() : null, actif,
+      ...(avecContreparties && Array.isArray(d.contreparties)
+        ? { contreparties: (d.contreparties as Cp[]).filter((c) => c?.texte).map((c) => ({ texte: c.texte, fait: !!c.fait })) } : {}) };
   };
   const appeler = async (charge: unknown) => {
     if (!URL_APPLI || !CLE_APPLI) throw new Error("adresse ou clé de l'appli absente (HVB_COCKPIT_URL, HVB_COCKPIT_CLE)");
@@ -83,6 +113,7 @@ Deno.serve(async (req) => {
       if (!f) {
         if (!e.actif) return json({ action: "rien" });
         const donnees = { pack, appli_id: e.appli_id, appli_nom: e.nom,
+          ...(Array.isArray(e.contreparties) ? { contreparties: fusionner([], e.contreparties) } : {}),
           entreprise: { nom: e.nom, activite: e.metier, ville: e.ville, site: e.site?.replace(/^https?:\/\//i, "").replace(/\/$/, "") ?? null, tel: null } };
         const { data: cree, error } = await db.from("clients").insert({ activite_id: PROJET, nom: e.nom, type: "partenaire", etape: etapeSignee, donnees })
           .select("id").single();
@@ -103,6 +134,11 @@ Deno.serve(async (req) => {
       if (siteCourt && (ent.site ?? "").replace(/^https?:\/\//i, "").replace(/\/$/, "") !== siteCourt) poser(ent, "site", siteCourt);
       if (pack && d.pack !== pack) poser(d, "pack", pack);
       if (change) d.entreprise = ent;
+      if (Array.isArray(e.contreparties)) {
+        const avant = Array.isArray(d.contreparties) ? d.contreparties as Cp[] : [];
+        const apres = fusionner(avant, e.contreparties);
+        if (!memeListe(avant, apres)) { d.contreparties = apres; change = true; }
+      }
       let etape = f.etape;
       if (!e.actif && estSigne(f.etape)) etape = etapePerdue;
       if (e.actif && !estSigne(f.etape)) etape = etapeSignee;
@@ -137,11 +173,47 @@ Deno.serve(async (req) => {
     if (corps.id) {
       const { data: f } = await db.from("clients").select("id, nom, etape, type, donnees").eq("id", corps.id).eq("activite_id", PROJET).maybeSingle();
       if (!f) return json({ action: "rien" });
-      const charge = versAppli(f as Fiche);
+      const charge = versAppli(f as Fiche, corps.contreparties === true);
       if (!charge) return json({ action: "rien" });
       const rep = await appeler({ fiche: charge });
       await lier(f as Fiche, rep.id);
       return json(rep);
+    }
+    // Remplissage des contreparties de chaque partenaire signé (fiche + appli + pack).
+    if (corps.contreparties_pack) {
+      const essai = corps.essai !== false;
+      const lu = await appeler({ lire_contreparties: true });
+      const appli = (lu.contreparties ?? {}) as Record<string, { texte: string; fait: boolean }[]>;
+      const { data: fiches } = await db.from("clients").select("id, nom, etape, type, donnees").eq("activite_id", PROJET);
+      const bilan: unknown[] = [];
+      const sansPack: string[] = [];
+      for (const f of (fiches ?? []) as Fiche[]) {
+        const d = f.donnees ?? {};
+        if (d.public || !estSigne(f.etape)) continue;
+        const pack = typeof d.pack === "string" ? d.pack.toLowerCase() : "";
+        const avant = Array.isArray(d.contreparties) ? d.contreparties as Cp[] : [];
+        const ici = appli[f.id] ?? [];
+        if (!CP_PACK[pack] && !ici.length) { if (!avant.length) sansPack.push(f.nom); continue; }
+        // Union : la fiche d'abord, puis l'appli, puis le pack ; livrée si elle l'est d'un côté.
+        const recu: { texte: string; fait: boolean }[] = [];
+        const ajouter = (t: string, fait: boolean) => {
+          const x = recu.find((r) => cleCp(r.texte) === cleCp(t));
+          if (x) x.fait = x.fait || fait; else if (t.trim()) recu.push({ texte: t.trim(), fait });
+        };
+        for (const c of avant) ajouter(c.texte ?? "", !!c.fait);
+        for (const c of ici) ajouter(c.texte, !!c.fait);
+        for (const t of CP_PACK[pack] ?? []) ajouter(t, false);
+        const apres = fusionner(avant, recu);
+        if (memeListe(avant, apres)) continue;
+        bilan.push({ fiche: f.nom, pack: PACKS[pack] ?? null, avant: avant.length, apres: apres.length,
+          ajoutees: apres.filter((c) => !avant.some((a) => cleCp(a.texte ?? "") === cleCp(c.texte))).map((c) => c.texte),
+          livrees: apres.filter((c) => c.fait).length });
+        if (!essai) {
+          const { error } = await db.from("clients").update({ donnees: { ...d, contreparties: apres } }).eq("id", f.id);
+          if (error) throw error;
+        }
+      }
+      return json({ essai, fiches: bilan.length, bilan, sans_pack: sansPack });
     }
     // Rattrapage : toutes les fiches signées ou déjà liées.
     if (corps.tout) {

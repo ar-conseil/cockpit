@@ -2691,7 +2691,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-intro { margin: 0 0 12px; font-size: 13.5px; color: var(--encre-3); max-width: 760px; }
 .lnv-vide { padding: 30px 0; color: var(--encre-3); display: grid; gap: 10px; justify-items: start; }
 .lnv-liste { border: 1px solid var(--filet); border-radius: 14px; background: var(--blanc); overflow: hidden; }
-.lnv-ligne { display: grid; grid-template-columns: 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 128px; align-items: center; gap: 10px; padding: 9px 16px; }
+.lnv-ligne { display: grid; grid-template-columns: 30px 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 84px 128px; align-items: center; gap: 10px; padding: 9px 16px; }
 .lnv-photo { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--survol); }
 .lnv-n { font: 500 13px var(--mono); white-space: nowrap; color: var(--encre); }
 .lnv-n em { font: 500 11px var(--sans); font-style: normal; color: var(--encre-3); }
@@ -2703,10 +2703,11 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-case span { font-size: 11.5px; color: var(--encre-3); }
 .lnv-case b { font: 600 16px var(--mono); }
 .lnv-stats { border-top: 0; padding-top: 0; }
-@media (max-width: 1100px) { .lnv-ligne { grid-template-columns: 38px minmax(150px, 1fr) 52px 64px 66px 44px 118px; } .lnv-ligne .rc-col-poste { display: none; } }
+@media (max-width: 1100px) { .lnv-ligne { grid-template-columns: 30px 38px minmax(150px, 1fr) 52px 64px 66px 44px 84px 118px; } .lnv-ligne .rc-col-poste { display: none; } }
 @media (max-width: 700px) {
-  .lnv-ligne { grid-template-columns: 38px 1fr auto; grid-template-areas: "ph nom note" "ph chiffres bouton"; gap: 4px 10px; }
-  .lnv-ligne > :first-child { grid-area: ph; align-self: start; } .lnv-ligne .part-nom { grid-area: nom; } .lnv-note { grid-area: note; }
+  .lnv-ligne { grid-template-columns: 26px 38px 1fr auto; grid-template-areas: "rg ph nom note" "rg ph chiffres bouton"; gap: 4px 10px; }
+  .lnv-ligne > .lnv-rang { grid-area: rg; align-self: start; margin-top: 8px; }
+  .lnv-ligne > :nth-child(2) { grid-area: ph; align-self: start; } .lnv-ligne .part-nom { grid-area: nom; } .lnv-note { grid-area: note; }
   .lnv-ligne .lnv-n { display: none; } .lnv-ligne .lnv-pts { display: inline; grid-area: chiffres; }
   .lnv-barre .rc-recherche { flex: 1 1 100%; }
   .lnv-barre .groupe-choix { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
@@ -2763,3 +2764,17 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
   .lm-blocs { grid-template-columns: 1fr 1fr; }
 }
 .rc-raccourcis .btn-contour.petit { margin-left: 0; display: inline-flex; align-items: center; text-decoration: none; }
+
+/* Rang dans la base LNV (6 décembre 2026) */
+.lnv-rang { justify-self: center; min-width: 26px; text-align: center; font: 700 13px var(--mono); color: var(--encre-3); }
+.lnv-rang.podium { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; }
+.lnv-rang.r1 { background: #d4a106; } .lnv-rang.r2 { background: #9aa3ad; } .lnv-rang.r3 { background: #b8743a; }
+
+/* Valeur estimée (6 décembre 2026) */
+.lnv-valeur { font: 600 13px var(--mono); white-space: nowrap; text-align: right; color: var(--encre); }
+.lnv-grille-valeur { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 13px; color: var(--encre-2); }
+.lnv-grille-valeur input { width: 86px; padding: 5px 8px; border: 1px solid var(--filet); border-radius: 8px; background: var(--blanc); font: 500 13px var(--mono); }
+.lnv-grille-valeur .btn-contour.petit { margin-left: 4px; }
+.lnv-grille-valeur em { font-style: normal; color: #9a6516; font-size: 12.5px; }
+.lm-valeur { font: 700 14px var(--mono); font-style: normal; color: var(--encre); white-space: nowrap; }
+@media (max-width: 700px) { .lnv-ligne .lnv-valeur { display: none; } }

@@ -2714,3 +2714,52 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
   .lnv-ligne button { grid-area: bouton; }
   .lnv-grille { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Fiche d'un joueur de la base LNV, en fenêtre par-dessus la liste (5 décembre 2026) */
+.lnv-ligne[tabindex] { cursor: pointer; transition: background .12s; }
+.lnv-ligne[tabindex]:hover, .lnv-ligne[tabindex]:focus-visible { background: var(--survol); outline: none; }
+.lm-cadre { position: fixed; inset: 0; z-index: 75; display: grid; place-items: center; padding: 24px; }
+.lm { position: relative; width: min(880px, 100%); max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain; border-radius: 18px;
+  background: var(--papier); border: 1px solid var(--filet); box-shadow: 0 24px 70px rgb(0 0 0 / .28); animation: fondu .18s ease; }
+.lm-tete { position: relative; display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 22px; align-items: center; padding: 26px 28px 22px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--p) 16%, var(--papier)), var(--papier) 70%); border-bottom: 1px solid var(--filet); }
+.lm-photo { width: 132px; height: 132px; border-radius: 22px; object-fit: cover; object-position: top; background: color-mix(in srgb, var(--p) 18%, var(--blanc));
+  box-shadow: 0 0 0 3px var(--papier), 0 0 0 5px color-mix(in srgb, var(--p) 55%, transparent); }
+.lm-photo.vide { display: grid; place-items: center; font: 700 36px var(--sans); color: var(--p); }
+.lm-id { min-width: 0; display: grid; gap: 8px; }
+.lm-id .surtitre { margin: 0; font: 600 11.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); }
+.lm-id h2 { margin: 0; font: 700 30px/1.1 var(--sans); letter-spacing: -.025em; }
+.lm-id .rc-raccourcis { margin-top: 4px; }
+.lm-id .rc-raccourcis .btn-plein.petit { margin-left: 0; }
+.lm-note { display: grid; justify-items: center; gap: 2px; min-width: 96px; padding: 12px 14px; margin-right: 34px; border-radius: 16px;
+  background: color-mix(in srgb, #e0a100 14%, var(--papier)); border: 1px solid color-mix(in srgb, #e0a100 35%, transparent); }
+.lm-note b { font: 800 40px/1 var(--sans); letter-spacing: -.03em; color: #9a6c00; }
+.lm-note span { font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--encre-3); }
+.lm-note small { font-size: 12px; color: var(--encre-2); text-align: center; }
+.lm-fermer { position: absolute; top: 14px; right: 14px; }
+.lm-corps { display: grid; gap: 12px; padding: 22px 28px 26px; }
+.lm-corps .fp-titre { margin-top: 6px; }
+.lm-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 28px; }
+.lm-jauge { display: grid; grid-template-columns: 110px 1fr 34px; align-items: center; gap: 10px; font-size: 13.5px; }
+.lm-jauge > i { height: 8px; border-radius: 99px; background: var(--survol); overflow: hidden; }
+.lm-jauge > i > i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #e0a100, #1f9d6b); }
+.lm-jauge b { font: 600 13.5px var(--mono); text-align: right; }
+.lm-blocs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.lm-bloc { padding: 12px 14px; border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); }
+.lm-bloc h4 { margin: 0 0 8px; font: 600 13px var(--sans); }
+.lm-bloc dl { margin: 0; display: grid; gap: 5px; }
+.lm-bloc dl > div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.lm-bloc dt { color: var(--encre-3); } .lm-bloc dd { margin: 0; font: 600 13px var(--mono); }
+@media (max-width: 700px) {
+  .lm-cadre { padding: 0; place-items: end stretch; }
+  .lm { width: 100%; max-height: 94dvh; border-radius: 18px 18px 0 0; }
+  .lm-tete { grid-template-columns: 84px minmax(0, 1fr); gap: 14px; padding: 20px 18px 16px; }
+  .lm-photo { width: 84px; height: 84px; border-radius: 16px; }
+  .lm-id h2 { font-size: 23px; padding-right: 30px; }
+  .lm-note { grid-column: 1 / -1; grid-template-columns: auto auto 1fr; justify-items: start; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; }
+  .lm-note b { font-size: 26px; }
+  .lm-corps { padding: 16px 18px calc(22px + env(safe-area-inset-bottom, 0px)); }
+  .lm-notes { grid-template-columns: 1fr; }
+  .lm-blocs { grid-template-columns: 1fr 1fr; }
+}
+.rc-raccourcis .btn-contour.petit { margin-left: 0; display: inline-flex; align-items: center; text-decoration: none; }

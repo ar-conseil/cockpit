@@ -3847,7 +3847,7 @@
     if (!clientClubLnv) clientClubLnv = window.supabase.createClient(cfg.url, cfg.cle, { auth: { persistSession: false, autoRefreshToken: false, storageKey: "cockpit-appli-club" } });
     baseLnv.enCours = true;
     Promise.all([
-      clientClubLnv.from("joueurs_lnv").select("equipe, numero, prenom, nom, poste, annee, photo, nationalite, stats, notes, maj_le"),
+      clientClubLnv.from("joueurs_lnv").select("equipe, numero, prenom, nom, poste, annee, photo, photo_id, nationalite, stats, notes, maj_le"),
       clientClubLnv.from("equipes_lnv").select("id, nom, logo")
     ]).then(function (r) {
       baseLnv.enCours = false;
@@ -3889,6 +3889,64 @@
         case_("Attaque", c.att == null ? null : c.att + " %", "Attaques gagnantes / attaques"), case_("Réception +", c.rec == null ? null : c.rec + " %", "Réceptions positives / réceptions"),
         case_("Aces", c.ace), case_("Contres", c.blk), case_("Note LNV", c.note, "Note de la carte de l'appli du club, de 50 à 95")])
     ]);
+  }
+
+  // Fiche d'un joueur de la base LNV, en fenêtre par-dessus la liste (5 décembre 2026, demande d'Antonin)
+  var NOTES_LNV = [["att", "Attaque"], ["ser", "Service"], ["rec", "Réception"], ["con", "Contre"], ["pts", "Points / set"], ["pre", "Temps de jeu"]];
+  function modaleLnv(a, l, suivi, suivre) {
+    var s = l.stats || {}, c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
+    var fermer = function () { S.lnvOuvert = null; dessiner(); };
+    var pc = function (x, y) { return y ? Math.round(x / y * 100) + " %" : "—"; };
+    var parSet = function (x) { return s.s ? (Math.round(x / s.s * 100) / 100).toLocaleString("fr-FR") : "—"; };
+    var bloc = function (titre, lignes) {
+      return el("div", { class: "lm-bloc" }, [el("h4", { text: titre }), el("dl", {}, lignes.map(function (x) { return el("div", {}, [el("dt", { text: x[0] }), el("dd", { text: x[1] == null ? "—" : String(x[1]) })]); }))]);
+    };
+    // Rang parmi les joueurs du même poste de la division (note de la carte)
+    var memePoste = baseLnv.joueurs.filter(function (x) { return posteIdLnv(x.poste) === posteIdLnv(l.poste) && x.notes && x.notes.gen; })
+      .sort(function (x, y) { return y.notes.gen - x.notes.gen; });
+    var rang = memePoste.indexOf(l) + 1;
+    var recherche = encodeURIComponent(nom + " volley");
+    var liens = [
+      l.photo_id ? el("a", { class: "btn-contour petit", href: "https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=" + l.equipe + "&PlayerID=" + l.photo_id + "&ID=139", target: "_blank", rel: "noopener noreferrer", text: "Fiche LNV" }) : null,
+      el("a", { class: "btn-contour petit", href: "https://www.youtube.com/results?search_query=" + recherche, target: "_blank", rel: "noopener noreferrer", text: "▶ Vidéos" }),
+      el("a", { class: "btn-contour petit", href: "https://www.google.com/search?q=" + encodeURIComponent("site:volleybox.net " + nom), target: "_blank", rel: "noopener noreferrer", text: "Volleybox" })
+    ];
+    var tete = el("header", { class: "lm-tete", style: "--p:" + (p ? p.c : "#9a968f") }, [
+      l.photo ? el("img", { class: "lm-photo", src: l.photo, alt: "Photo de " + nom, referrerpolicy: "no-referrer" }) : el("span", { class: "lm-photo vide", text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
+      el("div", { class: "lm-id" }, [
+        el("p", { class: "surtitre", text: equipeLnv(l) + " · n° " + l.numero }),
+        el("h2", { text: nom }),
+        el("div", { class: "panneau-puces" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : null,
+          ageLnv(l) ? el("span", { class: "panneau-montant", text: ageLnv(l) + " ans" + (l.annee ? " (" + l.annee + ")" : "") }) : null,
+          l.nationalite ? el("span", { class: "panneau-montant", text: l.nationalite }) : null,
+          suivi ? puceStatut(suivi) : null, suivi && suivi.note ? etoiles(suivi.note, true) : null]),
+        el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.lnvOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
+          : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { S.lnvOuvert = null; suivre(l); } })].concat(liens))
+      ]),
+      el("div", { class: "lm-note", title: "Note de la carte (50 à 95)" }, [el("b", { text: c.note ? String(c.note) : "—" }), el("span", { text: "note LNV" }),
+        rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
+      el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
+    ]);
+    var notes = el("div", { class: "lm-notes" }, NOTES_LNV.map(function (x) {
+      var v = l.notes && l.notes[x[0]];
+      return el("div", { class: "lm-jauge" }, [el("span", { text: x[1] }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
+    }));
+    var stats = el("div", { class: "lm-blocs" }, [
+      bloc("Saison", [["Matchs", s.m || 0], ["Sets joués", s.s || 0], ["Points", s.pts || 0], ["Points par set", parSet(s.pts || 0)]]),
+      bloc("Attaque", [["Attaques", s.att || 0], ["Gagnantes", s.attWin || 0], ["Fautes", s.attErr || 0], ["Contrées", s.attBlk || 0],
+        ["Réussite", pc(s.attWin || 0, s.att)], ["Efficacité", s.att ? Math.round(((s.attWin || 0) - (s.attErr || 0) - (s.attBlk || 0)) / s.att * 100) + " %" : "—"]]),
+      bloc("Réception", [["Réceptions", s.rec || 0], ["Positives", pc(s.recPos || 0, s.rec)], ["Parfaites", pc(s.recPerf || 0, s.rec)], ["Fautes", s.recErr || 0]]),
+      bloc("Service", [["Services", s.srv || 0], ["Aces", s.ace || 0], ["Fautes", s.srvErr || 0], ["Aces par set", parSet(s.ace || 0)]]),
+      bloc("Contre", [["Points de contre", s.blk || 0], ["Contres par set", parSet(s.blk || 0)]])
+    ]);
+    var boite = el("div", { class: "lm", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [tete,
+      el("div", { class: "lm-corps" }, [
+        el("h3", { class: "fp-titre", text: "Notes de la carte" }), notes,
+        el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), stats,
+        el("p", { class: "lnv-intro", text: "Source : LNV, reprise chaque jour par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux de la division qui ont assez joué, de 50 à 95." })
+      ])
+    ]);
+    return el("div", { class: "lm-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), boite]);
   }
 
   function vueBaseLnv(a, suivis) {
@@ -3935,7 +3993,9 @@
     };
     var lignes = js.slice(0, 200).map(function (l) {
       var c = chiffresLnv(l), deja = suiviDe[l.equipe + "-" + l.numero], p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
-      return el("li", { class: "lnv-ligne" }, [
+      return el("li", { class: "lnv-ligne", tabindex: "0", title: "Voir la fiche de " + nomLnv(l),
+        onclick: function (ev) { if (ev.target.closest("button, a")) return; S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); },
+        onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) { S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); } } }, [
         l.photo ? el("img", { class: "lnv-photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
         el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, l.nationalite, equipeLnv(l)].filter(Boolean).join(" · ") })]),
         el("span", { class: "rc-col-poste" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : el("span", { class: "rc-poste vide", text: l.poste || "?" })]),
@@ -3953,7 +4013,11 @@
       el("p", { class: "lnv-intro", text: "Tous les joueurs de Volstar M2 (" + Object.keys(baseLnv.equipes).length + " clubs, " + baseLnv.joueurs.length + " joueurs), mis à jour chaque jour par l'appli du club. « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." }),
       barre,
       el("ul", { class: "liste-part lnv-liste" }, lignes.length ? lignes : [el("li", { class: "vide", text: "Aucun joueur pour cette recherche." })]),
-      js.length > 200 ? el("p", { class: "lnv-intro", text: "200 premiers sur " + js.length + " : affine la recherche." }) : null
+      js.length > 200 ? el("p", { class: "lnv-intro", text: "200 premiers sur " + js.length + " : affine la recherche." }) : null,
+      (function () {
+        var l = S.lnvOuvert && baseLnv.joueurs.filter(function (x) { return x.equipe + "-" + x.numero === S.lnvOuvert; })[0];
+        return l ? modaleLnv(a, l, suiviDe[S.lnvOuvert], suivre) : null;
+      })()
     ]);
   }
 
@@ -7430,7 +7494,7 @@
     if (m || h.split("?")[0] === "agendas") history.replaceState(null, "", "#" + (S.route === "reglages" ? "reglages/" + S.rubrique : m[1]));
     S.edition = null; S.voirFaites = false;
     if (!activite(S.route)) { S.ouvert = null; S.factureOuverte = null; }
-    if (S.rubrique !== "recrutement") S.joueurOuvert = null;
+    if (S.rubrique !== "recrutement") { S.joueurOuvert = null; S.lnvOuvert = null; }
     avecTransition(function () {
       dessiner(); window.scrollTo({ top: 0, behavior: "instant" });
       var cible = (S.factureOuverte && document.getElementById("s-factures")) || (S.ouvert && document.querySelector(".client.ouvert, .ligne-affaire.ouverte"));
@@ -7533,6 +7597,7 @@
     else if (ev.key === "a" || ev.key === "A") location.hash = "agenda";
     else if (!S.route && ev.key === "ArrowLeft") changerJour(ajouterJours(S.jour, -1));
     else if (!S.route && ev.key === "ArrowRight") changerJour(ajouterJours(S.jour, 1));
+    else if (ev.key === "Escape" && S.lnvOuvert && app.querySelector(".lm")) { S.lnvOuvert = null; dessiner(); }
     else if (ev.key === "Escape" && S.joueurOuvert && app.querySelector(".rc-panneau")) { S.joueurOuvert = null; dessiner(); }
     else if (ev.key === "Escape" && S.ouvert && app.querySelector(".panneau-part")) { S.ouvert = null; dessiner(); }
     else if (ev.key === "Escape" && activite(S.route) && S.rubrique) location.hash = S.route;

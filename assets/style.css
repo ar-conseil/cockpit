@@ -2685,3 +2685,32 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .rc { min-width: 0; max-width: 100%; }
 .rc > * { min-width: 0; max-width: 100%; }
 @media (max-width: 900px) { .rc-barre .rc-tri { flex: 0 1 auto; max-width: 42%; } .rc-barre > * { max-width: 100%; } }
+
+/* Base LNV dans le Recrutement (5 décembre 2026) : joueurs de la division lus dans l'appli du club */
+img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; background: var(--survol); }
+.lnv-intro { margin: 0 0 12px; font-size: 13.5px; color: var(--encre-3); max-width: 760px; }
+.lnv-vide { padding: 30px 0; color: var(--encre-3); display: grid; gap: 10px; justify-items: start; }
+.lnv-liste { border: 1px solid var(--filet); border-radius: 14px; background: var(--blanc); overflow: hidden; }
+.lnv-ligne { display: grid; grid-template-columns: 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 128px; align-items: center; gap: 10px; padding: 9px 16px; }
+.lnv-photo { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--survol); }
+.lnv-n { font: 500 13px var(--mono); white-space: nowrap; color: var(--encre); }
+.lnv-n em { font: 500 11px var(--sans); font-style: normal; color: var(--encre-3); }
+.lnv-note { justify-self: center; min-width: 32px; text-align: center; padding: 3px 6px; border-radius: 8px; font: 700 13px var(--mono); background: color-mix(in srgb, #e0a100 16%, transparent); color: #8a6400; }
+.lnv-ligne .btn-plein.petit, .lnv-ligne .btn-contour.petit { justify-self: end; white-space: nowrap; margin-left: 0; }
+.lnv-stats .fp-titre small { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--encre-3); }
+.lnv-grille { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.lnv-case { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--filet); border-radius: 10px; background: var(--blanc); }
+.lnv-case span { font-size: 11.5px; color: var(--encre-3); }
+.lnv-case b { font: 600 16px var(--mono); }
+.lnv-stats { border-top: 0; padding-top: 0; }
+@media (max-width: 1100px) { .lnv-ligne { grid-template-columns: 38px minmax(150px, 1fr) 52px 64px 66px 44px 118px; } .lnv-ligne .rc-col-poste { display: none; } }
+@media (max-width: 700px) {
+  .lnv-ligne { grid-template-columns: 38px 1fr auto; grid-template-areas: "ph nom note" "ph chiffres bouton"; gap: 4px 10px; }
+  .lnv-ligne > :first-child { grid-area: ph; align-self: start; } .lnv-ligne .part-nom { grid-area: nom; } .lnv-note { grid-area: note; }
+  .lnv-ligne .lnv-n { display: none; } .lnv-ligne .lnv-pts { display: inline; grid-area: chiffres; }
+  .lnv-barre .rc-recherche { flex: 1 1 100%; }
+  .lnv-barre .groupe-choix { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .lnv-barre .rc-tri { flex: 1 1 0; max-width: none; }
+  .lnv-ligne button { grid-area: bouton; }
+  .lnv-grille { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

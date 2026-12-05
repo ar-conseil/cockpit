@@ -3881,6 +3881,13 @@
     return { m: s.m || 0, s: s.s || 0, pts: s.pts || 0, pps: s.s ? Math.round(s.pts / s.s * 10) / 10 : null,
       att: pc(s.attWin || 0, s.att), rec: pc(s.recPos || 0, s.rec), ace: s.ace || 0, blk: s.blk || 0, note: (l && l.notes && l.notes.gen) || null };
   }
+  // Valeur estimée (6 décembre 2026) : linéaire sur la note LNV, entre deux bornes réglables par le club (reglages.grille_valeur)
+  function grilleValeur(a) { var g = reglages(a).grille_valeur || {}; return { min: +g.min || 800, max: +g.max || 3500, reglee: !!(g.min && g.max) }; }
+  function valeurLnv(l, a) {
+    var n = l && l.notes && l.notes.gen; if (!n) return null;
+    var g = grilleValeur(a), v = g.min + (Math.min(95, Math.max(50, n)) - 50) / 45 * (g.max - g.min);
+    return Math.round(v / 50) * 50;
+  }
   function blocStatsLnv(l) {
     var c = chiffresLnv(l), case_ = function (lib, v, aide) { return el("div", { class: "lnv-case", title: aide || null }, [el("span", { text: lib }), el("b", { text: v == null ? "—" : String(v) })]); };
     return el("section", { class: "fp-section lnv-stats" }, [
@@ -3924,6 +3931,7 @@
           : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { S.lnvOuvert = null; suivre(l); } })].concat(liens))
       ]),
       el("div", { class: "lm-note", title: "Note de la carte (50 à 95)" }, [el("b", { text: c.note ? String(c.note) : "—" }), el("span", { text: "note LNV" }),
+        valeurLnv(l, a) ? el("em", { class: "lm-valeur", text: "≈ " + fmtN.format(valeurLnv(l, a)) + " € net / mois" }) : null,
         rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
       el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
     ]);
@@ -3962,7 +3970,7 @@
     });
     var cle = { note: function (l) { return chiffresLnv(l).note || 0; }, points: function (l) { return chiffresLnv(l).pts; }, pps: function (l) { return chiffresLnv(l).pps || 0; },
       attaque: function (l) { return (l.stats || {}).att >= 12 ? chiffresLnv(l).att : -1; }, reception: function (l) { return (l.stats || {}).rec >= 10 ? chiffresLnv(l).rec : -1; },
-      aces: function (l) { return chiffresLnv(l).ace; }, contres: function (l) { return chiffresLnv(l).blk; }, age: function (l) { return -(ageLnv(l) || 99); } }[tri];
+      aces: function (l) { return chiffresLnv(l).ace; }, valeur: function (l) { return valeurLnv(l, a) || 0; }, contres: function (l) { return chiffresLnv(l).blk; }, age: function (l) { return -(ageLnv(l) || 99); } }[tri];
     js.sort(function (x, y) { return cle(y) - cle(x) || nomLnv(x).localeCompare(nomLnv(y)); });
 
     var recherche = el("input", { type: "search", class: "rc-recherche", value: S.chercheLnv || "", placeholder: "Chercher un nom, un club, une nationalité", "aria-label": "Chercher dans la base LNV" });
@@ -3973,7 +3981,7 @@
     var choixEquipe = el("select", { class: "rc-tri", "aria-label": "Club" }, [el("option", { value: "", text: "Tous les clubs" })].concat(Object.keys(baseLnv.equipes).map(function (id) { return baseLnv.equipes[id]; })
       .sort(function (x, y) { return x.nom.localeCompare(y.nom); }).map(function (e) { return el("option", { value: String(e.id), selected: String(e.id) === equipe, text: e.nom }); })));
     choixEquipe.addEventListener("change", function () { S.equipeLnv = choixEquipe.value; dessiner(); });
-    var choixTri = el("select", { class: "rc-tri", "aria-label": "Trier par" }, [["note", "Tri : note LNV"], ["points", "Tri : points"], ["pps", "Tri : points par set"], ["attaque", "Tri : attaque %"],
+    var choixTri = el("select", { class: "rc-tri", "aria-label": "Trier par" }, [["note", "Tri : note LNV"], ["valeur", "Tri : valeur"], ["points", "Tri : points"], ["pps", "Tri : points par set"], ["attaque", "Tri : attaque %"],
       ["reception", "Tri : réception %"], ["aces", "Tri : aces"], ["contres", "Tri : contres"], ["age", "Tri : plus jeunes"]].map(function (x) { return el("option", { value: x[0], selected: tri === x[0], text: x[1] }); }));
     choixTri.addEventListener("change", function () { S.triLnv = choixTri.value; dessiner(); });
     var barre = el("div", { class: "barre-partenaires rc-barre lnv-barre" }, [
@@ -3991,11 +3999,19 @@
       db.from("joueurs").insert({ activite_id: a.id, prenom: l.prenom || null, nom: mots.slice(1).join(" ") || l.nom, poste: posteIdLnv(l.poste), statut: "repere", donnees: donnees })
         .select().single().then(verifier).then(function (res) { S.joueurs.push(res.data); S.joueurOuvert = res.data.id; S.ongletJoueur = "fiche"; dessiner(); signaler("Ajouté à tes joueurs suivis"); });
     };
+    // Classement (6 décembre 2026) : rang d'après la note LNV, dans toute la division ou au poste choisi (la recherche et le club n'y changent rien)
+    var rangDe = {};
+    baseLnv.joueurs.filter(function (l) { return l.notes && l.notes.gen && (!poste || posteIdLnv(l.poste) === poste); })
+      .sort(function (x, y) { return y.notes.gen - x.notes.gen; }).forEach(function (l, i, t) {
+        rangDe[l.equipe + "-" + l.numero] = i > 0 && t[i - 1].notes.gen === l.notes.gen ? rangDe[t[i - 1].equipe + "-" + t[i - 1].numero] : i + 1;
+      });
     var lignes = js.slice(0, 200).map(function (l) {
+      var rg = rangDe[l.equipe + "-" + l.numero];
       var c = chiffresLnv(l), deja = suiviDe[l.equipe + "-" + l.numero], p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
       return el("li", { class: "lnv-ligne", tabindex: "0", title: "Voir la fiche de " + nomLnv(l),
         onclick: function (ev) { if (ev.target.closest("button, a")) return; S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); },
         onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) { S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); } } }, [
+        el("span", { class: "lnv-rang" + (rg && rg <= 3 ? " podium r" + rg : ""), title: rg ? "Rang " + (poste ? "au poste" : "dans la division") + " d'après la note LNV" : "Pas classé : pas assez de jeu", text: rg ? String(rg) : "—" }),
         l.photo ? el("img", { class: "lnv-photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
         el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, l.nationalite, equipeLnv(l)].filter(Boolean).join(" · ") })]),
         el("span", { class: "rc-col-poste" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : el("span", { class: "rc-poste vide", text: l.poste || "?" })]),
@@ -4005,12 +4021,28 @@
         el("span", { class: "lnv-n", title: "Réception positive" }, [el("em", { text: "Réc " }), c.rec == null ? "—" : c.rec + "%"]),
         el("span", { class: "lnv-n", title: "Aces / contres" }, [el("em", { text: "A/C " }), c.ace + "/" + c.blk]),
         el("span", { class: "lnv-note", title: "Note LNV (50 à 95)", text: c.note ? String(c.note) : "—" }),
+        el("span", { class: "lnv-valeur", title: "Valeur estimée (€ net par mois) d'après la note et la grille du club", text: valeurLnv(l, a) ? "≈ " + fmtN.format(valeurLnv(l, a)) + " €" : "—" }),
         deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
           : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(l); } })
       ]);
     });
     return el("div", { class: "lnv" }, [
-      el("p", { class: "lnv-intro", text: "Tous les joueurs de Volstar M2 (" + Object.keys(baseLnv.equipes).length + " clubs, " + baseLnv.joueurs.length + " joueurs), mis à jour chaque jour par l'appli du club. « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." }),
+      el("p", { class: "lnv-intro", text: "Classement d'après la note LNV, calculée sur les statistiques de la saison (attaque, service, réception, contre, points par set, temps de jeu ; poids selon le poste). Le rang est donné " + (poste ? "au poste" : "dans toute la division") + ". Tous les joueurs de Volstar M2 (" + Object.keys(baseLnv.equipes).length + " clubs, " + baseLnv.joueurs.length + " joueurs), mis à jour chaque jour par l'appli du club. « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." }),
+      (function () {
+        var g = grilleValeur(a);
+        var mini = el("input", { type: "number", step: "50", min: "0", value: String(g.min), "aria-label": "Valeur pour une note de 50" });
+        var maxi = el("input", { type: "number", step: "50", min: "0", value: String(g.max), "aria-label": "Valeur pour une note de 95" });
+        var f = el("form", { class: "lnv-grille-valeur" }, [el("span", { text: "Valeur estimée (€ net / mois) : " }), mini, el("span", { text: " pour une note de 50, " }), maxi,
+          el("span", { text: " pour 95." }), el("button", { type: "submit", class: "btn-contour petit", text: "Enregistrer" }),
+          g.reglee ? null : el("em", { text: "Grille par défaut, à régler avec vos vrais salaires." })]);
+        f.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          var r = Object.assign({}, reglages(a), { grille_valeur: { min: +mini.value || 0, max: +maxi.value || 0 } });
+          if (!(r.grille_valeur.max > r.grille_valeur.min)) { signaler("La valeur pour 95 doit être plus haute que pour 50"); return; }
+          a.reglages = r; db.from("activites").update({ reglages: r }).eq("id", a.id).then(verifier).then(function () { signaler("Grille de valeur enregistrée"); dessiner(); });
+        });
+        return f;
+      })(),
       barre,
       el("ul", { class: "liste-part lnv-liste" }, lignes.length ? lignes : [el("li", { class: "vide", text: "Aucun joueur pour cette recherche." })]),
       js.length > 200 ? el("p", { class: "lnv-intro", text: "200 premiers sur " + js.length + " : affine la recherche." }) : null,

@@ -3827,7 +3827,8 @@
     return p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: court ? p.court : p.nom }) : el("span", { class: "rc-poste vide", text: "Poste ?" });
   }
   function avatarJoueur(j) {
-    var p = posteDe(j), init = [j.prenom, j.nom].filter(Boolean).map(function (m) { return m.charAt(0); }).join("").toUpperCase() || "?";
+    var p = posteDe(j), init = [j.prenom, j.nom].filter(Boolean).map(function (m) { return m.charAt(0); }).join("").toUpperCase() || "?", l = lnvDe(j);
+    if (l && l.photo) return el("img", { class: "rc-avatar photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer", style: "--p:" + (p ? p.c : "#9a968f") });
     return el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), "aria-hidden": "true", text: init });
   }
   function eurosJ(v) { return v || v === 0 ? fmtN.format(Math.round(+v)) + " €" : "—"; }
@@ -3836,7 +3837,128 @@
     return db.from("joueurs").update(maj).eq("id", j.id).then(verifier);
   }
 
+  // ---------- Base LNV (5 décembre 2026) : tous les joueurs de la division, lus dans l'appli du club ----------
+  // L'appli du club relit chaque jour (7 h 40 et 23 h 40) les effectifs et les statistiques de la LNV (tables publiques
+  // joueurs_lnv et equipes_lnv, lecture seule avec sa clé publique) : on les cherche ici sans rien recopier.
+  var baseLnv = { joueurs: null, equipes: {}, lu: 0, enCours: false, erreur: null }, clientClubLnv = null;
+  function chargerBaseLnv(force) {
+    var cfg = (window.COCKPIT_CONFIG || {}).appliClub;
+    if (!cfg || baseLnv.enCours || (!force && baseLnv.joueurs && Date.now() - baseLnv.lu < 3600000)) return;
+    if (!clientClubLnv) clientClubLnv = window.supabase.createClient(cfg.url, cfg.cle, { auth: { persistSession: false, autoRefreshToken: false, storageKey: "cockpit-appli-club" } });
+    baseLnv.enCours = true;
+    Promise.all([
+      clientClubLnv.from("joueurs_lnv").select("equipe, numero, prenom, nom, poste, annee, photo, nationalite, stats, notes, maj_le"),
+      clientClubLnv.from("equipes_lnv").select("id, nom, logo")
+    ]).then(function (r) {
+      baseLnv.enCours = false;
+      if (r[0].error || r[1].error) { baseLnv.erreur = "La base de l'appli du club ne répond pas."; return; }
+      baseLnv.equipes = {}; (r[1].data || []).forEach(function (e) { baseLnv.equipes[e.id] = e; });
+      baseLnv.joueurs = r[0].data || []; baseLnv.lu = Date.now(); baseLnv.erreur = null;
+      if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
+    }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
+  }
+  function sansAccent(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+  function posteIdLnv(p) {
+    p = sansAccent(p);
+    return /libero/.test(p) ? "libero" : /central|middle/.test(p) ? "central" : /passeur|setter/.test(p) ? "passeur" : /pointu|opposite/.test(p) ? "pointu" : /recep|outside/.test(p) ? "receptionneur-attaquant" : null;
+  }
+  function nomLnv(l) { return [l.prenom, l.nom ? l.nom.toLowerCase().replace(/(^|[\s'-])(\S)/g, function (m, a, b) { return a + b.toUpperCase(); }) : ""].filter(Boolean).join(" "); }
+  function equipeLnv(l) { return (baseLnv.equipes[l.equipe] || {}).nom || ""; }
+  function ageLnv(l) { return l.annee ? new Date().getFullYear() - l.annee : null; }
+  // Fiche du cockpit <-> joueur LNV : lien posé au « Suivre », sinon même nom (et même prénom, ou nom unique dans la base)
+  function lnvDe(j) {
+    if (!baseLnv.joueurs) return null;
+    var lien = (j.donnees || {}).lnv;
+    if (lien) return baseLnv.joueurs.filter(function (l) { return l.equipe === lien.equipe && l.numero === lien.numero; })[0] || null;
+    var nom = sansAccent(j.nom), prenom = sansAccent(j.prenom).split(" ")[0];
+    if (!nom) return null;
+    var memes = baseLnv.joueurs.filter(function (l) { return sansAccent(l.nom) === nom; });
+    var exact = memes.filter(function (l) { return sansAccent(l.prenom).split(" ").indexOf(prenom) >= 0 || sansAccent(l.prenom).indexOf(prenom) >= 0; });
+    return exact.length === 1 ? exact[0] : memes.length === 1 ? memes[0] : null;
+  }
+  function chiffresLnv(l) {
+    var s = (l && l.stats) || {}, pc = function (a, b) { return b ? Math.round(a / b * 100) : null; };
+    return { m: s.m || 0, s: s.s || 0, pts: s.pts || 0, pps: s.s ? Math.round(s.pts / s.s * 10) / 10 : null,
+      att: pc(s.attWin || 0, s.att), rec: pc(s.recPos || 0, s.rec), ace: s.ace || 0, blk: s.blk || 0, note: (l && l.notes && l.notes.gen) || null };
+  }
+  function blocStatsLnv(l) {
+    var c = chiffresLnv(l), case_ = function (lib, v, aide) { return el("div", { class: "lnv-case", title: aide || null }, [el("span", { text: lib }), el("b", { text: v == null ? "—" : String(v) })]); };
+    return el("section", { class: "fp-section lnv-stats" }, [
+      el("h4", { class: "fp-titre" }, ["Saison en cours · LNV", el("small", { text: " " + equipeLnv(l) + " · n° " + l.numero + (l.maj_le ? " · mis à jour " + quand(new Date(l.maj_le)) : "") })]),
+      el("div", { class: "lnv-grille" }, [case_("Matchs", c.m), case_("Sets", c.s), case_("Points", c.pts), case_("Pts / set", c.pps),
+        case_("Attaque", c.att == null ? null : c.att + " %", "Attaques gagnantes / attaques"), case_("Réception +", c.rec == null ? null : c.rec + " %", "Réceptions positives / réceptions"),
+        case_("Aces", c.ace), case_("Contres", c.blk), case_("Note LNV", c.note, "Note de la carte de l'appli du club, de 50 à 95")])
+    ]);
+  }
+
+  function vueBaseLnv(a, suivis) {
+    chargerBaseLnv(false);
+    if (!baseLnv.joueurs) return el("div", { class: "lnv-vide" }, [el("p", { text: baseLnv.erreur || (baseLnv.enCours ? "Chargement de la base LNV…" : "Base LNV indisponible.") }),
+      baseLnv.erreur ? el("button", { type: "button", class: "btn-contour petit", text: "Réessayer", onclick: function () { chargerBaseLnv(true); } }) : null]);
+    var q = sansAccent(S.chercheLnv || ""), poste = S.posteLnv || "", equipe = S.equipeLnv || "", tri = S.triLnv || "note";
+    var suiviDe = {};
+    suivis.forEach(function (j) { var l = lnvDe(j); if (l) suiviDe[l.equipe + "-" + l.numero] = j; });
+    var js = baseLnv.joueurs.filter(function (l) {
+      return (!poste || posteIdLnv(l.poste) === poste) && (!equipe || String(l.equipe) === equipe)
+        && (!q || sansAccent([l.prenom, l.nom, equipeLnv(l), l.nationalite].join(" ")).indexOf(q) >= 0);
+    });
+    var cle = { note: function (l) { return chiffresLnv(l).note || 0; }, points: function (l) { return chiffresLnv(l).pts; }, pps: function (l) { return chiffresLnv(l).pps || 0; },
+      attaque: function (l) { return (l.stats || {}).att >= 12 ? chiffresLnv(l).att : -1; }, reception: function (l) { return (l.stats || {}).rec >= 10 ? chiffresLnv(l).rec : -1; },
+      aces: function (l) { return chiffresLnv(l).ace; }, contres: function (l) { return chiffresLnv(l).blk; }, age: function (l) { return -(ageLnv(l) || 99); } }[tri];
+    js.sort(function (x, y) { return cle(y) - cle(x) || nomLnv(x).localeCompare(nomLnv(y)); });
+
+    var recherche = el("input", { type: "search", class: "rc-recherche", value: S.chercheLnv || "", placeholder: "Chercher un nom, un club, une nationalité", "aria-label": "Chercher dans la base LNV" });
+    recherche.addEventListener("input", function () {
+      S.chercheLnv = recherche.value; clearTimeout(S.minuterieJoueurs);
+      S.minuterieJoueurs = setTimeout(function () { dessiner(); var r = app.querySelector(".lnv-barre .rc-recherche"); if (r) { r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 200);
+    });
+    var choixEquipe = el("select", { class: "rc-tri", "aria-label": "Club" }, [el("option", { value: "", text: "Tous les clubs" })].concat(Object.keys(baseLnv.equipes).map(function (id) { return baseLnv.equipes[id]; })
+      .sort(function (x, y) { return x.nom.localeCompare(y.nom); }).map(function (e) { return el("option", { value: String(e.id), selected: String(e.id) === equipe, text: e.nom }); })));
+    choixEquipe.addEventListener("change", function () { S.equipeLnv = choixEquipe.value; dessiner(); });
+    var choixTri = el("select", { class: "rc-tri", "aria-label": "Trier par" }, [["note", "Tri : note LNV"], ["points", "Tri : points"], ["pps", "Tri : points par set"], ["attaque", "Tri : attaque %"],
+      ["reception", "Tri : réception %"], ["aces", "Tri : aces"], ["contres", "Tri : contres"], ["age", "Tri : plus jeunes"]].map(function (x) { return el("option", { value: x[0], selected: tri === x[0], text: x[1] }); }));
+    choixTri.addEventListener("change", function () { S.triLnv = choixTri.value; dessiner(); });
+    var barre = el("div", { class: "barre-partenaires rc-barre lnv-barre" }, [
+      el("div", { class: "groupe-choix" }, [["", "Tous les postes"]].concat(POSTES.map(function (p) { return [p.id, p.nom]; })).map(function (x) {
+        return el("button", { type: "button", class: "puce-choix" + (poste === x[0] ? " actif" : ""), "aria-pressed": poste === x[0] ? "true" : "false", text: x[1], onclick: function () { S.posteLnv = x[0]; dessiner(); } });
+      })),
+      recherche, choixEquipe, choixTri
+    ]);
+    var suivre = function (l) {
+      var donnees = { lnv: { equipe: l.equipe, numero: l.numero }, equipe: equipeLnv(l), division: "Volstar M2", source: "Base LNV" };
+      if (l.nationalite) donnees.nationalite = l.nationalite;
+      if (ageLnv(l)) donnees.age = ageLnv(l);
+      if (S.filtreSuiviJ && S.filtreSuiviJ !== "personne") donnees.suivi_par = S.filtreSuiviJ;
+      var mots = nomLnv(l).split(" ");
+      db.from("joueurs").insert({ activite_id: a.id, prenom: l.prenom || null, nom: mots.slice(1).join(" ") || l.nom, poste: posteIdLnv(l.poste), statut: "repere", donnees: donnees })
+        .select().single().then(verifier).then(function (res) { S.joueurs.push(res.data); S.joueurOuvert = res.data.id; S.ongletJoueur = "fiche"; dessiner(); signaler("Ajouté à tes joueurs suivis"); });
+    };
+    var lignes = js.slice(0, 200).map(function (l) {
+      var c = chiffresLnv(l), deja = suiviDe[l.equipe + "-" + l.numero], p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
+      return el("li", { class: "lnv-ligne" }, [
+        l.photo ? el("img", { class: "lnv-photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
+        el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, l.nationalite, equipeLnv(l)].filter(Boolean).join(" · ") })]),
+        el("span", { class: "rc-col-poste" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : el("span", { class: "rc-poste vide", text: l.poste || "?" })]),
+        el("span", { class: "lnv-n", title: "Matchs" }, [el("em", { text: "M " }), String(c.m)]),
+        el("span", { class: "lnv-n lnv-pts", title: "Points" }, [el("em", { text: "Pts " }), String(c.pts)]),
+        el("span", { class: "lnv-n", title: "Attaque gagnante" }, [el("em", { text: "Att " }), c.att == null ? "—" : c.att + "%"]),
+        el("span", { class: "lnv-n", title: "Réception positive" }, [el("em", { text: "Réc " }), c.rec == null ? "—" : c.rec + "%"]),
+        el("span", { class: "lnv-n", title: "Aces / contres" }, [el("em", { text: "A/C " }), c.ace + "/" + c.blk]),
+        el("span", { class: "lnv-note", title: "Note LNV (50 à 95)", text: c.note ? String(c.note) : "—" }),
+        deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
+          : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(l); } })
+      ]);
+    });
+    return el("div", { class: "lnv" }, [
+      el("p", { class: "lnv-intro", text: "Tous les joueurs de Volstar M2 (" + Object.keys(baseLnv.equipes).length + " clubs, " + baseLnv.joueurs.length + " joueurs), mis à jour chaque jour par l'appli du club. « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." }),
+      barre,
+      el("ul", { class: "liste-part lnv-liste" }, lignes.length ? lignes : [el("li", { class: "vide", text: "Aucun joueur pour cette recherche." })]),
+      js.length > 200 ? el("p", { class: "lnv-intro", text: "200 premiers sur " + js.length + " : affine la recherche." }) : null
+    ]);
+  }
+
   function sectionRecrutement(a) {
+    chargerBaseLnv(false);
     if (S.joueursManque) return el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Recrutement" })]),
       el("p", { class: "vide", text: "La liste des joueurs n'est pas encore prête : la base doit d'abord être mise à jour (table « joueurs »)." })]);
     var tous = (S.joueurs || []).filter(function (j) { return j.activite_id === a.id; });
@@ -3899,7 +4021,7 @@
         })) : null,
       recherche, choixTri
     ]);
-    var vues = el("div", { class: "groupe-choix rc-vues", role: "group", "aria-label": "Affichage" }, [["liste", "Liste"], ["postes", "Par poste"]].map(function (x) {
+    var vues = el("div", { class: "groupe-choix rc-vues", role: "group", "aria-label": "Affichage" }, [["liste", "Liste"], ["postes", "Par poste"], ["base", "Base LNV"]].map(function (x) {
       return bouton(vue === x[0], [x[1]], function () { ecrirePref("vue-recrutement", x[0]); dessiner(); });
     }));
     // Effectif visé : un bloc par poste (nombre de joueurs suivis, signés), qui filtre la liste
@@ -3912,16 +4034,16 @@
         el("small", { text: (js.length > 1 ? "joueurs" : "joueur") + (signes ? " · " + signes + " signé" + (signes > 1 ? "s" : "") : "") })
       ]);
     }));
-    var corps = vue === "postes" ? tableauPostes(a, liste) : listeJoueurs(a, liste);
+    var corps = vue === "base" ? vueBaseLnv(a, tous) : vue === "postes" ? tableauPostes(a, liste) : listeJoueurs(a, liste);
     var panneau = null;
     if (S.joueurOuvert) { var jo = tous.filter(function (j) { return j.id === S.joueurOuvert; })[0]; if (jo) panneau = panneauJoueur(jo, a); }
     return el("section", { class: "section rc", id: "s-recrutement", style: "--c:" + a.couleur }, [
       el("div", { class: "volets-part" }, [
         el("p", { class: "aside", text: nbs["en-cours"] + (nbs["en-cours"] > 1 ? " joueurs suivis" : " joueur suivi") + (nbs.signe ? " · " + nbs.signe + " signé" + (nbs.signe > 1 ? "s" : "") : "") }), vues]),
-      postesBloc, barre,
-      poste ? el("div", { class: "liste-part-titre" }, [el("button", { type: "button", class: "puce-choix actif", onclick: function () { S.filtrePoste = ""; dessiner(); } },
+      vue === "base" ? null : postesBloc, vue === "base" ? null : barre,
+      poste && vue !== "base" ? el("div", { class: "liste-part-titre" }, [el("button", { type: "button", class: "puce-choix actif", onclick: function () { S.filtrePoste = ""; dessiner(); } },
         [poste === "aucun" ? "Sans poste" : (posteDe({ poste: poste }) || {}).nom, el("em", { text: "×" })])]) : null,
-      ajout, corps, panneau
+      vue === "base" ? null : ajout, corps, panneau
     ]);
   }
 
@@ -3977,7 +4099,8 @@
     var raccourcis = [
       lienTel(d.tel) ? el("a", { class: "btn-contour petit", href: lienTel(d.tel), text: "Appeler le joueur" }) : null,
       lienTel(ag.tel) ? el("a", { class: "btn-contour petit", href: lienTel(ag.tel), text: "Appeler l'agent" + (ag.nom ? " (" + ag.nom.split(" ")[0] + ")" : "") }) : null,
-      ag.email ? el("a", { class: "btn-contour petit", href: "mailto:" + ag.email, text: "Écrire à l'agent" }) : null
+      ag.email ? el("a", { class: "btn-contour petit", href: "mailto:" + ag.email, text: "Écrire à l'agent" }) : null,
+      lienSur(d.volleybox) ? el("a", { class: "btn-contour petit", href: lienSur(d.volleybox), target: "_blank", rel: "noopener noreferrer", text: "Profil Volleybox" }) : null
     ].concat(videos.slice(0, 3).map(function (v, i) {
       return el("a", { class: "btn-contour petit rc-video-lien", href: lienSur(v.url), target: "_blank", rel: "noopener noreferrer", text: "▶ " + (v.titre || "Vidéo " + (i + 1)) });
     })).filter(Boolean);
@@ -3995,7 +4118,7 @@
       el("nav", { class: "panneau-onglets" }, [["fiche", "Fiche"], ["echanges", "Échanges" + (echanges.length ? " · " + echanges.length : "")]].map(function (o) {
         return el("button", { type: "button", class: onglet === o[0] ? "actif" : "", "aria-pressed": onglet === o[0] ? "true" : "false", text: o[1], onclick: function () { S.ongletJoueur = o[0]; dessiner(); } });
       })),
-      el("div", { class: "panneau-corps" }, onglet === "echanges" ? echangesJoueur(j) : [ficheJoueur(j, a)])
+      el("div", { class: "panneau-corps" }, onglet === "echanges" ? echangesJoueur(j) : [lnvDe(j) ? blocStatsLnv(lnvDe(j)) : null, ficheJoueur(j, a)])
     ]);
     return el("div", { class: "panneau-part-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), panneau]);
   }
@@ -4043,7 +4166,7 @@
       taille: saisie(d.taille, "Ex. 198", "number"), main: choix([["droitier", "Droitier"], ["gaucher", "Gaucher"]], d.main, "—"),
       attaque: saisie(d.attaque, "Ex. 345", "number"), contre: saisie(d.contre, "Ex. 325", "number"),
       equipe: saisie(d.equipe, "Ex. VB Calais"), division: saisie(d.division, "Ex. Nationale 1", "text", { list: "rc-divisions" }),
-      fin_contrat: saisie(d.fin_contrat, "Ex. juin 2027"), source: saisie(d.source, "Ex. son agent, vu contre Tourcoing, vidéo reçue"),
+      fin_contrat: saisie(d.fin_contrat, "Ex. juin 2027"), volleybox: saisie(d.volleybox, "https://volleybox.net/fr/…", "url"), source: saisie(d.source, "Ex. son agent, vu contre Tourcoing, vidéo reçue"),
       prix: saisie(j.prix, "Ex. 1 500", "number"), mois: saisie(d.mois, "Ex. 8", "number"),
       avantages: saisie(d.avantages, "Ex. logement, voiture, emploi pour sa compagne"),
       ag_nom: saisie(ag.nom, "Prénom Nom"), ag_agence: saisie(ag.agence, "Agence"), ag_tel: saisie(ag.tel, "06 …", "tel"), ag_email: saisie(ag.email, "Adresse e-mail", "email"),
@@ -4081,7 +4204,8 @@
       sectionFiche("Profil sportif", [el("div", { class: "fp-grille" }, [champFiche("Taille (cm)", f.taille), champFiche("Main", f.main),
         champFiche("Hauteur d'attaque (cm)", f.attaque), champFiche("Hauteur au contre (cm)", f.contre),
         champFiche("Équipe actuelle", f.equipe), champFiche("Division", f.division),
-        champFiche("Fin de contrat", f.fin_contrat), champFiche("Comment on l'a repéré", f.source)])]),
+        champFiche("Fin de contrat", f.fin_contrat), champFiche("Comment on l'a repéré", f.source),
+        champFiche("Profil Volleybox (lien)", f.volleybox, "large")])]),
       sectionFiche("Ce qu'il apporte", [champFiche("Points forts", f.forts, "large"), champFiche("Points à travailler", f.faibles, "large")]),
       sectionFiche("Vidéos", [videos.bloc]),
       sectionFiche("Statistiques", [stats.bloc]),
@@ -4115,7 +4239,7 @@
       var donnees = Object.assign({}, j.donnees || {}, {
         naissance: v(f.naissance), age: n(f.age), nationalite: v(f.nationalite), jfl: v(f.jfl), tel: v(f.tel), email: v(f.email),
         taille: n(f.taille), main: v(f.main), attaque: n(f.attaque), contre: n(f.contre), equipe: v(f.equipe), division: v(f.division),
-        fin_contrat: v(f.fin_contrat), source: v(f.source), mois: n(f.mois), avantages: v(f.avantages),
+        fin_contrat: v(f.fin_contrat), source: v(f.source), volleybox: lienSur(v(f.volleybox)), mois: n(f.mois), avantages: v(f.avantages),
         agent: { nom: v(f.ag_nom), agence: v(f.ag_agence), tel: v(f.ag_tel), email: v(f.ag_email), frais: v(f.frais) },
         points_forts: v(f.forts), points_faibles: v(f.faibles), notes: v(f.notes),
         videos: videos.valeur(), stats: stats.valeur()

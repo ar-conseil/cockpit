@@ -2602,3 +2602,86 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 /* Financements publics en attente de décision (3 décembre 2026) */
 .gm-repart .bg-pub-att, .gm-legende .bg-pub-att { background: repeating-linear-gradient(135deg, #2f5f9e 0 3px, #9bb3d4 3px 7px); }
 .cpt-ligne.rec.en-attente .nb:nth-child(3) { color: var(--encre-2); font-style: italic; }
+
+/* Recrutement Harnes (5 décembre 2026) : joueurs suivis, liste ou colonnes par poste, fiche sur le côté */
+.rc .volets-part .aside { margin: 0; color: var(--encre-3); font-size: 13.5px; }
+.rc-postes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 0 16px; }
+.rc-poste-carte { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); cursor: pointer;
+  box-shadow: inset 0 3px 0 var(--p); font: inherit; color: var(--encre); transition: background .12s, box-shadow .12s; }
+.rc-poste-carte:hover { background: var(--survol); }
+.rc-poste-carte.actif { box-shadow: inset 0 3px 0 var(--p), 0 0 0 1.5px var(--p); }
+.rc-poste-nom { font: 600 12.5px var(--sans); color: var(--p); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-poste-carte b { font: 700 24px var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.rc-poste-carte small { font-size: 12px; color: var(--encre-3); }
+.rc-barre .rc-recherche { flex: 1 1 220px; min-width: 180px; max-width: 340px; padding: 7px 11px; border: 1px solid var(--filet); border-radius: 10px; background: var(--blanc); font: 400 14px var(--sans); }
+.rc-barre .rc-tri { padding: 7px 10px; border: 1px solid var(--filet); border-radius: 10px; background: var(--blanc); font: 500 13px var(--sans); color: var(--encre-2); }
+.rc-ajout { margin: 0 0 12px; }
+.liste-part-cadre.rc-liste .ligne-part-btn, .liste-part-cadre.rc-liste .entete-part { grid-template-columns: 36px minmax(170px, 1.8fr) 150px minmax(130px, 1.2fr) 92px 78px minmax(140px, 1.3fr) 118px; }
+.rc-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font: 600 12px var(--sans);
+  color: var(--p); background: color-mix(in srgb, var(--p) 14%, var(--blanc)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--p) 35%, transparent); }
+.rc-poste { justify-self: start; display: inline-block; padding: 3px 9px; border-radius: 999px; font: 600 12px var(--sans); white-space: nowrap;
+  color: var(--p); background: color-mix(in srgb, var(--p) 12%, transparent); }
+.rc-poste.vide { color: var(--encre-3); background: var(--survol); font-weight: 500; }
+.rc-equipe { display: grid; min-width: 0; font-size: 13.5px; }
+.rc-equipe span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-equipe em { font-style: normal; font-size: 12.5px; color: var(--encre-3); }
+.rc-etoiles { display: inline-flex; gap: 1px; font-size: 14px; line-height: 1; color: color-mix(in srgb, var(--encre-3) 35%, transparent); white-space: nowrap; }
+.rc-etoiles.petit { font-size: 12.5px; }
+.rc-etoiles i { font-style: normal; } .rc-etoiles i.pleine { color: #e0a100; }
+.rc-statut { justify-self: start; padding: 3px 9px; border-radius: 999px; font: 500 12px var(--sans); white-space: nowrap; background: var(--survol); color: var(--encre-2); }
+.rc-statut.st-observe { background: color-mix(in srgb, #2f6fde 11%, transparent); color: #2a5fb8; }
+.rc-statut.st-contacte { background: color-mix(in srgb, #0f8fa8 12%, transparent); color: #0b7286; }
+.rc-statut.st-negociation { background: color-mix(in srgb, #e0a100 16%, transparent); color: #8a6400; }
+.rc-statut.st-offre { background: color-mix(in srgb, #e0752d 15%, transparent); color: #b0531a; }
+.rc-statut.st-signe { background: color-mix(in srgb, #1f8a4c 13%, transparent); color: #1f7a44; }
+.rc-statut.st-ecarte { background: transparent; color: var(--encre-3); text-decoration: line-through; }
+.rc-colonnes { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; align-items: start; }
+.rc-colonne { border: 1px solid var(--filet); border-radius: 14px; background: var(--papier-2, var(--survol)); padding: 10px; box-shadow: inset 0 3px 0 var(--p); }
+.rc-colonne-tete { display: flex; align-items: baseline; justify-content: space-between; padding: 4px 4px 10px; }
+.rc-colonne-tete b { font: 600 13.5px var(--sans); color: var(--p); }
+.rc-colonne-tete em { font: 500 12px var(--mono); font-style: normal; color: var(--encre-3); }
+.rc-cartes { display: grid; gap: 8px; }
+.rc-carte { display: grid; gap: 4px; text-align: left; padding: 10px 12px; border: 1px solid var(--filet); border-radius: 11px; background: var(--blanc); cursor: pointer; font: inherit; color: var(--encre); }
+.rc-carte:hover { box-shadow: 0 2px 8px rgb(15 15 15 / .07); }
+.rc-carte.abandon { opacity: .55; }
+.rc-carte-tete { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rc-carte-tete b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-carte small { font-size: 12.5px; color: var(--encre-3); }
+.rc-carte-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.rc-prix { margin-left: auto; font: 500 12.5px var(--mono); color: var(--encre-2); }
+.rc-colonne-vide { margin: 0; padding: 14px 6px; font-size: 13px; color: var(--encre-3); text-align: center; }
+.rc-raccourcis { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.rc-raccourcis a { text-decoration: none; margin-left: 0; }
+.rc-video-lien { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-noter { display: flex; gap: 2px; }
+.rc-noter button { border: 0; background: none; padding: 2px 3px; cursor: pointer; font-size: 22px; line-height: 1; color: color-mix(in srgb, var(--encre-3) 35%, transparent); }
+.rc-noter button.pleine { color: #e0a100; }
+.rc-lignes { display: grid; gap: 8px; }
+.rc-ligne-ed { position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; padding: 12px 14px 12px; border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); }
+.rc-ligne-ed:has(input[type="url"]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.rc-ligne-ed:not(:has(input[type="url"])) { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-top: 28px; }
+.rc-ligne-ed:has(input[type="url"]) { padding-top: 28px; }
+.rc-ligne-ed .fp-champ > span { font-size: 11.5px; }
+.rc-retirer-echange { margin-left: auto; font-size: 12px; }
+.rc .journal li { align-items: baseline; }
+@media (max-width: 1100px) { .rc-postes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .liste-part-cadre.rc-liste .ligne-part-btn { grid-template-columns: 34px 1fr auto; grid-template-areas: "av nom statut" "av poste note" "av equipe montant" "av action action"; gap: 3px 10px; }
+  .rc-liste .rc-avatar { grid-area: av; align-self: start; } .rc-liste .part-nom { grid-area: nom; } .rc-liste .rc-statut { grid-area: statut; justify-self: end; }
+  .rc-col-poste { grid-area: poste; } .rc-col-note { grid-area: note; justify-self: end; } .rc-equipe { grid-area: equipe; }
+  .rc-liste .part-montant { grid-area: montant; } .rc-liste .part-action { grid-area: action; }
+  .rc-liste .part-action:not(:has(em)):not(:has(span:not(:empty))) { display: none; }
+  .rc-postes { grid-template-columns: repeat(5, minmax(120px, 1fr)); overflow-x: auto; scrollbar-width: none; }
+  .rc-barre { gap: 8px; }
+  .rc-barre .rc-recherche { max-width: none; flex: 1 1 0; min-width: 0; }
+  .rc-barre .filtre-personnes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0; }
+  .rc-barre .puce-choix { white-space: nowrap; }
+  .rc-postes { gap: 8px; margin-bottom: 12px; }
+  .rc-poste-carte { padding: 8px 11px; }
+  .rc-poste-carte b { font-size: 19px; }
+  .rc-poste-carte small { display: none; }
+}
+@media (max-width: 560px) { .rc-ligne-ed:not(:has(input[type="url"])) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rc-ligne-ed:has(input[type="url"]) { grid-template-columns: 1fr; } }
+.rc { min-width: 0; max-width: 100%; }
+.rc > * { min-width: 0; max-width: 100%; }
+@media (max-width: 900px) { .rc-barre .rc-tri { flex: 0 1 auto; max-width: 42%; } .rc-barre > * { max-width: 100%; } }

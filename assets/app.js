@@ -4108,7 +4108,7 @@
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     });
   }
-  function cleMonde() { return JSON.stringify([S.chercheMonde || "", S.genreMonde || "M", S.posteMonde || "", S.natMonde || "", S.tailleMonde || "", S.triMonde || "taille", S.pageMonde || 0]); }
+  function cleMonde() { return JSON.stringify([S.chercheMonde || "", S.posteMonde || "", S.natMonde || "", S.tailleMonde || "", S.triMonde || "taille", S.pageMonde || 0, S.actifsMonde || "actifs"]); }
   function chargerMonde() {
     var cle = cleMonde();
     if (monde.manque || monde.enCours || monde.cle === cle) return;
@@ -4116,10 +4116,13 @@
     var q = db.from("volley_personnes").select("id, prenom, nom, naissance, annee, genre, nationalite, taille, poste, main, photo, club, a_verifier", { count: "exact" });
     var mots = sansAccent(S.chercheMonde || "");
     if (mots) mots.split(" ").forEach(function (m) { if (m) q = q.like("cle", "%" + m + "%"); });
-    if ((S.genreMonde || "M") !== "tous") q = q.eq("genre", S.genreMonde || "M");
+    q = q.eq("genre", "M");   // hommes seulement (choix d'Antonin, 6 décembre 2026)
     if (S.posteMonde) q = q.eq("poste", S.posteMonde);
     if (S.natMonde) q = q.eq("nationalite", S.natMonde);
     if (S.tailleMonde) q = q.gte("taille", +S.tailleMonde);
+    // En activité (choix par défaut) : un club actuel connu (LNV de la saison, ou club Wikidata commencé il y a 2 ans
+    // au plus et sans date de fin) et pas né il y a plus de 42 ans.
+    if ((S.actifsMonde || "actifs") === "actifs") q = q.not("club", "is", null).or("annee.is.null,annee.gte." + (new Date().getFullYear() - 42));
     var tri = S.triMonde || "taille";
     q = tri === "jeunes" ? q.order("annee", { ascending: false, nullsFirst: false }) : tri === "nom" ? q.order("cle") : tri === "recent" ? q.order("maj_le", { ascending: false }) : q.order("taille", { ascending: false, nullsFirst: false });
     var page = S.pageMonde || 0;
@@ -4181,7 +4184,7 @@
           onclick: function () { S.posteMonde = x[0]; S.pageMonde = 0; dessiner(); } });
       })),
       recherche,
-      choix("genreMonde", [["M", "Hommes"], ["F", "Femmes"], ["tous", "Hommes et femmes"]], "Genre"),
+      choix("actifsMonde", [["actifs", "Joueurs en activité"], ["tous", "Tous, anciens compris"]], "Activité"),
       choix("natMonde", [["", "Toutes nationalités"]].concat(Object.keys(PAYS_NOMS).sort(function (x, y) { return PAYS_NOMS[x].localeCompare(PAYS_NOMS[y]); }).map(function (k) { return [k, PAYS_NOMS[k]]; })), "Nationalité"),
       choix("tailleMonde", [["", "Toutes tailles"], ["190", "1,90 m et plus"], ["195", "1,95 m et plus"], ["200", "2 m et plus"], ["205", "2,05 m et plus"]], "Taille"),
       choix("triMonde", [["taille", "Tri : taille"], ["jeunes", "Tri : plus jeunes"], ["nom", "Tri : nom"], ["recent", "Tri : mis à jour"]], "Trier par")
@@ -4215,7 +4218,7 @@
     var page = S.pageMonde || 0, pages = Math.ceil(monde.total / 100);
     var sourcesOk = (monde.sources || []).filter(function (s) { return s.etat === "autorisee"; });
     return el("div", { class: "lnv mo" }, [
-      el("p", { class: "lnv-intro", text: (liste ? fmtN.format(monde.total) + " joueurs pour ce filtre. " : "Chargement… ") + "Sources lues : " + (sourcesOk.map(function (s) { return s.nom; }).join(", ") || "aucune pour l'instant") + ". Une valeur absente est marquée « inconnu » : rien n'est deviné." }),
+      el("p", { class: "lnv-intro", text: (liste ? fmtN.format(monde.total) + ((S.actifsMonde || "actifs") === "actifs" ? " joueurs en activité (club actuel connu) pour ce filtre. " : " joueurs pour ce filtre. ") : "Chargement… ") + "Sources lues : " + (sourcesOk.map(function (s) { return s.nom; }).join(", ") || "aucune pour l'instant") + ". Une valeur absente est marquée « inconnu » : rien n'est deviné." }),
       barre,
       el("ul", { class: "liste-part lnv-liste mo-liste" }, liste ? (lignes.length ? lignes : [el("li", { class: "vide", text: monde.erreur || "Aucun joueur pour cette recherche." })]) : [el("li", { class: "vide", text: "Chargement…" })]),
       pages > 1 ? el("div", { class: "mo-pages" }, [

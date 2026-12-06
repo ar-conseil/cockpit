@@ -1352,7 +1352,8 @@
   };
   // Membre invité : seulement ses propres boîtes, dans chacun de ses projets
   function sourcesMail(a) { return S.invite ? mesBoites().map(function (b) { return { boite: b.email }; }) : SOURCES_MAIL[a.id] || []; }
-  function nomSource(x) { return x.dossier ? nomBoite(x.boite) + " › " + x.dossier.split("/").pop() : "Boîte " + nomBoite(x.boite); }
+  // Nom distinct de nomSource (recrutement) : deux fonctions du même nom, la dernière remplaçait celle-ci et cassait les Mails des projets
+  function nomSourceMail(x) { return x.dossier ? nomBoite(x.boite) + " › " + x.dossier.split("/").pop() : "Boîte " + nomBoite(x.boite); }
   function listeBoites() { return S.invite ? mesBoites() : B.boites.length ? B.boites : BOITES_DEFAUT; }
   function nomBoite(email) { return (listeBoites().filter(function (x) { return x.email === email; })[0] || { nom: email }).nom; }
   function couleurBoite(email) { return couleur(boiteDe({ boite: nomBoite(email), ref: { boite: email, id: "" } }).projet); }
@@ -1542,7 +1543,7 @@
     var zone = document.getElementById("boite-liste"); if (!zone) return;
     zone.textContent = "";
     var titre = document.getElementById("boite-titre"), d = dossierActuel(), type = typeActuel();
-    if (titre) titre.textContent = B.q ? "Résultats pour « " + B.q + " »" : B.projet && B.projet.source.dossier ? nomSource(B.projet.source) : B.boite === "tout" ? "Toutes les réceptions" : nomBoite(B.boite) + " · " + (d ? d.nom.split(/\s›\s|\//).pop() : "Boîte de réception");
+    if (titre) titre.textContent = B.q ? "Résultats pour « " + B.q + " »" : B.projet && B.projet.source.dossier ? nomSourceMail(B.projet.source) : B.boite === "tout" ? "Toutes les réceptions" : nomBoite(B.boite) + " · " + (d ? d.nom.split(/\s›\s|\//).pop() : "Boîte de réception");
     var compte = document.getElementById("boite-compte"), nonLus = B.mails.filter(function (m) { return !m.lu; }).length;
     if (compte) compte.textContent = B.mails.length ? B.mails.length + (B.mails.length > 1 ? " mails" : " mail") + (nonLus && type !== "envoyes" ? " · " + nonLus + " non lu" + (nonLus > 1 ? "s" : "") : "") : "";
     Object.keys(B.erreurs || {}).forEach(function (k) { zone.appendChild(el("p", { class: "boite-erreur", text: nomBoite(k) + " non lue : " + B.erreurs[k] })); });
@@ -1990,8 +1991,8 @@
       f.appendChild(el("div", { class: "boite-sources" }, [
         sources.length > 1 ? el("nav", { class: "boite-onglets", "aria-label": "Sources des mails du projet" }, sources.map(function (x, j) {
           return el("button", { type: "button", class: "filtre", style: "--c:" + couleurBoite(x.boite), "aria-pressed": j === B.projet.i ? "true" : "false",
-            onclick: function () { if (j === B.projet.i) return; ecrirePref("mails-" + a.id, String(j)); dessiner(); } }, [nomSource(x)]);
-        })) : el("p", { class: "boite-source-seule", text: sources[0] ? nomSource(sources[0]) : "" }),
+            onclick: function () { if (j === B.projet.i) return; ecrirePref("mails-" + a.id, String(j)); dessiner(); } }, [nomSourceMail(x)]);
+        })) : el("p", { class: "boite-source-seule", text: sources[0] ? nomSourceMail(sources[0]) : "" }),
         el("button", { type: "button", class: "btn-plein", text: "Nouveau message", onclick: function () { ecrireMail({ mode: "nouveau" }); } })
       ]));
     } else {
@@ -2696,7 +2697,7 @@
     }
     if (id === "compta") { var dl = depensesSaison(S.clients.filter(function (c) { return c.activite_id === a.id && estDepense(c); }), "2026-2027"); return dl.liste.length ? argent(dl.prevu) + " de dépenses prévues en 2026-2027" : "Recettes, dépenses et équilibre de la saison"; }
     if (id === "notes") return (a.notes || "").split("\n")[0].slice(0, 70) || "Notes libres du projet";
-    if (id === "mails") return sourcesMail(a).map(nomSource).join(" · ");
+    if (id === "mails") return sourcesMail(a).map(nomSourceMail).join(" · ");
     return "";
   }
   function tuilesProjet(a) {

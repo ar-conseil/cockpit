@@ -241,10 +241,15 @@ export function lienVolleybox(id: string | null, nom: string) {
 
 // ---------- Appli du club (LNV Ligue A et B, Bundesliga allemande : ce que l'appli du club lit déjà) ----------
 // Championnat d'une équipe : colonne « ligue » de l'appli (A, B), sinon l'adresse des photos de ses joueurs (lnv, vbl).
-const PAYS_LIGUE: Record<string, string> = { lnv: "FRA", vbl: "DEU" };
+const PAYS_LIGUE: Record<string, string> = { lnv: "FRA", vbl: "DEU", lega: "ITA" };
+function sourcePhoto(u: string | null | undefined): string | null {
+  const m = /dataproject\.com\/([a-z]+)\//.exec(u ?? "");
+  return m ? m[1] : /legavolley\.it/.test(u ?? "") ? "lega" : null;
+}
 function competition(src: string, ligue: string | null): string {
   if (src === "lnv") return ligue === "A" ? "Ligue A" : "Volstar M2";
   if (src === "vbl") return "Bundesliga (Allemagne)";
+  if (src === "lega") return "Lega Volley (Italie)";
   return src.toUpperCase();
 }
 async function lireAppliClub(): Promise<Entree[]> {
@@ -260,7 +265,7 @@ async function lireAppliClub(): Promise<Entree[]> {
   ]);
   const equipe = new Map<number, any>((equipes as any[]).map((e) => [e.id, e]));
   const srcEquipe = new Map<number, string>();
-  for (const j of joueurs as any[]) { const m = /dataproject\.com\/([a-z]+)\//.exec(j.photo ?? ""); if (m) srcEquipe.set(j.equipe, m[1]); }
+  for (const j of joueurs as any[]) { const src = sourcePhoto(j.photo); if (src) srcEquipe.set(j.equipe, src); }
   return (joueurs as any[]).map((j) => {
     const e = equipe.get(j.equipe);
     const src = srcEquipe.get(j.equipe) ?? (e ? "lnv" : "");
@@ -268,7 +273,9 @@ async function lireAppliClub(): Promise<Entree[]> {
     const club = e?.nom ?? null;
     const comp = competition(src, e?.ligue ?? null);
     const lnv = src === "lnv";
-    const ref = j.photo_id ? (lnv ? String(j.photo_id) : `${src}-${j.photo_id}`) : `${src === "lnv" ? "" : src + "-"}${j.equipe}-${j.numero}`;
+    // Référence stable : numéro de photo (LNV, Bundesliga), clé du joueur dans l'adresse de la photo (Lega Volley), sinon équipe + numéro
+    const cleLega = /[?&]Key=([^&]+)/.exec(j.photo ?? "")?.[1];
+    const ref = j.photo_id ? (lnv ? String(j.photo_id) : `${src}-${j.photo_id}`) : src === "lega" && cleLega ? `lega-${cleLega}` : `${lnv ? "" : src + "-"}${j.equipe}-${j.numero}`;
     return {
       ref, url: j.photo_id && lnv ? `https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=${j.equipe}&PlayerID=${j.photo_id}&ID=139` : null,
       nom_source: `${(j.nom ?? "").toUpperCase()} ${j.prenom ?? ""}`.trim(), prenom: j.prenom ? titre(j.prenom) : null, nom: titre(j.nom ?? ""),

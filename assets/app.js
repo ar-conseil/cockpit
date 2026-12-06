@@ -3856,7 +3856,7 @@
       baseLnv.joueurs = r[0].data || []; baseLnv.lu = Date.now(); baseLnv.erreur = null;
       // Ligue de chaque équipe : colonne « ligue » de l'appli, sinon d'après l'adresse des photos (lnv, vbl…) d'un joueur de l'équipe
       baseLnv.sourceEquipe = {};
-      baseLnv.joueurs.forEach(function (l) { var m = /dataproject\.com\/([a-z]+)\//.exec(l.photo || ""); if (m) baseLnv.sourceEquipe[l.equipe] = m[1]; });
+      baseLnv.joueurs.forEach(function (l) { var src = sourcePhoto(l.photo); if (src) baseLnv.sourceEquipe[l.equipe] = src; });
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
   }
@@ -3868,7 +3868,8 @@
   function nomLnv(l) { return [l.prenom, l.nom ? l.nom.toLowerCase().replace(/(^|[\s'-])(\S)/g, function (m, a, b) { return a + b.toUpperCase(); }) : ""].filter(Boolean).join(" "); }
   function equipeLnv(l) { var e = baseLnv.equipes[l.equipe]; return e ? e.nom || e.nom_appli || "" : "Équipe n° " + l.equipe; }
   // Championnat d'un joueur (6 décembre 2026 : l'appli du club lit aussi la Ligue A et la Bundesliga allemande)
-  var NOMS_LIGUES = { lnv: "LNV", vbl: "Bundesliga (Allemagne)" };
+  var NOMS_LIGUES = { lnv: "LNV", vbl: "Bundesliga (Allemagne)", lega: "Italie (Lega Volley)" };
+  function sourcePhoto(u) { var m = /dataproject\.com\/([a-z]+)\//.exec(u || ""); return m ? m[1] : /legavolley\.it/.test(u || "") ? "lega" : null; }
   function champLnv(l) {
     var e = baseLnv.equipes[l.equipe];
     if (e) return !e.ligue ? "LNV" : /^[AB]$/.test(e.ligue) ? "Ligue " + e.ligue : String(e.ligue);   // equipes_lnv = équipes de la LNV
@@ -3916,7 +3917,7 @@
   // ses vraies statistiques LNV) face à la moyenne des joueurs du même poste ; une note absente (pas assez de jeu) reste vide.
   function radarLnv(l) {
     var poste = posteIdLnv(l.poste);
-    var pairs = (baseLnv.joueurs || []).filter(function (x) { return posteIdLnv(x.poste) === poste && x.notes; });
+    var pairs = (baseLnv.joueurs || []).filter(function (x) { return posteIdLnv(x.poste) === poste && champLnv(x) === champLnv(l) && x.notes; });
     var moy = {};
     NOTES_LNV.forEach(function (n) {
       var v = pairs.map(function (x) { return x.notes[n[0]]; }).filter(function (v) { return v != null; });
@@ -3947,7 +3948,7 @@
     }));
     var p = POSTES.filter(function (x) { return x.id === poste; })[0];
     return el("div", { class: "radar-cadre" }, [el("div", { class: "radar-zone" }, [racine, etiquettes]),
-      el("p", { class: "radar-legende" }, [el("span", { class: "rj-l", text: nomLnv(l) }), el("span", { class: "rm-l", text: "Moyenne des " + (p ? p.nom.toLowerCase() + "s" : "joueurs") + " de la division (" + pairs.length + ")" })])]);
+      el("p", { class: "radar-legende" }, [el("span", { class: "rj-l", text: nomLnv(l) }), el("span", { class: "rm-l", text: "Moyenne des " + (p ? p.nom.toLowerCase() + "s" : "joueurs") + " du même championnat (" + champLnv(l) + ", " + pairs.length + ")" })])]);
   }
   function modaleLnv(a, l, suivi, suivre) {
     var s = l.stats || {}, c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
@@ -4313,7 +4314,7 @@
         el("h3", { class: "fp-titre", text: "Statistiques" }),
         s.length ? el("table", { class: "mo-stats" }, [el("thead", {}, [el("tr", {}, ["Saison", "Compétition", "Équipe", "M", "Sets", "Pts", "Att. %", "Réc. + %", "Aces", "Contres", "Source"].map(function (t) { return el("th", { text: t }); }))]),
           el("tbody", {}, s.map(function (x) { var t = x.stats || {}; return el("tr", {}, [x.saison, x.competition, x.equipe || "—", t.m, t.s, t.pts, pc(t.attWin || 0, t.att), pc(t.recPos || 0, t.rec), t.ace, t.blk, nomSource(x.source)].map(function (v) { return el("td", { text: v == null ? "—" : String(v) }); })); }))])
-          : el("p", { class: "mo-manque", text: "Aucune statistique dans les sources lues (seuls les championnats lus par l'appli du club sont couverts : LNV et Bundesliga allemande)." }),
+          : el("p", { class: "mo-manque", text: "Aucune statistique dans les sources lues (seuls les championnats lus par l'appli du club sont couverts : LNV, Bundesliga allemande, Italie)." }),
         f.histo.length ? el("details", { class: "mo-histo" }, [el("summary", { text: "Historique des modifications (" + f.histo.length + ")" }), el("ul", {}, f.histo.map(function (h) {
           return el("li", { text: quand(new Date(h.le)) + " · " + h.champ + " : " + (h.avant || "vide") + " → " + (h.apres || "vide") });
         }))]) : null,

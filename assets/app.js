@@ -3869,8 +3869,25 @@
       }));
       profilerBaseLnv(baseLnv.joueurs);
       baseLnv.lu = Date.now(); baseLnv.erreur = null;
+      chargerRecherche();
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }).catch(function () { baseLnv.enCours = false; chargerAncienneBase(); });
+  }
+  // Notes trouvées par recherche (table capacites_recherche, 6 décembre 2026) : posées sur chaque joueur (l.recherche)
+  function chargerRecherche() {
+    var lignes = [];
+    var page = function (n) {
+      return db.from("capacites_recherche").select("*").range(n * 1000, n * 1000 + 999).then(function (r) {
+        if (r.error) throw r.error;
+        lignes = lignes.concat(r.data || []);
+        return (r.data || []).length === 1000 ? page(n + 1) : null;
+      });
+    };
+    page(0).then(function () {
+      var par = {}; lignes.forEach(function (x) { par[x.joueur_id] = x; });
+      (baseLnv.joueurs || []).forEach(function (l) { l.recherche = par[l.id] || null; if (l.recherche && l.recherche.photo && !l.photo) l.photo = l.recherche.photo; });
+      if (lignes.length && S.rubrique === "recrutement" && !enSaisie()) dessiner();
+    }).catch(function () { /* table absente : rien à afficher */ });
   }
   // Un même joueur peut figurer dans deux clubs de l'appli (prêt, deux poules) : une seule ligne, celle où il a le plus
   // joué ; l'autre club est noté (autresClubs). Jamais sans année de naissance (homonymes).
@@ -4285,14 +4302,16 @@
     var c = CAPACITES[cle]; if (!c) return null;
     var m = suivi && suivi.donnees && suivi.donnees.capacites;
     if (m && m[cle] != null && m[cle] !== "") return +m[cle];
+    var rc = l.recherche && l.recherche.capacites;
+    if (rc && rc[cle] != null) return +rc[cle];
     if (c[2]) return null;
     return l.capa && l.capa[cle] != null ? l.capa[cle] : null;
   }
   // Radar d'un joueur suivi (6 décembre 2026) : une famille où Antonin a mis au moins une note est recalculée avec
   // toutes ses capacités sur 20 (les siennes et les calculées) ; la note générale suit. Les autres familles ne bougent pas.
   function notesAvecSuivi(l, suivi) {
-    var m = suivi && suivi.donnees && suivi.donnees.capacites;
-    if (!m || !Object.keys(m).some(function (k) { return k in CAPACITES; })) return l;
+    var m = Object.assign({}, l.recherche && l.recherche.capacites, suivi && suivi.donnees && suivi.donnees.capacites);
+    if (!Object.keys(m).some(function (k) { return k in CAPACITES; })) return l;
     var lv = Object.create(l), n = Object.assign({}, l.notes), change = false, t = 0, p = 0;
     axesLnv(l).forEach(function (f) {
       var cles = f.m.concat(f.main.map(function (k) { return [k, 0.15]; }));
@@ -4305,7 +4324,7 @@
     });
     if (!change) return l;
     if (p) n.gen = Math.round(t / p);
-    lv.notes = n; lv.avecSuivi = true; return lv;
+    lv.notes = n; lv.avecSuivi = !!(suivi && suivi.donnees && suivi.donnees.capacites); lv.avecRecherche = !lv.avecSuivi; return lv;
   }
   // Estimation des qualités observées à partir des capacités calculées (6 décembre 2026) : en attendant une note
   // sourcée, moyenne des capacités qui s'en approchent le plus ; affichée « ≈ », jamais comptée dans le radar.
@@ -4324,10 +4343,11 @@
     var ligne = function (cle) {
       var c = CAPACITES[cle], v = noteCapacite(l, cle, suivi), w = autre ? noteCapacite(autre, cle, null) : null;
       var perso = suivi && suivi.donnees && suivi.donnees.capacites && suivi.donnees.capacites[cle] != null;
+      var trouve = !perso && l.recherche && l.recherche.capacites && l.recherche.capacites[cle] != null;
       var vide = c[2] ? (suivi ? "à noter" : "—") : "—", est = v == null && c[2] ? estimeCapacite(l, cle) : null;
       if (est) return el("li", { title: c[1] + " : estimé à partir de " + est.de.join(", ") + (suivi ? " ; ta note dans la fiche de suivi le remplace" : "") }, [el("span", { text: c[0] }),
         el("b", { class: "lm-capa-v estime " + classe(est.v) }, ["≈ " + est.v, el("small", { text: "/20" })])]);
-      return el("li", { title: c[1] + (perso ? " (ta note, fiche de suivi)" : c[2] ? " (à noter dans la fiche de suivi)" : "") }, [el("span", {}, [c[0], perso ? el("i", { class: "lm-capa-perso", text: " · ta note" }) : null]),
+      return el("li", { title: c[1] + (perso ? " (ta note, fiche de suivi)" : trouve ? " (trouvée par recherche : " + (l.recherche.faits || "voir les sources") + ")" : c[2] ? " (à noter dans la fiche de suivi)" : "") }, [el("span", {}, [c[0], perso ? el("i", { class: "lm-capa-perso", text: " · ta note" }) : trouve ? el("i", { class: "lm-capa-perso recherche", text: " · recherche" }) : null]),
         w != null && !c[2] ? el("small", { class: "lm-capa-autre", title: "Valeur de " + nomLnv(autre), text: String(w) }) : null,
         el("b", { class: "lm-capa-v " + classe(v) + (c[2] && v == null ? " main" : "") }, v == null ? [vide] : [String(v), el("small", { text: "/20" })])]);
     };
@@ -4339,9 +4359,21 @@
     });
     cartes.push(el("div", { class: "lm-capa-carte main" }, [el("h4", {}, [el("span", { text: "Qualités observées" }), el("small", { text: "à la main" })]),
       el("ul", {}, MAIN_COMMUN.map(ligne))]));
+    var rch = l.recherche;
+    var blocRecherche = rch ? el("div", { class: "lm-recherche" }, [
+      el("h4", { text: "Ce que la recherche a trouvé" }),
+      rch.faits ? el("p", { text: rch.faits }) : null,
+      (rch.blessures || []).length ? el("p", { class: "lm-blessures" }, [el("b", { text: "Blessures publiées : " })].concat((rch.blessures || []).map(function (b, i) {
+        return el("span", {}, [i ? " ; " : "", (b.periode ? b.periode + " : " : "") + (b.texte || ""), b.url ? el("a", { href: b.url, target: "_blank", rel: "noopener noreferrer", text: " (source)" }) : null]);
+      }))) : el("p", { class: "lm-blessures", text: "Blessures : aucune publiée trouvée." }),
+      (rch.sources || []).length ? el("p", { class: "lm-sources" }, ["Sources : "].concat((rch.sources || []).map(function (s, i) {
+        return el("span", {}, [i ? ", " : "", el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer", text: s.titre || s.url })]);
+      }))) : null,
+      rch.photo_credit ? el("p", { class: "lm-sources", text: "Photo : " + rch.photo_credit }) : null
+    ]) : null;
     return el("div", {}, [
       autre ? el("p", { class: "lm-capa-legende" }, [el("span", { text: "En gris : " }), el("b", { text: nomLnv(autre) })]) : null,
-      el("div", { class: "lm-capa" }, cartes),
+      el("div", { class: "lm-capa" }, cartes), blocRecherche,
       el("p", { class: "lnv-intro", text: "Calculées sur ses statistiques : 20 = le meilleur du poste dans sa ligue, 1 = le moins bon ; « — » = chiffre non publié par la ligue ou trop peu de ballons. " +
         "« ≈ » : qualité estimée à partir de ses statistiques, en attendant une note observée. Pour un joueur suivi, toutes les notes se modifient dans sa fiche de suivi (« ta note »), et son radar en tient compte." })
     ]);
@@ -4382,7 +4414,7 @@
         el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.lnvOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
           : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { S.lnvOuvert = null; suivre(l); } })].concat(liens))
       ]),
-      el("div", { class: "lm-note", title: lv.avecSuivi ? "Note avec tes notes de la fiche de suivi (50 à 95) ; sur les seules statistiques : " + (c.note || "—") : "Note de la carte (50 à 95)" }, [el("b", { text: lv.notes && lv.notes.gen ? String(lv.notes.gen) : "—" }), el("span", { text: lv.avecSuivi ? "avec tes notes" : "note" }),
+      el("div", { class: "lm-note", title: lv.avecSuivi || lv.avecRecherche ? "Note avec " + (lv.avecSuivi ? "tes notes de la fiche de suivi" : "les notes trouvées par recherche") + " (50 à 95) ; sur les seules statistiques : " + (c.note || "—") : "Note de la carte (50 à 95)" }, [el("b", { text: lv.notes && lv.notes.gen ? String(lv.notes.gen) : "—" }), el("span", { text: lv.avecSuivi ? "avec tes notes" : lv.avecRecherche ? "avec la recherche" : "note" }),
         valeurLnv(l, a) ? el("em", { class: "lm-valeur", text: "≈ " + fmtN.format(valeurLnv(l, a)) + " € net / mois" }) : null,
         rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
       el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])

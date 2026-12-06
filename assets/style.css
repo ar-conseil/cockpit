@@ -2918,3 +2918,9 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lm-capa-perso { font-style: normal; font-size: 11px; color: #2f6fde; }
 .rc-capa-groupe .aide-champ { margin: 10px 0 4px; font-weight: 600; }
 .lm-capa-v.estime { opacity: .75; font-style: italic; outline: 1px dashed currentColor; outline-offset: -1px; }
+.lm-capa-perso.recherche { color: #7a4fd0; }
+.lm-recherche { margin: 12px 0 4px; padding: 12px 14px; border: 1px solid var(--filet); border-radius: 10px; background: var(--blanc); font-size: 13.5px; }
+.lm-recherche h4 { margin: 0 0 6px; font: 600 13px var(--sans); }
+.lm-recherche p { margin: 4px 0; }
+.lm-recherche a { color: #2f6fde; }
+.lm-sources { color: var(--encre-3); font-size: 12.5px; }

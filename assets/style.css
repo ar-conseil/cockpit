@@ -2691,7 +2691,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-intro { margin: 0 0 12px; font-size: 13.5px; color: var(--encre-3); max-width: 760px; }
 .lnv-vide { padding: 30px 0; color: var(--encre-3); display: grid; gap: 10px; justify-items: start; }
 .lnv-liste { border: 1px solid var(--filet); border-radius: 14px; background: var(--blanc); overflow: hidden; }
-.lnv-ligne { display: grid; grid-template-columns: 30px 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 84px 128px; align-items: center; gap: 10px; padding: 9px 16px; }
+.lnv-ligne { display: grid; grid-template-columns: 30px 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 84px 210px; align-items: center; gap: 10px; padding: 9px 16px; }
 .lnv-photo { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--survol); }
 .lnv-n { font: 500 13px var(--mono); white-space: nowrap; color: var(--encre); }
 .lnv-n em { font: 500 11px var(--sans); font-style: normal; color: var(--encre-3); }
@@ -2703,7 +2703,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-case span { font-size: 11.5px; color: var(--encre-3); }
 .lnv-case b { font: 600 16px var(--mono); }
 .lnv-stats { border-top: 0; padding-top: 0; }
-@media (max-width: 1100px) { .lnv-ligne { grid-template-columns: 30px 38px minmax(150px, 1fr) 52px 64px 66px 44px 84px 118px; } .lnv-ligne .rc-col-poste { display: none; } }
+@media (max-width: 1100px) { .lnv-ligne { grid-template-columns: 30px 38px minmax(150px, 1fr) 52px 64px 66px 44px 84px 200px; } .lnv-ligne .rc-col-poste { display: none; } }
 @media (max-width: 700px) {
   .lnv-ligne { grid-template-columns: 26px 38px 1fr auto; grid-template-areas: "rg ph nom note" "rg ph chiffres bouton"; gap: 4px 10px; }
   .lnv-ligne > .lnv-rang { grid-area: rg; align-self: start; margin-top: 8px; }
@@ -2712,7 +2712,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
   .lnv-barre .rc-recherche { flex: 1 1 100%; }
   .lnv-barre .groupe-choix { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
   .lnv-barre .rc-tri { flex: 1 1 0; max-width: none; }
-  .lnv-ligne button { grid-area: bouton; }
+  .lnv-ligne button { grid-area: bouton; } .lnv-ligne .lnv-actions { grid-area: bouton; }
   .lnv-grille { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
@@ -2807,7 +2807,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 @media (max-width: 720px) { .lm-profil { grid-template-columns: 1fr; } .radar-zone { padding: 30px; } }
 
 /* Base mondiale et sources (6 décembre 2026) */
-.mo-liste .lnv-ligne { grid-template-columns: 40px minmax(0, 1.6fr) 170px minmax(0, 1.2fr) 80px 120px; }
+.mo-liste .lnv-ligne { grid-template-columns: 40px minmax(0, 1.6fr) 170px minmax(0, 1.2fr) 80px 210px; }
 .mo-club { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mo-pages { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; font-size: 13px; color: var(--encre-2); }
 .mo-faits, .mo-stats { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -2833,7 +2833,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 @media (max-width: 720px) {
   .mo-liste .lnv-ligne { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: none; }
   .mo-liste .lnv-ligne > * { grid-area: auto; grid-row: 1; }
-  .mo-liste .lnv-ligne > :first-child { grid-column: 1; } .mo-liste .lnv-ligne .part-nom { grid-column: 2; } .mo-liste .lnv-ligne button { grid-column: 3; }
+  .mo-liste .lnv-ligne > :first-child { grid-column: 1; } .mo-liste .lnv-ligne .part-nom { grid-column: 2; } .mo-liste .lnv-ligne button, .mo-liste .lnv-ligne .lnv-actions { grid-column: 3; }
   .mo-liste .lnv-ligne .rc-col-poste, .mo-liste .lnv-ligne .mo-club, .mo-liste .lnv-ligne .lnv-n { display: none; }
   .pj-source-tete { grid-template-columns: 1fr auto; }
   .pj-source-tete .lnv-n { grid-column: 1 / -1; }
@@ -2841,3 +2841,27 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
   .mo-carriere li { grid-template-columns: 90px 1fr; }
   .mo-carriere li em { grid-column: 2; }
 }
+
+/* Championnats (6 décembre 2026) : comparaison de deux joueurs, axes sans note, détail de la source */
+.radar-autre { fill: rgba(245, 158, 11, .16); stroke: #f59e0b; stroke-width: 1.8; stroke-linejoin: round; }
+.radar-axe.vide { stroke-dasharray: 2 4; opacity: .5; }
+.radar-lib.vide { opacity: .45; }
+.radar-lib .ra { font: 700 12.5px var(--mono); font-style: normal; padding: 1px 5px; border-radius: 5px; color: #b45309; }
+.radar-lib .ra.mieux { background: #f59e0b; color: #fff; }
+.radar-legende .ra-l::before { background: #f59e0b; }
+.radar-note { margin: 0; text-align: center; font-size: 12px; color: var(--encre-3, #8a867f); }
+.lm-comparer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+.lm-comparer select { flex: 1 1 220px; min-width: 0; width: 100%; max-width: 560px; text-overflow: ellipsis; }
+.lm-corps { min-width: 0; }
+.lm-source { margin: 14px 0 4px; border: 1px solid var(--trait, #e7e5e0); border-radius: 10px; padding: 8px 12px; }
+.lm-source summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.lm-source dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 18px; margin: 10px 0 2px; }
+.lm-source dl > div { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; border-bottom: 1px dashed var(--trait, #e7e5e0); padding: 3px 0; }
+.lm-source dt { color: var(--encre-2); }
+.lm-source dd { margin: 0; font-family: var(--mono); text-align: right; overflow-wrap: anywhere; }
+
+/* Lien Volleybox de chaque joueur (6 décembre 2026) */
+.lnv-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.lnv-actions button { grid-area: auto !important; }
+.lnv-vb { font-size: 12px; font-weight: 600; color: var(--encre-2); text-decoration: none; white-space: nowrap; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--trait, #e7e5e0); }
+.lnv-vb:hover { color: var(--encre); background: var(--survol); }

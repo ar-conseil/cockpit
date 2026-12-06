@@ -3,8 +3,8 @@
 //   - wikidata   : données ouvertes CC0 (query.wikidata.org), joueurs de volley (P106 = Q15117302) : identité,
 //                  naissance, nationalité sportive, taille, poste, main, photo libre (Commons), clubs et sélections
 //                  avec années (P54). Lu par lots de 1 000, relu en entier chaque semaine.
-//   - appli-club : joueurs de Volstar M2 et statistiques de la saison, déjà repris de la LNV chaque jour par l'appli
-//                  du club (tables publiques joueurs_lnv et equipes_lnv, clé publique de l'appli).
+//   - appli-club : 10 championnats repris par l'appli du club (France A et B, Allemagne, Italie A1-A3, Pologne 1-2,
+//                  NCAA), fonction cockpit-joueurs de l'appli ; copie locale ligue_clubs / ligue_joueurs ; toutes les 11 h.
 // Une source fermée (Volleybox, Data Project hors appli, Volleyball World…) n'est jamais lue ici tant que son accord
 // n'est pas enregistré, et elle aurait alors son propre lecteur (export ou interface fournie par la source).
 // Volleybox (audit du 6 décembre 2026) : toutes les pages (profils, clubs, effectifs, transferts, matchs) sont derrière
@@ -19,13 +19,10 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { proprietaire } from "../_partage/acces.ts";
 
 const CLE_SYNCHRO = Deno.env.get("CLE_SYNCHRO") ?? "";
-// Appli du club : adresse et clé PUBLIQUES (déjà dans assets/config.js du site), lecture seule des tables publiques.
-const CLUB_URL = Deno.env.get("APPLI_CLUB_URL") ?? "https://xuqnajwjigknnrwtmwmw.supabase.co";
-const CLUB_CLE = Deno.env.get("APPLI_CLUB_CLE") ?? "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh1cW5handqaWdrbm5yd3Rtd213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNDM3NDIsImV4cCI6MjEwODYxOTc0Mn0.2aoXG_ZH4Pr_ePQlNKJziJDy3cKhd72zUBDzAdRJn08";
 const UA = "Cockpit-recrutement/1.0 (usage interne d'un club de volley)";
 const LOT_WIKIDATA = 1000;
 const SAISON = (() => { const d = new Date(); const a = d.getUTCMonth() >= 6 ? d.getUTCFullYear() : d.getUTCFullYear() - 1; return `${a}-${a + 1}`; })();
-const PERIODE: Record<string, number> = { "appli-club": 20 * 3600e3, wikidata: 7 * 24 * 3600e3 };
+const PERIODE: Record<string, number> = { "appli-club": 11 * 3600e3, wikidata: 7 * 24 * 3600e3 };
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cle-synchro",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -239,51 +236,106 @@ export function lienVolleybox(id: string | null, nom: string) {
   return [{ source: "volleybox", ref, url: `https://volleybox.net/fr/wd-${ref}`, nom_source: `${nom} (lien repris de Wikidata)` }];
 }
 
-// ---------- Appli du club (LNV Ligue A et B, Bundesliga allemande : ce que l'appli du club lit déjà) ----------
-// Championnat d'une équipe : colonne « ligue » de l'appli (A, B), sinon l'adresse des photos de ses joueurs (lnv, vbl).
-const PAYS_LIGUE: Record<string, string> = { lnv: "FRA", vbl: "DEU", lega: "ITA" };
-function sourcePhoto(u: string | null | undefined): string | null {
-  const m = /dataproject\.com\/([a-z]+)\//.exec(u ?? "");
-  return m ? m[1] : /legavolley\.it/.test(u ?? "") ? "lega" : null;
+// ---------- Appli du club : 10 championnats (fonction cockpit-joueurs de l'appli, 6 décembre 2026) ----------
+// POST {HVB_COCKPIT_URL où cockpit-partenaires devient cockpit-joueurs}, en-tête x-cle-cockpit = HVB_COCKPIT_CLE.
+// Réponse : { mis_a_jour, clubs: [{ id_lnv, nom, nom_court, ligue, logo }], joueurs: [{ id, club, id_club_lnv, ligue,
+// numero, prenom, nom, poste, annee_naissance, nationalite, photo, stats, stats_vbl|stats_lega|stats_ncaa|stats_pls, notes, maj_le }] }.
+// Lecture seule, aucune donnée de contact. Copie locale : ligue_clubs et ligue_joueurs (lues par le site).
+const CHAMP_URL = Deno.env.get("HVB_JOUEURS_URL")
+  ?? (Deno.env.get("HVB_COCKPIT_URL") ?? "").replace(/cockpit-partenaires\/?$/, "cockpit-joueurs");
+const CHAMP_CLE = Deno.env.get("HVB_COCKPIT_CLE") ?? "";
+const LOT_CHAMP = 700;   // fiches de la base mondiale rapprochées par passage (le reste au passage suivant, 5 min plus tard)
+export const LIGUES: Record<string, { nom: string; pays: string }> = {
+  B: { nom: "France, Ligue B", pays: "FRA" }, A: { nom: "France, Ligue A", pays: "FRA" },
+  DE1: { nom: "Allemagne, 1. Bundesliga", pays: "DEU" },
+  IT1: { nom: "Italie, SuperLega", pays: "ITA" }, IT2: { nom: "Italie, Serie A2", pays: "ITA" }, IT3: { nom: "Italie, Serie A3", pays: "ITA" },
+  PL1: { nom: "Pologne, TAURON Liga", pays: "POL" }, PL2: { nom: "Pologne, TAURON 1. Liga", pays: "POL" },
+  US1: { nom: "États-Unis, NCAA Div. I-II", pays: "USA" }, US3: { nom: "États-Unis, NCAA Div. III", pays: "USA" },
+  ES1: { nom: "Espagne, Superliga", pays: "ESP" }, ES2: { nom: "Espagne, Superliga 2", pays: "ESP" },
+};
+// L'appli ne renvoie pas plus de 1 000 joueurs par appel (plafond de lecture Supabase) : la liste des clubs, toujours
+// complète, donne les ligues, puis une lecture par ligue ({ ligue }) ; une ligue qui touche encore le plafond est signalée.
+async function appelChamp(corps: unknown) {
+  const r = await fetch(CHAMP_URL, { method: "POST", headers: { "x-cle-cockpit": CHAMP_CLE, "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+  if (!r.ok) throw new Error(`appli du club (cockpit-joueurs) ${r.status}`);
+  const d = await r.json();
+  if (!Array.isArray(d?.clubs) || !Array.isArray(d?.joueurs)) throw new Error("réponse inattendue de cockpit-joueurs");
+  return d;
 }
-function competition(src: string, ligue: string | null): string {
-  if (src === "lnv") return ligue === "A" ? "Ligue A" : "Volstar M2";
-  if (src === "vbl") return "Bundesliga (Allemagne)";
-  if (src === "lega") return "Lega Volley (Italie)";
-  return src.toUpperCase();
+async function lireChampionnats(): Promise<{ clubs: any[]; joueurs: any[]; coupees: string[] }> {
+  if (!CHAMP_URL || !CHAMP_CLE) throw new Error("adresse ou clé de l'appli du club absente (secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE)");
+  const tout = await appelChamp({});
+  const ligues = [...new Set([...tout.clubs.map((c: any) => c.ligue), ...tout.joueurs.map((j: any) => j.ligue)].filter(Boolean))] as string[];
+  const parId = new Map<string, any>();
+  const coupees: string[] = [];
+  for (const l of ligues) {
+    const d = await appelChamp({ ligue: l });
+    if (d.joueurs.length >= 1000) coupees.push(l);
+    for (const j of d.joueurs) if (j?.id) parId.set(String(j.id), j);
+  }
+  for (const j of tout.joueurs) if (j?.id && !parId.has(String(j.id))) parId.set(String(j.id), j);
+  return { clubs: tout.clubs, joueurs: [...parId.values()], coupees };
 }
-async function lireAppliClub(): Promise<Entree[]> {
-  if (!CLUB_CLE) throw new Error("clé publique de l'appli du club absente (secret APPLI_CLUB_CLE)");
-  const lire = async (chemin: string) => {
-    const r = await fetch(`${CLUB_URL}/rest/v1/${chemin}`, { headers: { apikey: CLUB_CLE, Authorization: `Bearer ${CLUB_CLE}` } });
-    if (!r.ok) throw new Error(`appli du club ${r.status}`);
-    return r.json();
+const detailDe = (j: any) => j.stats_vbl ?? j.stats_lega ?? j.stats_ncaa ?? j.stats_pls ?? null;
+// Ligne de la copie locale (ligue_joueurs) -> entrée de la base mondiale. Tous ces championnats sont masculins.
+function entreeChamp(j: any): Entree | null {
+  if (!j?.id || !j.nom) return null;
+  const d = j.detail ?? {};
+  const lig = LIGUES[j.ligue];
+  const taille = +(d.taille ?? 0) || null;
+  const lnv = j.ligue === "A" || j.ligue === "B";
+  const photoId = /TeamPlayer_\d+_(\d+)/.exec(j.photo ?? "")?.[1];
+  return {
+    ref: String(j.id),
+    url: lnv && photoId ? `https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=${j.id_club}&PlayerID=${photoId}&ID=139` : null,
+    nom_source: `${(j.nom ?? "").toUpperCase()} ${j.prenom ?? ""}`.trim(), prenom: j.prenom ? titre(j.prenom) : null, nom: titre(j.nom),
+    faits: { genre: "M", annee: j.annee, nationalite: j.nationalite, poste: d.poste_estime ? null : poste(j.poste), club: j.club, taille: taille && taille > 150 && taille < 240 ? taille : null },
+    carrieres: j.club ? [{ club: j.club, club_ref: `club-${j.id_club}`, pays: lig?.pays ?? null, debut: +SAISON.slice(0, 4), fin: null }] : [],
+    stats: j.stats && j.stats.s > 0 ? [{ competition: lig?.nom ?? j.ligue, saison: SAISON, equipe: j.club, stats: j.stats }] : [],
+  } as Entree;
+}
+// Lecture complète : copie locale à jour, joueurs absents marqués inactifs (jamais effacés).
+async function copierChampionnats(db: any) {
+  const debut = new Date().toISOString();
+  const { clubs, joueurs, coupees } = await lireChampionnats();
+  const lots = async (table: string, lignes: any[], conflit: string) => {
+    for (let i = 0; i < lignes.length; i += 500) {
+      const { error } = await db.from(table).upsert(lignes.slice(i, i + 500), { onConflict: conflit });
+      if (error) throw new Error(`${table} : ${error.message}`);
+    }
   };
-  const [joueurs, equipes] = await Promise.all([
-    lire("joueurs_lnv?select=equipe,numero,prenom,nom,poste,annee,photo,photo_id,nationalite,stats,maj_le"),
-    lire("equipes_lnv?select=*"),
-  ]);
-  const equipe = new Map<number, any>((equipes as any[]).map((e) => [e.id, e]));
-  const srcEquipe = new Map<number, string>();
-  for (const j of joueurs as any[]) { const src = sourcePhoto(j.photo); if (src) srcEquipe.set(j.equipe, src); }
-  return (joueurs as any[]).map((j) => {
-    const e = equipe.get(j.equipe);
-    const src = srcEquipe.get(j.equipe) ?? (e ? "lnv" : "");
-    if (!src) return null;   // équipe dont on ne sait pas le championnat : laissée de côté
-    const club = e?.nom ?? null;
-    const comp = competition(src, e?.ligue ?? null);
-    const lnv = src === "lnv";
-    // Référence stable : numéro de photo (LNV, Bundesliga), clé du joueur dans l'adresse de la photo (Lega Volley), sinon équipe + numéro
-    const cleLega = /[?&]Key=([^&]+)/.exec(j.photo ?? "")?.[1];
-    const ref = j.photo_id ? (lnv ? String(j.photo_id) : `${src}-${j.photo_id}`) : src === "lega" && cleLega ? `lega-${cleLega}` : `${lnv ? "" : src + "-"}${j.equipe}-${j.numero}`;
-    return {
-      ref, url: j.photo_id && lnv ? `https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=${j.equipe}&PlayerID=${j.photo_id}&ID=139` : null,
-      nom_source: `${(j.nom ?? "").toUpperCase()} ${j.prenom ?? ""}`.trim(), prenom: j.prenom ? titre(j.prenom) : null, nom: titre(j.nom ?? ""),
-      faits: { annee: j.annee, nationalite: j.nationalite, poste: poste(j.poste), club },
-      carrieres: club ? [{ club, club_ref: `${src}-${j.equipe}`, pays: PAYS_LIGUE[src] ?? null, debut: +SAISON.slice(0, 4), fin: null }] : [],
-      stats: j.stats && j.stats.m > 0 ? [{ competition: comp, saison: SAISON, equipe: club, stats: j.stats }] : [],
-    } as Entree;
-  }).filter((e): e is Entree => !!e && !!e.nom);
+  await lots("ligue_clubs", clubs.filter((c: any) => c.id_lnv != null && c.nom).map((c: any) => ({
+    id_lnv: c.id_lnv, nom: c.nom, nom_court: c.nom_court ?? null, ligue: c.ligue, logo: c.logo ?? null, maj_le: debut })), "id_lnv");
+  const nomClub = new Map<number, string>(clubs.map((c: any) => [c.id_lnv, c.nom]));
+  const vus = new Map<string, any>();
+  for (const j of joueurs) if (j?.id) vus.set(String(j.id), j);
+  await lots("ligue_joueurs", [...vus.values()].map((j: any) => ({
+    id: String(j.id), id_club: j.id_club_lnv ?? null, club: j.club ?? nomClub.get(j.id_club_lnv) ?? null, ligue: j.ligue,
+    numero: j.numero ?? null, prenom: j.prenom ?? null, nom: j.nom ?? null, poste: j.poste ?? null, annee: j.annee_naissance ?? null,
+    nationalite: j.nationalite ?? null, photo: j.photo ?? null, stats: j.stats ?? null, detail: detailDe(j), notes: j.notes ?? null,
+    maj_le: j.maj_le ?? null, vu_le: debut, actif: true })), "id");
+  const { error, count } = await db.from("ligue_joueurs").update({ actif: false }, { count: "exact" }).eq("actif", true).lt("vu_le", debut);
+  if (error) throw error;
+  return { debut, clubs: clubs.length, joueurs: vus.size, inactifs: count ?? 0, ligues_coupees: coupees };
+}
+// Fin d'une lecture complète : les fiches de la base mondiale dont le joueur n'est plus dans aucun de ces championnats
+// perdent leur club « appli-club » (elles ne sont plus « en activité » par cette source).
+async function retirerAnciensClubs(db: any, debut: string) {
+  const actifs = new Set<string>(), anciens = new Set<string>();
+  for (let n = 0; ; n++) {
+    const { data, error } = await db.from("volley_identites").select("personne_id, vu_le").eq("source", "appli-club").range(n * 1000, n * 1000 + 999);
+    if (error) throw error;
+    for (const x of data ?? []) (x.vu_le >= debut ? actifs : anciens).add(x.personne_id);
+    if ((data ?? []).length < 1000) break;
+  }
+  const ids = [...anciens].filter((id) => !actifs.has(id));
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error } = await db.from("volley_faits").delete().eq("source", "appli-club").eq("champ", "club").in("personne_id", ids.slice(i, i + 200));
+    if (error) throw error;
+    const r = await db.rpc("volley_resoudre_lot", { ids: ids.slice(i, i + 200) });
+    if (r.error) throw r.error;
+  }
+  return ids.length;
 }
 
 // ---------- Un passage pour une source ----------
@@ -299,8 +351,20 @@ async function passage(db: any, source: any, recommencer = false) {
     suite = fini ? { en_cours: false, termine_le: new Date().toISOString(), total } : { en_cours: true, offset: offset + LOT_WIKIDATA, total };
     bilan = { ...bilan, offset, fini };
   } else if (source.id === "appli-club") {
-    bilan = await integrer(db, "appli-club", await lireAppliClub());
-    suite = { en_cours: false, termine_le: new Date().toISOString() };
+    // Premier passage : lecture complète et copie locale ; puis la base mondiale par lots de LOT_CHAMP joueurs
+    let offset = 0, debut = curseur.debut, copie: any = curseur.copie;
+    if (curseur.en_cours && debut) offset = curseur.offset ?? 0;
+    else { copie = await copierChampionnats(db); debut = copie.debut; }
+    const { data, error } = await db.from("ligue_joueurs").select("*").eq("actif", true).order("id").range(offset, offset + LOT_CHAMP - 1);
+    if (error) throw error;
+    const entrees = (data ?? []).map(entreeChamp).filter((e: Entree | null): e is Entree => !!e);
+    bilan = await integrer(db, "appli-club", entrees);
+    const total = (curseur.en_cours ? curseur.total ?? {} : {}) as any;
+    for (const k of Object.keys(bilan)) total[k] = (total[k] ?? 0) + bilan[k];
+    const fini = (data ?? []).length < LOT_CHAMP;
+    if (fini) total.plus_en_activite = await retirerAnciensClubs(db, debut);
+    suite = fini ? { en_cours: false, termine_le: new Date().toISOString(), total, copie } : { en_cours: true, offset: offset + LOT_CHAMP, debut, total, copie };
+    bilan = { ...bilan, offset, fini, copie };
   } else throw new Error(`pas de lecteur pour la source « ${source.id} »`);
   await db.from("sources_joueurs").update({ curseur: suite, bilan: { ...bilan, le: new Date().toISOString() },
     derniere_maj: suite.en_cours ? source.derniere_maj : new Date().toISOString() }).eq("id", source.id);
@@ -327,6 +391,23 @@ Deno.serve(async (req) => {
     });
   }
 
+  // Doublons de la base mondiale (même nom, prénom et année de naissance) : { doublons: true } = aperçu sans rien
+  // changer ; { doublons: true, fusionner: true } = fusion (identités, valeurs, carrières, stats, suivis passent sur la
+  // fiche qui a le plus de sources ; l'autre est supprimée).
+  if (corps.doublons) {
+    const { data, error } = await db.rpc("volley_doublons");
+    if (error) return json({ erreur: error.message }, 500);
+    const paires = (data ?? []) as any[];
+    if (!corps.fusionner) return json({ doublons: paires.length, exemples: paires.slice(0, 15) });
+    let faits = 0;
+    for (const x of paires) {
+      const r = await db.rpc("volley_fusionner", { garder: x.garder, retirer: x.retirer });
+      if (r.error) return json({ erreur: r.error.message, fusionnes: faits }, 500);
+      faits++;
+    }
+    return json({ fusionnes: faits });
+  }
+
   const { data: sources, error } = await db.from("sources_joueurs").select("*").eq("etat", "autorisee");
   if (error) return json({ erreur: error.message }, 500);
   try {
@@ -335,7 +416,14 @@ Deno.serve(async (req) => {
       if (!s) return json({ erreur: `source « ${corps.source} » inconnue ou non autorisée` }, 403);
       if (corps.essai) {
         // Lecture sans rien écrire : ce que la source donne vraiment (5 exemples)
-        const e = s.id === "wikidata" ? (await lotWikidata(corps.offset ?? 0)).entrees : s.id === "appli-club" ? await lireAppliClub() : [];
+        if (s.id === "appli-club") {
+          const d = await lireChampionnats();
+          const parLigue: Record<string, number> = {};
+          for (const j of d.joueurs) parLigue[j.ligue] = (parLigue[j.ligue] ?? 0) + 1;
+          return json({ source: s.id, clubs: d.clubs.length, joueurs: d.joueurs.length, par_ligue: parLigue, ligues_coupees: d.coupees,
+            exemples: d.joueurs.slice(0, 3).map((j: any) => entreeChamp({ ...j, id_club: j.id_club_lnv, annee: j.annee_naissance, detail: detailDe(j) })) });
+        }
+        const e = s.id === "wikidata" ? (await lotWikidata(corps.offset ?? 0)).entrees : [];
         return json({ source: s.id, lus: e.length, exemples: e.slice(0, 5) });
       }
       return json(await passage(db, s, !!corps.recommencer));

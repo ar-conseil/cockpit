@@ -36,7 +36,7 @@ printf 'CLE_SYNCHRO=%s\nSITE_URL=https://ar-conseil.github.io/cockpit/\n' "$CLE"
 [ -f ~/.cockpit/hubspot-token ] && printf 'HUBSPOT_TOKEN=%s\n' "$(cat ~/.cockpit/hubspot-token)" >> "$PRIVE/secrets.env"
 [ -f ~/.cockpit/camp-cle ] && printf 'CAMP_CLE=%s\n' "$(cat ~/.cockpit/camp-cle)" >> "$PRIVE/secrets.env"
 "${SB[@]}" secrets set --project-ref "$SUPABASE_PROJECT_REF" --env-file "$PRIVE/secrets.env" >/dev/null
-for f in facturer sync-agendas agenda-connexion agenda-ecrire sync-harnes sync-camp lire-mails sync-tiime victor trier-mails ajouter-tache reponses mail chercher-mails assistant wispr-connexion wispr-veille invitation-harnes signatures notifications sync-evoalys messagerie conge membres mes-comptes synchro-appli-harnes; do
+for f in facturer sync-agendas agenda-connexion agenda-ecrire sync-harnes sync-camp lire-mails sync-tiime victor trier-mails ajouter-tache reponses mail chercher-mails assistant wispr-connexion wispr-veille invitation-harnes signatures notifications sync-evoalys messagerie conge membres mes-comptes synchro-appli-harnes collecte-volley; do
   "${SB[@]}" functions deploy "$f" --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api >/dev/null && echo "   $f déployée"
 done
 
@@ -131,6 +131,11 @@ sql "$PRIVE/cron.sql"
 
 echo "7. Clé publique du site (assets/config.js)"
 ANON=$(curl -s "$API/api-keys" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | python3 -I -c 'import json,sys; k=json.load(sys.stdin); print([x for x in k if x.get("name")=="anon"][0]["api_key"])')
+# Le fichier existe déjà : on ne change que la clé (il porte aussi l'adresse publique de l'appli du club, appliClub,
+# utilisée par la base LNV du recrutement ; le réécrire en entier l'effaçait, 6 décembre 2026).
+if [ -f assets/config.js ] && grep -q "appliClub" assets/config.js; then
+  ANON="$ANON" python3 -I -c 'import os,re; p="assets/config.js"; s=open(p).read(); open(p,"w").write(re.sub(r"^  cle: \"[^\"]*\"", "  cle: \"" + os.environ["ANON"] + "\"", s, count=1, flags=re.M))'
+else
 cat > assets/config.js <<JS
 /* Adresse du projet Supabase et clé publique (« anon »). Cette clé est faite pour être publique :
    sans connexion, la base ne renvoie rien (règles RLS). Ne jamais mettre ici la clé service_role. */
@@ -139,6 +144,7 @@ window.COCKPIT_CONFIG = {
   cle: "$ANON"
 };
 JS
+fi
 
 echo "8. Première synchronisation"
 curl -s -X POST "https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/sync-agendas" -H "x-cle-synchro: $CLE" -H "Content-Type: application/json" -d '{}' \

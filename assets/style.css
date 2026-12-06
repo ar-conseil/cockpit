@@ -2691,7 +2691,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-intro { margin: 0 0 12px; font-size: 13.5px; color: var(--encre-3); max-width: 760px; }
 .lnv-vide { padding: 30px 0; color: var(--encre-3); display: grid; gap: 10px; justify-items: start; }
 .lnv-liste { border: 1px solid var(--filet); border-radius: 14px; background: var(--blanc); overflow: hidden; }
-.lnv-ligne { display: grid; grid-template-columns: 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 128px; align-items: center; gap: 10px; padding: 9px 16px; }
+.lnv-ligne { display: grid; grid-template-columns: 30px 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 84px 128px; align-items: center; gap: 10px; padding: 9px 16px; }
 .lnv-photo { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--survol); }
 .lnv-n { font: 500 13px var(--mono); white-space: nowrap; color: var(--encre); }
 .lnv-n em { font: 500 11px var(--sans); font-style: normal; color: var(--encre-3); }
@@ -2703,10 +2703,11 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-case span { font-size: 11.5px; color: var(--encre-3); }
 .lnv-case b { font: 600 16px var(--mono); }
 .lnv-stats { border-top: 0; padding-top: 0; }
-@media (max-width: 1100px) { .lnv-ligne { grid-template-columns: 38px minmax(150px, 1fr) 52px 64px 66px 44px 118px; } .lnv-ligne .rc-col-poste { display: none; } }
+@media (max-width: 1100px) { .lnv-ligne { grid-template-columns: 30px 38px minmax(150px, 1fr) 52px 64px 66px 44px 84px 118px; } .lnv-ligne .rc-col-poste { display: none; } }
 @media (max-width: 700px) {
-  .lnv-ligne { grid-template-columns: 38px 1fr auto; grid-template-areas: "ph nom note" "ph chiffres bouton"; gap: 4px 10px; }
-  .lnv-ligne > :first-child { grid-area: ph; align-self: start; } .lnv-ligne .part-nom { grid-area: nom; } .lnv-note { grid-area: note; }
+  .lnv-ligne { grid-template-columns: 26px 38px 1fr auto; grid-template-areas: "rg ph nom note" "rg ph chiffres bouton"; gap: 4px 10px; }
+  .lnv-ligne > .lnv-rang { grid-area: rg; align-self: start; margin-top: 8px; }
+  .lnv-ligne > :nth-child(2) { grid-area: ph; align-self: start; } .lnv-ligne .part-nom { grid-area: nom; } .lnv-note { grid-area: note; }
   .lnv-ligne .lnv-n { display: none; } .lnv-ligne .lnv-pts { display: inline; grid-area: chiffres; }
   .lnv-barre .rc-recherche { flex: 1 1 100%; }
   .lnv-barre .groupe-choix { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
@@ -2763,3 +2764,80 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
   .lm-blocs { grid-template-columns: 1fr 1fr; }
 }
 .rc-raccourcis .btn-contour.petit { margin-left: 0; display: inline-flex; align-items: center; text-decoration: none; }
+
+/* Rang dans la base LNV (6 décembre 2026) */
+.lnv-rang { justify-self: center; min-width: 26px; text-align: center; font: 700 13px var(--mono); color: var(--encre-3); }
+.lnv-rang.podium { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; }
+.lnv-rang.r1 { background: #d4a106; } .lnv-rang.r2 { background: #9aa3ad; } .lnv-rang.r3 { background: #b8743a; }
+
+/* Valeur estimée (6 décembre 2026) */
+.lnv-valeur { font: 600 13px var(--mono); white-space: nowrap; text-align: right; color: var(--encre); }
+.lnv-grille-valeur { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 13px; color: var(--encre-2); }
+.lnv-grille-valeur input { width: 86px; padding: 5px 8px; border: 1px solid var(--filet); border-radius: 8px; background: var(--blanc); font: 500 13px var(--mono); }
+.lnv-grille-valeur .btn-contour.petit { margin-left: 4px; }
+.lnv-grille-valeur em { font-style: normal; color: #9a6516; font-size: 12.5px; }
+.lm-valeur { font: 700 14px var(--mono); font-style: normal; color: var(--encre); white-space: nowrap; }
+@media (max-width: 700px) { .lnv-ligne .lnv-valeur { display: none; } }
+
+/* Profil de jeu en toile d'araignée (6 décembre 2026) */
+.lm-profil { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 18px 32px; align-items: center; }
+.lm-profil .lm-notes { grid-template-columns: 1fr; }
+.radar-cadre { display: grid; gap: 8px; }
+.radar-zone { position: relative; width: 100%; max-width: 380px; aspect-ratio: 1; margin: 0 auto; padding: 34px; box-sizing: border-box; }
+.radar { width: 100%; height: 100%; display: block; overflow: visible; }
+.radar-grille { fill: none; stroke: var(--trait, #e7e5e0); stroke-width: 1; }
+.radar-grille:last-of-type { fill: color-mix(in srgb, var(--survol) 60%, transparent); }
+.radar-axe { stroke: var(--trait, #e7e5e0); stroke-width: 1; }
+.radar-moyenne { fill: rgba(59, 130, 246, .10); stroke: #3b82f6; stroke-width: 1.6; stroke-dasharray: 4 3; }
+.radar-joueur { fill: rgba(16, 185, 129, .22); stroke: #10b981; stroke-width: 2.2; stroke-linejoin: round; }
+.radar-point { fill: #10b981; }
+.radar-etiquettes { position: absolute; inset: 0; pointer-events: none; }
+.radar-lib { position: absolute; transform: translate(-50%, -50%); display: grid; grid-template-columns: auto auto; justify-items: center; column-gap: 4px;
+  font-size: 11.5px; color: var(--encre-2); white-space: nowrap; }
+.radar-lib > span { grid-column: 1 / -1; font-weight: 600; }
+.radar-lib .rj, .radar-lib .rm { font: 700 12.5px var(--mono); padding: 1px 5px; border-radius: 5px; }
+.radar-lib .rj { color: #0e8a62; }
+.radar-lib .rm { font-style: normal; color: #2f6fde; }
+.radar-lib .rj.mieux { background: #10b981; color: #fff; }
+.radar-lib .rm.mieux { background: #3b82f6; color: #fff; }
+.radar-legende { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin: 0; font-size: 12px; color: var(--encre-2); }
+.radar-legende span::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
+.radar-legende .rj-l::before { background: #10b981; }
+.radar-legende .rm-l::before { background: #3b82f6; }
+@media (max-width: 720px) { .lm-profil { grid-template-columns: 1fr; } .radar-zone { padding: 30px; } }
+
+/* Base mondiale et sources (6 décembre 2026) */
+.mo-liste .lnv-ligne { grid-template-columns: 40px minmax(0, 1.6fr) 170px minmax(0, 1.2fr) 80px 120px; }
+.mo-club { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-pages { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; font-size: 13px; color: var(--encre-2); }
+.mo-faits, .mo-stats { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mo-faits th, .mo-faits td, .mo-stats th, .mo-stats td { padding: 7px 8px; border-bottom: 1px solid var(--trait, #e7e5e0); text-align: left; vertical-align: top; }
+.mo-faits tbody th { width: 150px; font-weight: 600; color: var(--encre-2); }
+.mo-faits thead th, .mo-stats thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--encre-3); font-weight: 600; }
+.mo-sources { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--encre-2); }
+.mo-ecart td, .mo-ecart th { background: rgba(224, 161, 0, .10); }
+.mo-manque { color: var(--encre-3); font-style: italic; }
+.mo-carriere { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mo-carriere li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--trait, #e7e5e0); font-size: 13.5px; }
+.mo-carriere li b { font: 600 12.5px var(--mono); }
+.mo-carriere li em { font-style: normal; font-size: 11.5px; color: var(--encre-3); }
+.mo-carriere li.selection span { font-weight: 600; }
+.mo-stats td { font-family: var(--mono); font-size: 12.5px; }
+.mo-histo summary { cursor: pointer; font-size: 13px; color: var(--encre-2); }
+.mo-histo ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--encre-2); }
+.pj-source-tete { display: grid; grid-template-columns: minmax(0, 1.6fr) 150px 150px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; }
+.pj-etat { justify-self: start; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--survol); color: var(--encre-2); }
+.pj-etat.e-autorisee { background: rgba(16, 185, 129, .14); color: #0e8a62; }
+.pj-etat.e-refusee, .pj-etat.e-suspendue { background: rgba(194, 37, 92, .12); color: #c2255c; }
+.pj-etat.e-demande { background: rgba(224, 161, 0, .14); color: #9a6c00; }
+@media (max-width: 720px) {
+  .mo-liste .lnv-ligne { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: none; }
+  .mo-liste .lnv-ligne > * { grid-area: auto; grid-row: 1; }
+  .mo-liste .lnv-ligne > :first-child { grid-column: 1; } .mo-liste .lnv-ligne .part-nom { grid-column: 2; } .mo-liste .lnv-ligne button { grid-column: 3; }
+  .mo-liste .lnv-ligne .rc-col-poste, .mo-liste .lnv-ligne .mo-club, .mo-liste .lnv-ligne .lnv-n { display: none; }
+  .pj-source-tete { grid-template-columns: 1fr auto; }
+  .pj-source-tete .lnv-n { grid-column: 1 / -1; }
+  .mo-faits tbody th { width: 110px; }
+  .mo-carriere li { grid-template-columns: 90px 1fr; }
+  .mo-carriere li em { grid-column: 2; }
+}

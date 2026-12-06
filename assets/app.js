@@ -3866,6 +3866,7 @@
           photo_id: (/TeamPlayer_\d+_(\d+)/.exec(x.photo || "") || [])[1] || null, nationalite: x.nationalite, stats: x.stats || {},
           notes: x.notes || {}, maj_le: x.maj_le, ligue: x.ligue, club: x.club, detail: x.detail || null };
       }));
+      profilerBaseLnv(baseLnv.joueurs);
       baseLnv.lu = Date.now(); baseLnv.erreur = null;
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }).catch(function () { baseLnv.enCours = false; chargerAncienneBase(); });
@@ -3901,6 +3902,7 @@
       baseLnv.joueurs = dedoublonner(r[0].data || []); baseLnv.lu = Date.now(); baseLnv.erreur = null;
       baseLnv.sourceEquipe = {};
       baseLnv.joueurs.forEach(function (l) { var src = sourcePhoto(l.photo); if (src) baseLnv.sourceEquipe[l.equipe] = src; });
+      profilerBaseLnv(baseLnv.joueurs);
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
   }
@@ -3955,7 +3957,7 @@
     return src ? NOMS_LIGUES[src] || src.toUpperCase() : "Autre";
   }
   function estLnv(l) { if (l.ligue) return l.ligue === "A" || l.ligue === "B"; var c = champLnv(l); return c === "LNV" || /^Ligue [AB]$/.test(c); }
-  function aJoue(l) { return !!(l.stats && l.stats.s > 0 && l.notes && l.notes.gen); }
+  function aJoue(l) { return !!(statsLnv(l).s > 0 && l.notes && l.notes.gen); }
   function ageLnv(l) { return l.annee ? new Date().getFullYear() - l.annee : null; }
   // Fiche du cockpit <-> joueur LNV : lien posé au « Suivre », sinon même nom (et même prénom, ou nom unique dans la base)
   function lnvDe(j) {
@@ -3968,10 +3970,179 @@
     var exact = memes.filter(function (l) { return sansAccent(l.prenom).split(" ").indexOf(prenom) >= 0 || sansAccent(l.prenom).indexOf(prenom) >= 0; });
     return exact.length === 1 ? exact[0] : memes.length === 1 ? memes[0] : null;
   }
+  // Profil de jeu calculé dans le cockpit (6 décembre 2026 : « toutes les statistiques », un radar propre
+  // au libéro et à chaque poste). Chaque ligue publie des chiffres différents : ils sont d'abord ramenés à une même forme
+  // (statsLnv), une valeur inconnue restant vide (null) et jamais à 0. Chaque caractéristique est ensuite classée parmi les
+  // joueurs du même poste et de la même ligue : 95 = le meilleur, 50 = le moins bon. Un taux n'est calculé qu'au-delà d'un
+  // volume minimum (pas de 100 % sur 3 ballons).
+  function nbLnv(v) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") return isFinite(v) ? v : null;
+    var t = String(v).replace(/\s/g, "").replace("%", "").replace(",", ".");
+    if (!t || t === "-") return null;
+    var n = parseFloat(t); return isNaN(n) ? null : n;
+  }
+  function sourceStatsLnv(l) {
+    var d = l.detail || {};
+    if (d.cle_ncaa || d.source === "ncaa.com") return "ncaa";
+    if (d.code_lega) return "lega";
+    if (d.id_pls) return "pls";
+    if (Object.keys(d).some(function (k) { return k.indexOf(" / ") > 0; })) return "vbl";
+    return "base";
+  }
+  var SOURCES_STATS = { ncaa: "NCAA (ncaa.com)", lega: "Lega Volley", pls: "PlusLiga", vbl: "Volleyball Bundesliga", base: "feuilles de match (Data Project)" };
+  function statsLnv(l) {
+    if (l._sn) return l._sn;
+    var s = l.stats || {}, d = l.detail || {}, src = sourceStatsLnv(l), o = { source: src };
+    var champs = ["m", "s", "pts", "att", "attWin", "attErr", "attBlk", "srv", "ace", "srvErr", "rec", "recPos", "recPerf", "recErr", "recNeg", "blk", "blkTouch", "dig", "ast", "bp", "bilan", "fautes"];
+    champs.forEach(function (k) { o[k] = null; });
+    if (src === "base") {
+      ["m", "s", "pts", "att", "attWin", "attErr", "attBlk", "srv", "ace", "srvErr", "rec", "recPos", "recPerf", "recErr", "blk"].forEach(function (k) { o[k] = s[k] == null ? null : +s[k] || 0; });
+    } else if (src === "lega") {
+      o.m = nbLnv(d.matchs); o.s = nbLnv(d.sets); o.pts = nbLnv(d.points); o.att = nbLnv(d.att); o.attWin = nbLnv(d.attWin); o.attErr = nbLnv(d.attErr);
+      o.attBlk = nbLnv(d.attBlk); o.srv = nbLnv(d.srv); o.ace = nbLnv(d.ace); o.srvErr = nbLnv(d.srvErr); o.rec = nbLnv(d.rec); o.recPerf = nbLnv(d.recPerf);
+      o.recErr = nbLnv(d.recErr); o.recNeg = nbLnv(d.recNeg); o.blk = nbLnv(d.blk); o.bp = nbLnv(d.bp); o.recEff = nbLnv(d.recEff);
+      // La Lega laisse vide ce qui vaut 0 pour un joueur qui a joué : un libéro n'a ni attaque ni service
+      if (o.s) ["pts", "att", "attWin", "attErr", "attBlk", "srv", "ace", "srvErr", "rec", "recPerf", "recErr", "recNeg", "blk", "bp"].forEach(function (k) { if (o[k] == null) o[k] = 0; });
+    } else if (src === "pls") {
+      var pc = function (v) { var n = nbLnv(v); return n == null ? null : n / 100; };
+      o.m = nbLnv(d.matchs); o.s = nbLnv(d.sets); o.pts = nbLnv(d.points); o.att = nbLnv(d.attaque); o.attWin = nbLnv(d.attaque_points);
+      o.attErr = nbLnv(d.attaque_fautes); o.attBlk = nbLnv(d.attaque_contrees); o.srv = nbLnv(d.service); o.ace = nbLnv(d.aces); o.srvErr = nbLnv(d.service_fautes);
+      o.rec = nbLnv(d.reception); o.recErr = nbLnv(d.reception_fautes); o.blk = nbLnv(d.contres); o.blkTouch = nbLnv(d.contres_touches);
+      o.dig = nbLnv(d.defenses); o.ast = nbLnv(d.passes_decisives); o.bp = nbLnv(d.bp); o.bilan = nbLnv(d.bilan);
+      if (o.rec != null && pc(d.reception_positive) != null) o.recPos = Math.round(o.rec * pc(d.reception_positive));
+      if (o.rec != null && pc(d.reception_parfaite) != null) o.recPerf = Math.round(o.rec * pc(d.reception_parfaite));
+    } else if (src === "vbl") {
+      // Bundesliga : une liste par geste ; un joueur absent d'une liste n'y est pas classé (inconnu, pas zéro)
+      var cherche = function (cle) { var v = null; Object.keys(d).forEach(function (c) { var x = d[c]; if (x && typeof x === "object" && x[cle] != null && v == null) v = nbLnv(x[cle]); }); return v; };
+      o.s = cherche("Anzahl Sätze"); o.m = cherche("Anzahl Spiele"); o.pts = cherche("Punkte gesamt"); o.fautes = cherche("Fehler gesamt");
+      o.att = cherche("Angriffe"); o.attWin = cherche("Angriffspunkte"); o.attErr = cherche("Angriffsfehler");
+      o.srv = cherche("Aufschläge"); o.ace = cherche("Aufschlagpunkte"); o.srvErr = cherche("Aufschlagfehler");
+      o.rec = cherche("Annahmen"); o.recPos = cherche("perfekte u. gute Annahmen"); o.recPerf = cherche("perfekte Annahmen"); o.recErr = cherche("Annahmefehler");
+      o.blk = cherche("Blockpunkte");
+      if (o.recPos == null && o.recPerf != null && cherche("gute Annahmen") != null) o.recPos = o.recPerf + cherche("gute Annahmen");
+      if (o.s == null && s.s) o.s = +s.s;
+      if (o.m == null && s.m) o.m = +s.m;
+    } else if (src === "ncaa") {
+      var cat = function (c, k) { return d[c] && d[c][k] != null ? nbLnv(d[c][k]) : null; };
+      ["points", "kills", "attaques", "efficacite", "aces", "contres", "defense", "passes"].forEach(function (c) { if (o.s == null) o.s = cat(c, "S"); });
+      if (o.s == null && s.s) o.s = +s.s;
+      o.att = cat("efficacite", "Total Attacks"); if (o.att == null) o.att = cat("attaques", "Total Attacks");
+      o.attWin = cat("efficacite", "Kills"); if (o.attWin == null) o.attWin = cat("kills", "Kills"); if (o.attWin == null) o.attWin = cat("attaques", "Kills"); if (o.attWin == null) o.attWin = cat("points", "Kills");
+      o.attErr = cat("efficacite", "Errors"); if (o.attErr == null) o.attErr = cat("attaques", "Errors");
+      o.ace = cat("aces", "Aces"); if (o.ace == null) o.ace = cat("points", "Aces");
+      var solo = cat("contres", "Block Solos"), assist = cat("contres", "Block Assists");
+      if (solo == null) { solo = cat("points", "Block Solos"); assist = cat("points", "Block Assists"); }
+      // Points de contre NCAA : contre seul = 1, contre à plusieurs = 0,5 (règle officielle de la NCAA)
+      if (solo != null || assist != null) o.blk = (solo || 0) + (assist || 0) / 2;
+      o.dig = cat("defense", "Digs"); o.ast = cat("passes", "Assists");
+      var pps = cat("points", "Per Set");
+      if (pps != null && o.s) o.pts = Math.round(pps * o.s * 10) / 10;
+      else if (o.attWin != null && o.ace != null && o.blk != null) o.pts = o.attWin + o.ace + o.blk;
+    }
+    l._sn = o; return o;
+  }
+  var MESURES_LNV = {
+    tdj: function (o) { return o.s || null; },
+    attEff: function (o) { return o.att >= 15 && o.attWin != null ? (o.attWin - (o.attErr || 0) - (o.attBlk || 0)) / o.att : null; },
+    attPct: function (o) { return o.att >= 15 && o.attWin != null ? o.attWin / o.att : null; },
+    attVol: function (o) { return o.s >= 3 && o.attWin != null ? o.attWin / o.s : null; },
+    ace: function (o) { return o.s >= 3 && o.ace != null ? o.ace / o.s : null; },
+    srvSur: function (o) { return o.srv >= 15 && o.srvErr != null ? -o.srvErr / o.srv : null; },
+    blk: function (o) { return o.s >= 3 && o.blk != null ? o.blk / o.s : null; },
+    pps: function (o) { return o.s >= 3 && o.pts != null ? o.pts / o.s : null; },
+    recQual: function (o) {
+      if (!(o.rec >= 15)) return null;
+      if (o.recPos != null) return o.recPos / o.rec;
+      if (o.recEff != null) return o.recEff;                        // Lega : efficacité de réception publiée
+      if (o.recPerf != null) return (o.recPerf - (o.recErr || 0) - (o.recNeg || 0) / 2) / o.rec;
+      return null;
+    },
+    recPerf: function (o) { return o.rec >= 15 && o.recPerf != null ? o.recPerf / o.rec : null; },
+    recSur: function (o) { return o.rec >= 15 && o.recErr != null ? -o.recErr / o.rec : null; },
+    recVol: function (o) { return o.s >= 3 && o.rec != null ? o.rec / o.s : null; },
+    dig: function (o) { return o.s >= 3 && o.dig != null ? o.dig / o.s : null; },
+    ast: function (o) { return o.s >= 3 && o.ast != null ? o.ast / o.s : null; }
+  };
+  var SERVICE = { cle: "ser", nom: "Service", m: [["ace", 0.65], ["srvSur", 0.35]], aide: "Aces par set, et peu de fautes au service" };
+  var ATTAQUE = { cle: "att", nom: "Attaque", m: [["attEff", 0.6], ["attPct", 0.4]], aide: "Efficacité (points − fautes − contrées) / attaques, et réussite" };
+  var CONTRE = { cle: "con", nom: "Contre", m: [["blk", 1]], aide: "Points de contre par set" };
+  var POINTS = { cle: "pts", nom: "Points / set", m: [["pps", 1]], aide: "Points marqués par set" };
+  var TDJ = { cle: "tdj", nom: "Temps de jeu", m: [["tdj", 1]], aide: "Sets joués cette saison" };
+  var DEFENSE = { cle: "def", nom: "Défense", m: [["dig", 1]], aide: "Défenses par set (publié en Pologne et aux États-Unis)" };
+  var VOLUME = { cle: "vol", nom: "Volume d'attaque", m: [["attVol", 1]], aide: "Points d'attaque par set" };
+  var RECEPTION = { cle: "rec", nom: "Réception", m: [["recQual", 0.6], ["recSur", 0.4]], aide: "Réceptions positives, et peu de fautes" };
+  // Axes et poids de la note générale, poste par poste
+  var PROFILS_LNV = {
+    libero: [{ cle: "rec", nom: "Réception +", m: [["recQual", 1]], aide: "Part de réceptions positives (parfaites ou bonnes)", p: 0.3 },
+      { cle: "parf", nom: "Réception parfaite", m: [["recPerf", 1]], aide: "Part de réceptions parfaites", p: 0.15 },
+      { cle: "sur", nom: "Sûreté", m: [["recSur", 1]], aide: "Peu de fautes de réception (ace subi)", p: 0.2 },
+      { cle: "rvol", nom: "Volume de réception", m: [["recVol", 1]], aide: "Réceptions par set : la part du terrain qu'il couvre", p: 0.1 },
+      Object.assign({}, DEFENSE, { p: 0.15 }), Object.assign({}, TDJ, { p: 0.1 })],
+    passeur: [{ cle: "pas", nom: "Distribution", m: [["ast", 1]], aide: "Passes décisives par set (publié en Pologne et aux États-Unis)", p: 0.3 },
+      Object.assign({}, SERVICE, { p: 0.2 }), Object.assign({}, CONTRE, { p: 0.2 }), Object.assign({}, DEFENSE, { p: 0.1 }),
+      Object.assign({}, ATTAQUE, { p: 0.05 }), Object.assign({}, TDJ, { p: 0.15 })],
+    central: [Object.assign({}, ATTAQUE, { p: 0.25 }), Object.assign({}, CONTRE, { p: 0.3 }), Object.assign({}, SERVICE, { p: 0.15 }),
+      Object.assign({}, VOLUME, { p: 0.1 }), Object.assign({}, POINTS, { p: 0.1 }), Object.assign({}, TDJ, { p: 0.1 })],
+    pointu: [Object.assign({}, ATTAQUE, { p: 0.3 }), Object.assign({}, VOLUME, { p: 0.15 }), Object.assign({}, SERVICE, { p: 0.15 }),
+      Object.assign({}, CONTRE, { p: 0.1 }), Object.assign({}, POINTS, { p: 0.2 }), Object.assign({}, TDJ, { p: 0.1 })],
+    "receptionneur-attaquant": [Object.assign({}, ATTAQUE, { p: 0.25 }), Object.assign({}, RECEPTION, { p: 0.25 }), Object.assign({}, SERVICE, { p: 0.15 }),
+      Object.assign({}, CONTRE, { p: 0.08 }), Object.assign({}, DEFENSE, { p: 0.07 }), Object.assign({}, POINTS, { p: 0.1 }), Object.assign({}, TDJ, { p: 0.1 })],
+    // États-Unis : « Attaquant » (poste estimé, la NCAA ne publie pas la réception)
+    attaquant: [Object.assign({}, ATTAQUE, { p: 0.3 }), Object.assign({}, VOLUME, { p: 0.15 }), Object.assign({}, SERVICE, { p: 0.15 }),
+      Object.assign({}, CONTRE, { p: 0.1 }), Object.assign({}, DEFENSE, { p: 0.1 }), Object.assign({}, POINTS, { p: 0.1 }), Object.assign({}, TDJ, { p: 0.1 })]
+  };
+  var TOUS_AXES_LNV = [];
+  Object.keys(PROFILS_LNV).forEach(function (k) { PROFILS_LNV[k].forEach(function (x) { if (!TOUS_AXES_LNV.some(function (y) { return y.cle === x.cle; })) TOUS_AXES_LNV.push(x); }); });
+  function profilIdLnv(l) { return l.poste === "Attaquant" ? "attaquant" : posteIdLnv(l.poste) || "attaquant"; }
+  function axesLnv(l) { return PROFILS_LNV[profilIdLnv(l)]; }
+  // Rang 0 (le moins bon) à 1 (le meilleur) dans un groupe ; ex aequo = même rang
+  function rangsLnv(liste, val) {
+    var v = liste.map(function (x) { return [x, val(x)]; }).filter(function (x) { return x[1] != null && isFinite(x[1]); });
+    var r = new Map(); if (v.length < 3) return r;
+    var tri = v.map(function (x) { return x[1]; }).sort(function (a, b) { return a - b; }), n = tri.length;
+    v.forEach(function (x) {
+      var bas = 0, eg = 0; for (var i = 0; i < n; i++) { if (tri[i] < x[1]) bas++; else if (tri[i] === x[1]) eg++; }
+      r.set(x[0], (bas + (eg - 1) / 2) / (n - 1));
+    });
+    return r;
+  }
+  function profilerBaseLnv(joueurs) {
+    var groupes = {};
+    joueurs.forEach(function (l) {
+      l._sn = null; statsLnv(l);
+      if (!l.notesAppli) l.notesAppli = l.notes || {};
+      var k = (l.ligue || champLnv(l)) + "|" + profilIdLnv(l); (groupes[k] = groupes[k] || []).push(l);
+    });
+    Object.keys(groupes).forEach(function (k) {
+      var g = groupes[k], axes = PROFILS_LNV[profilIdLnv(g[0])], scores = new Map();
+      var rangMesure = {};
+      Object.keys(MESURES_LNV).forEach(function (m) { rangMesure[m] = rangsLnv(g, function (l) { return MESURES_LNV[m](l._sn); }); });
+      g.forEach(function (l) { l.notes = { gen: null }; scores.set(l, {}); });
+      axes.forEach(function (ax) {
+        // Score de l'axe = moyenne pondérée des rangs des mesures connues, puis classé à son tour
+        var brut = new Map();
+        g.forEach(function (l) {
+          var t = 0, p = 0; ax.m.forEach(function (x) { var r = rangMesure[x[0]].get(l); if (r != null) { t += r * x[1]; p += x[1]; } });
+          if (p) brut.set(l, t / p);
+        });
+        var r = rangsLnv(g, function (l) { return brut.has(l) ? brut.get(l) : null; });
+        g.forEach(function (l) { if (r.has(l)) { l.notes[ax.cle] = Math.round(50 + 45 * r.get(l)); scores.get(l)[ax.cle] = r.get(l); } else l.notes[ax.cle] = null; });
+      });
+      // Note générale : au moins deux gestes connus en plus du temps de jeu
+      var gen = rangsLnv(g, function (l) {
+        var sc = scores.get(l), t = 0, p = 0, gestes = 0;
+        axes.forEach(function (ax) { if (sc[ax.cle] != null) { t += sc[ax.cle] * ax.p; p += ax.p; if (ax.cle !== "tdj") gestes++; } });
+        return gestes >= 2 && p ? t / p : null;
+      });
+      g.forEach(function (l) { if (gen.has(l)) l.notes.gen = Math.round(50 + 45 * gen.get(l)); });
+    });
+  }
   function chiffresLnv(l) {
-    var s = (l && l.stats) || {}, pc = function (a, b) { return b ? Math.round(a / b * 100) : null; };
-    return { m: s.m || 0, s: s.s || 0, pts: s.pts || 0, pps: s.s ? Math.round(s.pts / s.s * 10) / 10 : null,
-      att: pc(s.attWin || 0, s.att), rec: pc(s.recPos || 0, s.rec), ace: s.ace || 0, blk: s.blk || 0, note: (l && l.notes && l.notes.gen) || null };
+    var o = statsLnv(l), pc = function (a, b) { return a != null && b ? Math.round(a / b * 100) : null; };
+    return { m: o.m, s: o.s || 0, pts: o.pts, pps: o.s && o.pts != null ? Math.round(o.pts / o.s * 10) / 10 : null,
+      att: o.att >= 5 ? pc(o.attWin, o.att) : null, rec: o.rec >= 5 ? pc(o.recPos, o.rec) : null, ace: o.ace, blk: o.blk, dig: o.dig, ast: o.ast,
+      note: (l && l.notes && l.notes.gen) || null };
   }
   // Valeur estimée (6 décembre 2026) : linéaire sur la note LNV, entre deux bornes réglables par le club (reglages.grille_valeur)
   function grilleValeur(a) { var g = reglages(a).grille_valeur || {}; return { min: +g.min || 800, max: +g.max || 3500, reglee: !!(g.min && g.max) }; }
@@ -3983,7 +4154,7 @@
   function blocStatsLnv(l) {
     var c = chiffresLnv(l), case_ = function (lib, v, aide) { return el("div", { class: "lnv-case", title: aide || null }, [el("span", { text: lib }), el("b", { text: v == null ? "—" : String(v) })]); };
     return el("section", { class: "fp-section lnv-stats" }, [
-      el("h4", { class: "fp-titre" }, ["Saison en cours · LNV", el("small", { text: " " + equipeLnv(l) + " · n° " + l.numero + (l.maj_le ? " · mis à jour " + quand(new Date(l.maj_le)) : "") })]),
+      el("h4", { class: "fp-titre" }, ["Saison en cours", el("small", { text: " " + equipeLnv(l) + " · n° " + l.numero + (l.maj_le ? " · mis à jour " + quand(new Date(l.maj_le)) : "") })]),
       el("div", { class: "lnv-grille" }, [case_("Matchs", c.m), case_("Sets", c.s), case_("Points", c.pts), case_("Pts / set", c.pps),
         case_("Attaque", c.att == null ? null : c.att + " %", "Attaques gagnantes / attaques"), case_("Réception +", c.rec == null ? null : c.rec + " %", "Réceptions positives / réceptions"),
         case_("Aces", c.ace), case_("Contres", c.blk), case_("Note LNV", c.note, "Note de la carte de l'appli du club, de 50 à 95")])
@@ -3995,59 +4166,63 @@
   // Toile d'araignée (6 décembre 2026, demande d'Antonin, façon Football Manager) : les 6 notes du joueur (calculées sur
   // ses vraies statistiques LNV) face à la moyenne des joueurs du même poste ; une note absente (pas assez de jeu) reste vide.
   function radarLnv(l, autre) {
-    var poste = posteIdLnv(l.poste);
-    var pairs = (baseLnv.joueurs || []).filter(function (x) { return posteIdLnv(x.poste) === poste && champLnv(x) === champLnv(l) && x.notes && x.notes.gen; });
+    var poste = posteIdLnv(l.poste), AX = axesLnv(l).map(function (x) { return [x.cle, x.nom, x.aide]; });
+    var pairs = (baseLnv.joueurs || []).filter(function (x) { return profilIdLnv(x) === profilIdLnv(l) && champLnv(x) === champLnv(l) && x.notes && x.notes.gen; });
     var moy = {};
-    NOTES_LNV.forEach(function (n) {
+    AX.forEach(function (n) {
       var v = pairs.map(function (x) { return x.notes[n[0]]; }).filter(function (v) { return v != null; });
       moy[n[0]] = v.length ? Math.round(v.reduce(function (a, b) { return a + b; }, 0) / v.length) : null;
     });
     var notesJ = l.notes || {}, vide = function (k) { return notesJ[k] == null; };
-    var NS = "http://www.w3.org/2000/svg", T = 340, C = T / 2, R = 118, n = NOTES_LNV.length;
+    var NS = "http://www.w3.org/2000/svg", T = 340, C = T / 2, R = 118, n = AX.length;
     var svg = function (tag, at) { var e = document.createElementNS(NS, tag); Object.keys(at || {}).forEach(function (k) { e.setAttribute(k, at[k]); }); return e; };
     var pt = function (i, v) { var ang = -Math.PI / 2 + i * 2 * Math.PI / n, r = R * Math.max(0, Math.min(1, (v - 40) / 60)); return [C + r * Math.cos(ang), C + r * Math.sin(ang)]; };
     var racine = svg("svg", { viewBox: "0 0 " + T + " " + T, class: "radar", role: "img", "aria-label": "Notes de " + nomLnv(l) + " comparées aux joueurs de sa ligue" });
     [55, 70, 85, 100].forEach(function (v) {
-      racine.appendChild(svg("polygon", { class: "radar-grille", points: NOTES_LNV.map(function (x, i) { return pt(i, v).join(","); }).join(" ") }));
+      racine.appendChild(svg("polygon", { class: "radar-grille", points: AX.map(function (x, i) { return pt(i, v).join(","); }).join(" ") }));
     });
-    NOTES_LNV.forEach(function (x, i) { var e = pt(i, 100); racine.appendChild(svg("line", { class: "radar-axe" + (vide(x[0]) ? " vide" : ""), x1: C, y1: C, x2: e[0], y2: e[1] })); });
+    AX.forEach(function (x, i) { var e = pt(i, 100); racine.appendChild(svg("line", { class: "radar-axe" + (vide(x[0]) ? " vide" : ""), x1: C, y1: C, x2: e[0], y2: e[1] })); });
     // Seuls les axes notés pour ce joueur forment la toile : une note absente n'est pas un zéro
-    var axes = NOTES_LNV.map(function (x, i) { return i; }).filter(function (i) { return !vide(NOTES_LNV[i][0]); });
+    var axes = AX.map(function (x, i) { return i; }).filter(function (i) { return !vide(AX[i][0]); });
     var forme = function (vals, cls) {
-      var ok = NOTES_LNV.map(function (x, i) { return i; }).filter(function (i) { return vals[NOTES_LNV[i][0]] != null; });
-      if (ok.length >= 2) racine.appendChild(svg(ok.length >= 3 ? "polygon" : "polyline", { class: cls, points: ok.map(function (i) { return pt(i, vals[NOTES_LNV[i][0]]).join(","); }).join(" ") }));
+      var ok = AX.map(function (x, i) { return i; }).filter(function (i) { return vals[AX[i][0]] != null; });
+      if (ok.length >= 2) racine.appendChild(svg(ok.length >= 3 ? "polygon" : "polyline", { class: cls, points: ok.map(function (i) { return pt(i, vals[AX[i][0]]).join(","); }).join(" ") }));
     };
     if (!autre) forme(moy, "radar-moyenne");
     if (autre) forme(autre.notes || {}, "radar-autre");
     forme(notesJ, "radar-joueur");
-    axes.forEach(function (i) { var q = pt(i, notesJ[NOTES_LNV[i][0]]); racine.appendChild(svg("circle", { class: "radar-point", cx: q[0], cy: q[1], r: 3.5 })); });
+    axes.forEach(function (i) { var q = pt(i, notesJ[AX[i][0]]); racine.appendChild(svg("circle", { class: "radar-point", cx: q[0], cy: q[1], r: 3.5 })); });
     // Étiquettes : note du joueur (vert, en couleur si au-dessus), puis moyenne du poste (bleu) ou joueur comparé (orange)
-    var etiquettes = el("div", { class: "radar-etiquettes" }, NOTES_LNV.map(function (x, i) {
+    var etiquettes = el("div", { class: "radar-etiquettes" }, AX.map(function (x, i) {
       var ang = -Math.PI / 2 + i * 2 * Math.PI / n, v = notesJ[x[0]], m = autre ? (autre.notes || {})[x[0]] : moy[x[0]];
       var gauche = 50 + 46 * Math.cos(ang), haut = 50 + 46 * Math.sin(ang);
-      return el("span", { class: "radar-lib" + (v == null ? " vide" : ""), style: "left:" + gauche + "%;top:" + haut + "%", title: v == null ? "Pas noté pour ce poste" : null }, [
+      return el("span", { class: "radar-lib" + (v == null ? " vide" : ""), style: "left:" + gauche + "%;top:" + haut + "%", title: v == null ? "Pas mesuré : la ligue ne le publie pas, ou pas assez de jeu" : x[2] }, [
         el("b", { class: "rj" + (v != null && m != null && v > m ? " mieux" : ""), text: v == null ? "—" : String(v) }),
         el("i", { class: (autre ? "ra" : "rm") + (v != null && m != null && m > v ? " mieux" : ""), text: m == null ? "—" : String(m) }), el("span", { text: x[1] })]);
     }));
-    var p = POSTES.filter(function (x) { return x.id === poste; })[0];
+    var p = POSTES.filter(function (x) { return x.id === poste; })[0], src = statsLnv(l).source;
     return el("div", { class: "radar-cadre" }, [el("div", { class: "radar-zone" }, [racine, etiquettes]),
       el("p", { class: "radar-legende" }, [el("span", { class: "rj-l", text: nomLnv(l) }),
         autre ? el("span", { class: "ra-l", text: nomLnv(autre) + " (" + equipeLnv(autre) + ")" })
           : el("span", { class: "rm-l", text: "Moyenne des " + (p ? p.nom.toLowerCase() + "s" : "joueurs") + " de sa ligue (" + pairs.length + ")" })]),
       el("p", { class: "radar-note", text: "Notes de 50 à 95 comparées aux joueurs de sa ligue (" + champLnv(l) + ") : 95 = le meilleur de la ligue. Ne pas comparer deux ligues sur cette échelle." +
-        (/^US/.test(l.ligue || "") ? " Aux États-Unis, la réception vient des défenses (la NCAA ne publie pas la réception)." : "") })]);
+        (src === "ncaa" ? " La NCAA ne publie ni la réception ni les matchs joués ; un joueur absent d'un classement NCAA n'y est pas mesuré." : "") +
+        (src === "vbl" ? " La Bundesliga ne publie que les meilleurs de chaque geste : un geste absent n'est pas mesuré." : "") +
+        (src === "base" && (profilIdLnv(l) === "passeur") ? " La passe n'est pas publiée par cette ligue : le passeur est jugé sur le service, le contre et le temps de jeu." : "") +
+        (src === "base" && (profilIdLnv(l) === "libero") ? " La défense n'est pas publiée par cette ligue." : "") })]);
   }
   function modaleLnv(a, l, suivi, suivre) {
-    var s = l.stats || {}, c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
+    var s = statsLnv(l), c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
     var fermer = function () { S.lnvOuvert = null; S.lnvCompare = null; dessiner(); };
-    var pc = function (x, y) { return y ? Math.round(x / y * 100) + " %" : "—"; };
+    var pc = function (x, y) { return x != null && y ? Math.round(x / y * 100) + " %" : "—"; };
+    var n0 = function (x) { return x == null ? "—" : fmtN.format(Math.round(x * 10) / 10); };
     var det = l.detail || {}, taille = +(det.taille || 0);
-    var parSet = function (x) { return s.s ? (Math.round(x / s.s * 100) / 100).toLocaleString("fr-FR") : "—"; };
+    var parSet = function (x) { return s.s && x != null ? (Math.round(x / s.s * 100) / 100).toLocaleString("fr-FR") : "—"; };
     var bloc = function (titre, lignes) {
       return el("div", { class: "lm-bloc" }, [el("h4", { text: titre }), el("dl", {}, lignes.map(function (x) { return el("div", {}, [el("dt", { text: x[0] }), el("dd", { text: x[1] == null ? "—" : String(x[1]) })]); }))]);
     };
     // Rang parmi les joueurs du même poste de la division (note de la carte)
-    var memePoste = baseLnv.joueurs.filter(function (x) { return posteIdLnv(x.poste) === posteIdLnv(l.poste) && champLnv(x) === champLnv(l) && x.notes && x.notes.gen; })
+    var memePoste = baseLnv.joueurs.filter(function (x) { return profilIdLnv(x) === profilIdLnv(l) && champLnv(x) === champLnv(l) && x.notes && x.notes.gen; })
       .sort(function (x, y) { return y.notes.gen - x.notes.gen; });
     var rang = memePoste.indexOf(l) + 1;
     var recherche = encodeURIComponent(nom + " volley");
@@ -4076,21 +4251,26 @@
         rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
       el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
     ]);
-    var notes = el("div", { class: "lm-notes" }, NOTES_LNV.map(function (x) {
-      var v = l.notes && l.notes[x[0]];
-      return el("div", { class: "lm-jauge" }, [el("span", { text: x[1] }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
+    var notes = el("div", { class: "lm-notes" }, axesLnv(l).map(function (ax) {
+      var v = l.notes && l.notes[ax.cle];
+      return el("div", { class: "lm-jauge", title: ax.aide }, [el("span", { text: ax.nom }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
     }));
-    var stats = el("div", { class: "lm-blocs" }, [
-      bloc("Saison", [["Matchs", s.m || 0], ["Sets joués", s.s || 0], ["Points", s.pts || 0], ["Points par set", parSet(s.pts || 0)]]),
-      bloc("Attaque", [["Attaques", s.att || 0], ["Gagnantes", s.attWin || 0], ["Fautes", s.attErr || 0], ["Contrées", s.attBlk || 0],
-        ["Réussite", pc(s.attWin || 0, s.att)], ["Efficacité", s.att ? Math.round(((s.attWin || 0) - (s.attErr || 0) - (s.attBlk || 0)) / s.att * 100) + " %" : "—"]]),
-      bloc("Réception", [["Réceptions", s.rec || 0], ["Positives", pc(s.recPos || 0, s.rec)], ["Parfaites", pc(s.recPerf || 0, s.rec)], ["Fautes", s.recErr || 0]]),
-      bloc("Service", [["Services", s.srv || 0], ["Aces", s.ace || 0], ["Fautes", s.srvErr || 0], ["Aces par set", parSet(s.ace || 0)]]),
-      bloc("Contre", [["Points de contre", s.blk || 0], ["Contres par set", parSet(s.blk || 0)]])
-    ]);
+    var eff = function (g, f, b, t) { return g != null && t >= 1 ? Math.round((g - (f || 0) - (b || 0)) / t * 100) + " %" : "—"; };
+    var blocs = [
+      bloc("Saison", [["Matchs", n0(s.m)], ["Sets joués", n0(s.s)], ["Points", n0(s.pts)], ["Points par set", parSet(s.pts)]].concat(s.bp != null ? [["Points sur son service", n0(s.bp)]] : []).concat(s.bilan != null ? [["Bilan (points − fautes)", n0(s.bilan)]] : []).concat(s.fautes != null ? [["Fautes (toutes)", n0(s.fautes)]] : [])),
+      bloc("Attaque", [["Attaques", n0(s.att)], ["Points d'attaque", n0(s.attWin)], ["Fautes", n0(s.attErr)], ["Contrées", n0(s.attBlk)],
+        ["Réussite", pc(s.attWin, s.att)], ["Efficacité", eff(s.attWin, s.attErr, s.attBlk, s.att)], ["Points d'attaque par set", parSet(s.attWin)]]),
+      bloc("Réception", [["Réceptions", n0(s.rec)], ["Positives", pc(s.recPos, s.rec)], ["Parfaites", pc(s.recPerf, s.rec)], ["Négatives", pc(s.recNeg, s.rec)], ["Fautes", n0(s.recErr)],
+        ["Fautes (%)", pc(s.recErr, s.rec)], ["Efficacité", s.recEff != null ? Math.round(s.recEff * 100) + " %" : s.recPerf != null && s.rec ? eff(s.recPerf, s.recErr, null, s.rec) : "—"], ["Réceptions par set", parSet(s.rec)]]),
+      bloc("Service", [["Services", n0(s.srv)], ["Aces", n0(s.ace)], ["Fautes", n0(s.srvErr)], ["Fautes (%)", pc(s.srvErr, s.srv)], ["Aces par set", parSet(s.ace)]]),
+      bloc("Contre", [["Points de contre", n0(s.blk)], ["Contres par set", parSet(s.blk)]].concat(s.blkTouch != null ? [["Ballons touchés au contre", n0(s.blkTouch)]] : [])),
+      bloc("Défense", [["Défenses", n0(s.dig)], ["Défenses par set", parSet(s.dig)]]),
+      bloc("Passe", [["Passes décisives", n0(s.ast)], ["Passes décisives par set", parSet(s.ast)]])
+    ];
+    var stats = el("div", { class: "lm-blocs" }, blocs);
     // Comparaison : un autre joueur de la même ligue (même poste en tête de liste), superposé sur le radar
     var memeLigue = baseLnv.joueurs.filter(function (x) { return x !== l && champLnv(x) === champLnv(l) && aJoue(x); })
-      .sort(function (x, y) { return (posteIdLnv(y.poste) === posteIdLnv(l.poste)) - (posteIdLnv(x.poste) === posteIdLnv(l.poste)) || y.notes.gen - x.notes.gen; });
+      .sort(function (x, y) { return (profilIdLnv(y) === profilIdLnv(l)) - (profilIdLnv(x) === profilIdLnv(l)) || y.notes.gen - x.notes.gen; });
     var autre = S.lnvCompare ? memeLigue.filter(function (x) { return (x.equipe + "-" + x.numero) === S.lnvCompare; })[0] || null : null;
     var choixComp = el("select", { class: "rc-tri", "aria-label": "Comparer avec un joueur de la même ligue" }, [el("option", { value: "", text: "Comparer avec un joueur de sa ligue…" })]
       .concat(memeLigue.slice(0, 300).map(function (x) {
@@ -4101,16 +4281,21 @@
     var comparer = el("div", { class: "lm-comparer" }, [choixComp, autre ? el("button", { type: "button", class: "btn-contour petit", text: "Retirer la comparaison", onclick: function () { S.lnvCompare = null; dessiner(); } }) : null]);
     // Détail brut de la source (Bundesliga, Lega Volley, NCAA, PlusLiga), replié
     var detailSource = l.detail ? el("details", { class: "lm-source" }, [el("summary", { text: "Détail de la source" }),
-      el("dl", {}, Object.keys(l.detail).filter(function (k) { var v = l.detail[k]; return v !== "" && v != null; }).map(function (k) {
-        var v = l.detail[k];
-        return el("div", {}, [el("dt", { text: k }), el("dd", { text: typeof v === "object" ? JSON.stringify(v) : String(v) })]);
-      }))]) : null;
+      el("dl", {}, (function () {
+        var plat = [];
+        Object.keys(l.detail).forEach(function (k) {
+          var v = l.detail[k]; if (v === "" || v == null) return;
+          if (typeof v === "object" && !Array.isArray(v)) Object.keys(v).forEach(function (k2) { if (v[k2] !== "" && v[k2] != null) plat.push([k + " · " + k2, v[k2]]); });
+          else plat.push([k, v]);
+        });
+        return plat.map(function (x) { return el("div", {}, [el("dt", { text: x[0] }), el("dd", { text: typeof x[1] === "object" ? JSON.stringify(x[1]) : String(x[1]) })]); });
+      })())]) : null;
     var boite = el("div", { class: "lm", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [tete,
       el("div", { class: "lm-corps" }, [
         el("h3", { class: "fp-titre", text: "Profil de jeu" }), comparer, el("div", { class: "lm-profil" }, [radarLnv(l, autre), notes]),
-        el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), aJoue(l) ? stats : el("p", { class: "lnv-intro", text: "Pas encore joué cette saison." }),
+        el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), s.s ? stats : el("p", { class: "lnv-intro", text: "Pas encore joué cette saison." }),
         detailSource,
-        el("p", { class: "lnv-intro", text: "Source : " + champLnv(l) + ", reprise par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux de sa ligue qui ont assez joué, de 50 à 95." })
+        el("p", { class: "lnv-intro", text: "Source : " + champLnv(l) + " (" + SOURCES_STATS[s.source] + "), reprise par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux du même poste de sa ligue, de 50 à 95 ; un taux n'est compté qu'à partir de 15 ballons. « — » : chiffre non publié par la ligue." })
       ])
     ]);
     return el("div", { class: "lm-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), boite]);
@@ -4148,9 +4333,10 @@
         && dansChamp(l) && (!nat || l.nationalite === nat) && dansAge(l) && dansTranche(l)
         && (!q || sansAccent([l.prenom, l.nom, equipeLnv(l), l.nationalite].join(" ")).indexOf(q) >= 0);
     });
-    var cle = { note: function (l) { return chiffresLnv(l).note || 0; }, points: function (l) { return chiffresLnv(l).pts; }, pps: function (l) { return chiffresLnv(l).pps || 0; },
-      attaque: function (l) { return (l.stats || {}).att >= 12 ? chiffresLnv(l).att : -1; }, reception: function (l) { return (l.stats || {}).rec >= 10 ? chiffresLnv(l).rec : -1; },
-      aces: function (l) { return chiffresLnv(l).ace; }, valeur: function (l) { return valeurLnv(l, a) || 0; }, contres: function (l) { return chiffresLnv(l).blk; }, age: function (l) { return -(ageLnv(l) || 99); },
+    var cle = { note: function (l) { return chiffresLnv(l).note || 0; }, points: function (l) { return chiffresLnv(l).pts || 0; }, pps: function (l) { return chiffresLnv(l).pps || 0; },
+      attaque: function (l) { return statsLnv(l).att >= 15 ? chiffresLnv(l).att : -1; }, reception: function (l) { return statsLnv(l).rec >= 15 && chiffresLnv(l).rec != null ? chiffresLnv(l).rec : -1; },
+      aces: function (l) { return chiffresLnv(l).ace || 0; }, valeur: function (l) { return valeurLnv(l, a) || 0; }, contres: function (l) { return chiffresLnv(l).blk || 0; }, age: function (l) { return -(ageLnv(l) || 99); },
+      defense: function (l) { return chiffresLnv(l).dig || 0; }, passes: function (l) { return chiffresLnv(l).ast || 0; },
       sets: function (l) { return chiffresLnv(l).s; } }[tri] || (function (k) { return function (l) { var v = (l.notes || {})[k]; return v == null ? -1 : v; }; })(tri.replace(/^n-/, ""));
     // Les joueurs qui n'ont pas encore joué cette saison restent visibles, en fin de liste
     js.sort(function (x, y) { return aJoue(y) - aJoue(x) || cle(y) - cle(x) || nomLnv(x).localeCompare(nomLnv(y)); });
@@ -4166,7 +4352,7 @@
       .sort(function (x, y) { return String(x.nom).localeCompare(String(y.nom)); }).map(function (e) { return el("option", { value: String(e.id), selected: String(e.id) === equipe, text: e.nom }); })));
     choixEquipe.addEventListener("change", function () { S.equipeLnv = choixEquipe.value; dessiner(); });
     var choixTri = el("select", { class: "rc-tri", "aria-label": "Trier par" }, [["note", "Tri : note générale"], ["valeur", "Tri : valeur"], ["points", "Tri : points"], ["sets", "Tri : sets"], ["pps", "Tri : points par set"], ["attaque", "Tri : attaque %"],
-      ["reception", "Tri : réception %"], ["aces", "Tri : aces"], ["contres", "Tri : contres"], ["age", "Tri : plus jeunes"]].concat(NOTES_LNV.map(function (x) { return ["n-" + x[0], "Tri : note " + x[1].toLowerCase()]; })).map(function (x) { return el("option", { value: x[0], selected: tri === x[0], text: x[1] }); }));
+      ["reception", "Tri : réception %"], ["aces", "Tri : aces"], ["contres", "Tri : contres"], ["defense", "Tri : défenses"], ["passes", "Tri : passes décisives"], ["age", "Tri : plus jeunes"]].concat(TOUS_AXES_LNV.map(function (x) { return ["n-" + x.cle, "Tri : note " + x.nom.toLowerCase()]; })).map(function (x) { return el("option", { value: x[0], selected: tri === x[0], text: x[1] }); }));
     choixTri.addEventListener("change", function () { S.triLnv = choixTri.value; dessiner(); });
     // Ligues regroupées par pays (copie des 10 championnats), sinon les championnats trouvés dans l'ancienne lecture
     var choixChamp = function () {
@@ -4241,11 +4427,13 @@
         el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, l.nationalite, equipeLnv(l),
           champ && champ.indexOf("code:") === 0 ? null : (l.ligue ? nomLigue(l.ligue) : null), aJoue(l) ? null : "pas encore joué cette saison"].filter(Boolean).join(" · ") })]),
         el("span", { class: "rc-col-poste" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : el("span", { class: "rc-poste vide", text: l.poste || "?" })]),
-        el("span", { class: "lnv-n", title: "Matchs" }, [el("em", { text: "M " }), String(c.m)]),
-        el("span", { class: "lnv-n lnv-pts", title: "Points" }, [el("em", { text: "Pts " }), String(c.pts)]),
+        el("span", { class: "lnv-n", title: c.m == null ? "Sets joués (matchs non publiés)" : "Matchs" }, [el("em", { text: c.m == null ? "S " : "M " }), String(c.m == null ? c.s : c.m)]),
+        el("span", { class: "lnv-n lnv-pts", title: "Points" }, [el("em", { text: "Pts " }), c.pts == null ? "—" : String(Math.round(c.pts))]),
         el("span", { class: "lnv-n", title: "Attaque gagnante" }, [el("em", { text: "Att " }), c.att == null ? "—" : c.att + "%"]),
-        el("span", { class: "lnv-n", title: "Réception positive" }, [el("em", { text: "Réc " }), c.rec == null ? "—" : c.rec + "%"]),
-        el("span", { class: "lnv-n", title: "Aces / contres" }, [el("em", { text: "A/C " }), c.ace + "/" + c.blk]),
+        profilIdLnv(l) === "libero" || (c.rec == null && c.dig != null) ? el("span", { class: "lnv-n", title: "Défenses par set" }, [el("em", { text: "Déf " }), c.dig != null && c.s ? (Math.round(c.dig / c.s * 10) / 10).toLocaleString("fr-FR") : c.rec == null ? "—" : c.rec + "%"])
+          : el("span", { class: "lnv-n", title: "Réception positive" }, [el("em", { text: "Réc " }), c.rec == null ? "—" : c.rec + "%"]),
+        profilIdLnv(l) === "passeur" && c.ast != null ? el("span", { class: "lnv-n", title: "Passes décisives par set" }, [el("em", { text: "Pas " }), c.s ? (Math.round(c.ast / c.s * 10) / 10).toLocaleString("fr-FR") : "—"])
+          : el("span", { class: "lnv-n", title: "Aces / contres" }, [el("em", { text: "A/C " }), (c.ace == null ? "—" : String(c.ace)) + "/" + (c.blk == null ? "—" : String(Math.round(c.blk)))]),
         el("span", { class: "lnv-note", title: "Note générale (50 à 95), comparée aux joueurs de sa ligue", text: aJoue(l) && c.note ? String(c.note) : "—" }),
         el("span", { class: "lnv-valeur", title: "Valeur estimée (€ net par mois) d'après la note et la grille du club", text: valeurLnv(l, a) ? "≈ " + fmtN.format(valeurLnv(l, a)) + " €" : "—" }),
         el("span", { class: "lnv-actions" }, [lienVB(nomLnv(l), liensVB["a:" + l.id]),
@@ -4255,7 +4443,7 @@
     });
     chargerLiensVB(js.slice(0, 300).map(function (l) { return l.id; }), []);
     return el("div", { class: "lnv" }, [
-      el("p", { class: "lnv-intro", text: "Classement d'après la note, calculée sur les statistiques de la saison (attaque, service, réception, contre, points par set, temps de jeu ; poids selon le poste). Le rang est donné dans le championnat du joueur" + (poste ? ", au poste" : "") + ". " + Object.keys(champs).length + " championnat" + (Object.keys(champs).length > 1 ? "s" : "") + " (" + Object.keys(champs).sort().join(", ") + ") : " + Object.keys(baseLnv.joueurs.reduce(function (o, l) { o[l.equipe] = 1; return o; }, {})).length + " clubs, " + baseLnv.joueurs.length + " joueurs), repris de l'appli du club (France deux fois par jour, ligues étrangères le lundi). « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." + (js.length > 300 ? " " + fmtN.format(js.length) + " joueurs pour ces filtres : les 300 premiers sont affichés." : "") }),
+      el("p", { class: "lnv-intro", text: "Classement d'après la note, calculée dans le cockpit sur toutes les statistiques publiées de la saison, avec des caractéristiques propres à chaque poste (libéro : réception positive, réception parfaite, sûreté, volume, défense ; passeur : distribution, service, contre… ; poids selon le poste). Le rang est donné dans le championnat du joueur" + (poste ? ", au poste" : "") + ". " + Object.keys(champs).length + " championnat" + (Object.keys(champs).length > 1 ? "s" : "") + " (" + Object.keys(champs).sort().join(", ") + ") : " + Object.keys(baseLnv.joueurs.reduce(function (o, l) { o[l.equipe] = 1; return o; }, {})).length + " clubs, " + baseLnv.joueurs.length + " joueurs), repris de l'appli du club (France deux fois par jour, ligues étrangères le lundi). « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." + (js.length > 300 ? " " + fmtN.format(js.length) + " joueurs pour ces filtres : les 300 premiers sont affichés." : "") }),
       (function () {
         var g = grilleValeur(a);
         var mini = el("input", { type: "number", step: "50", min: "0", value: String(g.min), "aria-label": "Valeur pour une note de 50" });

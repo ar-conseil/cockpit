@@ -3904,6 +3904,33 @@
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
   }
+  // Lien Volleybox de chaque joueur (6 décembre 2026) : profil exact quand la base mondiale le connaît (lien repris de
+  // Wikidata, P9823), sinon une recherche à son nom. Ce n'est qu'un lien : rien n'est lu chez Volleybox.
+  var liensVB = {}, vbDemandes = {};
+  function chargerLiensVB(refsAppli, personnes) {
+    refsAppli = refsAppli.filter(function (x) { return x && !(("a:" + x) in vbDemandes); });
+    personnes = personnes.filter(function (x) { return x && !(("p:" + x) in vbDemandes); });
+    if (!refsAppli.length && !personnes.length) return;
+    refsAppli.forEach(function (x) { vbDemandes["a:" + x] = 1; }); personnes.forEach(function (x) { vbDemandes["p:" + x] = 1; });
+    var parRef = {};
+    var etape1 = refsAppli.length ? db.from("volley_identites").select("ref, personne_id").eq("source", "appli-club").in("ref", refsAppli).then(function (r) {
+      (r.data || []).forEach(function (x) { parRef[x.ref] = x.personne_id; });
+    }) : Promise.resolve();
+    etape1.then(function () {
+      var ids = personnes.concat(Object.keys(parRef).map(function (k) { return parRef[k]; }));
+      if (!ids.length) return;
+      return db.from("volley_identites").select("personne_id, url").eq("source", "volleybox").in("personne_id", ids).then(function (r) {
+        var url = {}; (r.data || []).forEach(function (x) { if (x.url) url[x.personne_id] = x.url; });
+        personnes.forEach(function (id) { liensVB["p:" + id] = url[id] || null; });
+        refsAppli.forEach(function (ref) { liensVB["a:" + ref] = parRef[ref] ? url[parRef[ref]] || null : null; });
+        if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
+      });
+    }).catch(function () {});
+  }
+  function lienVB(nom, url, classe) {
+    return el("a", { class: classe || "lnv-vb", href: url || "https://www.google.com/search?q=" + encodeURIComponent("site:volleybox.net " + nom),
+      target: "_blank", rel: "noopener noreferrer", title: url ? "Profil Volleybox de " + nom : "Chercher " + nom + " sur Volleybox", text: url ? "Volleybox" : "Volleybox ?" });
+  }
   function sansAccent(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
   function posteIdLnv(p) {
     p = sansAccent(p);
@@ -4027,8 +4054,9 @@
     var liens = [
       l.photo_id && estLnv(l) ? el("a", { class: "btn-contour petit", href: "https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=" + l.equipe + "&PlayerID=" + l.photo_id + "&ID=139", target: "_blank", rel: "noopener noreferrer", text: "Fiche LNV" }) : null,
       el("a", { class: "btn-contour petit", href: "https://www.youtube.com/results?search_query=" + recherche, target: "_blank", rel: "noopener noreferrer", text: "▶ Vidéos" }),
-      el("a", { class: "btn-contour petit", href: "https://www.google.com/search?q=" + encodeURIComponent("site:volleybox.net " + nom), target: "_blank", rel: "noopener noreferrer", text: "Volleybox" })
+      lienVB(nom, liensVB["a:" + l.id], "btn-contour petit")
     ];
+    if (l.id) chargerLiensVB([l.id], []);
     var tete = el("header", { class: "lm-tete", style: "--p:" + (p ? p.c : "#9a968f") }, [
       l.photo ? el("img", { class: "lm-photo", src: l.photo, alt: "Photo de " + nom, referrerpolicy: "no-referrer" }) : el("span", { class: "lm-photo vide", text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
       el("div", { class: "lm-id" }, [
@@ -4220,10 +4248,12 @@
         el("span", { class: "lnv-n", title: "Aces / contres" }, [el("em", { text: "A/C " }), c.ace + "/" + c.blk]),
         el("span", { class: "lnv-note", title: "Note générale (50 à 95), comparée aux joueurs de sa ligue", text: aJoue(l) && c.note ? String(c.note) : "—" }),
         el("span", { class: "lnv-valeur", title: "Valeur estimée (€ net par mois) d'après la note et la grille du club", text: valeurLnv(l, a) ? "≈ " + fmtN.format(valeurLnv(l, a)) + " €" : "—" }),
-        deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
-          : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(l); } })
+        el("span", { class: "lnv-actions" }, [lienVB(nomLnv(l), liensVB["a:" + l.id]),
+          deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
+            : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(l); } })])
       ]);
     });
+    chargerLiensVB(js.slice(0, 300).map(function (l) { return l.id; }), []);
     return el("div", { class: "lnv" }, [
       el("p", { class: "lnv-intro", text: "Classement d'après la note, calculée sur les statistiques de la saison (attaque, service, réception, contre, points par set, temps de jeu ; poids selon le poste). Le rang est donné dans le championnat du joueur" + (poste ? ", au poste" : "") + ". " + Object.keys(champs).length + " championnat" + (Object.keys(champs).length > 1 ? "s" : "") + " (" + Object.keys(champs).sort().join(", ") + ") : " + Object.keys(baseLnv.joueurs.reduce(function (o, l) { o[l.equipe] = 1; return o; }, {})).length + " clubs, " + baseLnv.joueurs.length + " joueurs), repris de l'appli du club (France deux fois par jour, ligues étrangères le lundi). « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." + (js.length > 300 ? " " + fmtN.format(js.length) + " joueurs pour ces filtres : les 300 premiers sont affichés." : "") }),
       (function () {
@@ -4372,10 +4402,12 @@
         el("span", { class: "rc-col-poste" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : el("span", { class: "rc-poste vide", text: "Poste inconnu" })]),
         el("span", { class: "lnv-n mo-club", text: p.club || "Club actuel inconnu" }),
         el("span", { class: "lnv-n", title: "Taille" }, [el("em", { text: "T " }), p.taille ? p.taille + " cm" : "—"]),
-        deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
-          : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(p); } })
+        el("span", { class: "lnv-actions" }, [lienVB([p.prenom, p.nom].filter(Boolean).join(" "), liensVB["p:" + p.id]),
+          deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
+            : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(p); } })])
       ]);
     });
+    chargerLiensVB([], (liste || []).map(function (p) { return p.id; }));
     var page = S.pageMonde || 0, pages = Math.ceil(monde.total / 100);
     var sourcesOk = (monde.sources || []).filter(function (s) { return s.etat === "autorisee"; });
     return el("div", { class: "lnv mo" }, [

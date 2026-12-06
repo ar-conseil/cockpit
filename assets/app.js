@@ -3999,10 +3999,20 @@
     if (!baseLnv.joueurs) return el("div", { class: "lnv-vide" }, [el("p", { text: baseLnv.erreur || (baseLnv.enCours ? "Chargement de la base LNV…" : "Base LNV indisponible.") }),
       baseLnv.erreur ? el("button", { type: "button", class: "btn-contour petit", text: "Réessayer", onclick: function () { chargerBaseLnv(true); } }) : null]);
     var q = sansAccent(S.chercheLnv || ""), poste = S.posteLnv || "", equipe = S.equipeLnv || "", tri = S.triLnv || "note";
+    // Filtres (6 décembre 2026) : championnat (si l'appli du club en donne plusieurs), nationalité, âge
+    var champ = S.champLnv || "", nat = S.natLnv || "", ages = S.ageLnv || "";
+    var champDe = function (l) { var e = baseLnv.equipes[l.equipe]; return (e && e.division) || "Volstar (Ligue B)"; };
+    var champs = {}, nats = {};
+    baseLnv.joueurs.forEach(function (l) { champs[champDe(l)] = 1; if (l.nationalite) nats[l.nationalite] = (nats[l.nationalite] || 0) + 1; });
+    var dansAge = function (l) {
+      if (!ages) return true; var g = ageLnv(l); if (!g) return false;
+      return ages === "-23" ? g <= 23 : ages === "24-29" ? g >= 24 && g <= 29 : g >= 30;
+    };
     var suiviDe = {};
     suivis.forEach(function (j) { var l = lnvDe(j); if (l) suiviDe[l.equipe + "-" + l.numero] = j; });
     var js = baseLnv.joueurs.filter(function (l) {
       return (!poste || posteIdLnv(l.poste) === poste) && (!equipe || String(l.equipe) === equipe)
+        && (!champ || champDe(l) === champ) && (!nat || l.nationalite === nat) && dansAge(l)
         && (!q || sansAccent([l.prenom, l.nom, equipeLnv(l), l.nationalite].join(" ")).indexOf(q) >= 0);
     });
     var cle = { note: function (l) { return chiffresLnv(l).note || 0; }, points: function (l) { return chiffresLnv(l).pts; }, pps: function (l) { return chiffresLnv(l).pps || 0; },
@@ -4021,11 +4031,22 @@
     var choixTri = el("select", { class: "rc-tri", "aria-label": "Trier par" }, [["note", "Tri : note LNV"], ["valeur", "Tri : valeur"], ["points", "Tri : points"], ["pps", "Tri : points par set"], ["attaque", "Tri : attaque %"],
       ["reception", "Tri : réception %"], ["aces", "Tri : aces"], ["contres", "Tri : contres"], ["age", "Tri : plus jeunes"]].map(function (x) { return el("option", { value: x[0], selected: tri === x[0], text: x[1] }); }));
     choixTri.addEventListener("change", function () { S.triLnv = choixTri.value; dessiner(); });
+    var choixLnv = function (cle, liste, aria) {
+      var sel = el("select", { class: "rc-tri", "aria-label": aria }, liste.map(function (x) { return el("option", { value: x[0], selected: (S[cle] || "") === x[0], text: x[1] }); }));
+      sel.addEventListener("change", function () { S[cle] = sel.value; dessiner(); });
+      return sel;
+    };
     var barre = el("div", { class: "barre-partenaires rc-barre lnv-barre" }, [
       el("div", { class: "groupe-choix" }, [["", "Tous les postes"]].concat(POSTES.map(function (p) { return [p.id, p.nom]; })).map(function (x) {
         return el("button", { type: "button", class: "puce-choix" + (poste === x[0] ? " actif" : ""), "aria-pressed": poste === x[0] ? "true" : "false", text: x[1], onclick: function () { S.posteLnv = x[0]; dessiner(); } });
       })),
-      recherche, choixEquipe, choixTri
+      recherche,
+      Object.keys(champs).length > 1 ? choixLnv("champLnv", [["", "Tous les championnats"]].concat(Object.keys(champs).sort().map(function (c) { return [c, c]; })), "Championnat") : null,
+      choixEquipe,
+      choixLnv("natLnv", [["", "Toutes nationalités"]].concat(Object.keys(nats).sort(function (x, y) { return nats[y] - nats[x] || x.localeCompare(y); })
+        .map(function (n) { return [n, (PAYS_NOMS[n] || n) + " (" + nats[n] + ")"]; })), "Nationalité"),
+      choixLnv("ageLnv", [["", "Tous âges"], ["-23", "23 ans et moins"], ["24-29", "24 à 29 ans"], ["30+", "30 ans et plus"]], "Âge"),
+      choixTri
     ]);
     var suivre = function (l) {
       var donnees = { lnv: { equipe: l.equipe, numero: l.numero }, equipe: equipeLnv(l), division: "Volstar M2", source: "Base LNV" };

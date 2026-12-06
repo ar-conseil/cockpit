@@ -251,14 +251,30 @@ export const LIGUES: Record<string, { nom: string; pays: string }> = {
   IT1: { nom: "Italie, SuperLega", pays: "ITA" }, IT2: { nom: "Italie, Serie A2", pays: "ITA" }, IT3: { nom: "Italie, Serie A3", pays: "ITA" },
   PL1: { nom: "Pologne, TAURON Liga", pays: "POL" }, PL2: { nom: "Pologne, TAURON 1. Liga", pays: "POL" },
   US1: { nom: "États-Unis, NCAA Div. I-II", pays: "USA" }, US3: { nom: "États-Unis, NCAA Div. III", pays: "USA" },
+  ES1: { nom: "Espagne, Superliga", pays: "ESP" }, ES2: { nom: "Espagne, Superliga 2", pays: "ESP" },
 };
-async function lireChampionnats(): Promise<{ clubs: any[]; joueurs: any[] }> {
-  if (!CHAMP_URL || !CHAMP_CLE) throw new Error("adresse ou clé de l'appli du club absente (secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE)");
-  const r = await fetch(CHAMP_URL, { method: "POST", headers: { "x-cle-cockpit": CHAMP_CLE, "Content-Type": "application/json" }, body: "{}" });
+// L'appli ne renvoie pas plus de 1 000 joueurs par appel (plafond de lecture Supabase) : la liste des clubs, toujours
+// complète, donne les ligues, puis une lecture par ligue ({ ligue }) ; une ligue qui touche encore le plafond est signalée.
+async function appelChamp(corps: unknown) {
+  const r = await fetch(CHAMP_URL, { method: "POST", headers: { "x-cle-cockpit": CHAMP_CLE, "Content-Type": "application/json" }, body: JSON.stringify(corps) });
   if (!r.ok) throw new Error(`appli du club (cockpit-joueurs) ${r.status}`);
   const d = await r.json();
   if (!Array.isArray(d?.clubs) || !Array.isArray(d?.joueurs)) throw new Error("réponse inattendue de cockpit-joueurs");
   return d;
+}
+async function lireChampionnats(): Promise<{ clubs: any[]; joueurs: any[]; coupees: string[] }> {
+  if (!CHAMP_URL || !CHAMP_CLE) throw new Error("adresse ou clé de l'appli du club absente (secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE)");
+  const tout = await appelChamp({});
+  const ligues = [...new Set([...tout.clubs.map((c: any) => c.ligue), ...tout.joueurs.map((j: any) => j.ligue)].filter(Boolean))] as string[];
+  const parId = new Map<string, any>();
+  const coupees: string[] = [];
+  for (const l of ligues) {
+    const d = await appelChamp({ ligue: l });
+    if (d.joueurs.length >= 1000) coupees.push(l);
+    for (const j of d.joueurs) if (j?.id) parId.set(String(j.id), j);
+  }
+  for (const j of tout.joueurs) if (j?.id && !parId.has(String(j.id))) parId.set(String(j.id), j);
+  return { clubs: tout.clubs, joueurs: [...parId.values()], coupees };
 }
 const detailDe = (j: any) => j.stats_vbl ?? j.stats_lega ?? j.stats_ncaa ?? j.stats_pls ?? null;
 // Ligne de la copie locale (ligue_joueurs) -> entrée de la base mondiale. Tous ces championnats sont masculins.
@@ -281,7 +297,7 @@ function entreeChamp(j: any): Entree | null {
 // Lecture complète : copie locale à jour, joueurs absents marqués inactifs (jamais effacés).
 async function copierChampionnats(db: any) {
   const debut = new Date().toISOString();
-  const { clubs, joueurs } = await lireChampionnats();
+  const { clubs, joueurs, coupees } = await lireChampionnats();
   const lots = async (table: string, lignes: any[], conflit: string) => {
     for (let i = 0; i < lignes.length; i += 500) {
       const { error } = await db.from(table).upsert(lignes.slice(i, i + 500), { onConflict: conflit });
@@ -300,7 +316,7 @@ async function copierChampionnats(db: any) {
     maj_le: j.maj_le ?? null, vu_le: debut, actif: true })), "id");
   const { error, count } = await db.from("ligue_joueurs").update({ actif: false }, { count: "exact" }).eq("actif", true).lt("vu_le", debut);
   if (error) throw error;
-  return { debut, clubs: clubs.length, joueurs: vus.size, inactifs: count ?? 0 };
+  return { debut, clubs: clubs.length, joueurs: vus.size, inactifs: count ?? 0, ligues_coupees: coupees };
 }
 // Fin d'une lecture complète : les fiches de la base mondiale dont le joueur n'est plus dans aucun de ces championnats
 // perdent leur club « appli-club » (elles ne sont plus « en activité » par cette source).
@@ -404,7 +420,7 @@ Deno.serve(async (req) => {
           const d = await lireChampionnats();
           const parLigue: Record<string, number> = {};
           for (const j of d.joueurs) parLigue[j.ligue] = (parLigue[j.ligue] ?? 0) + 1;
-          return json({ source: s.id, clubs: d.clubs.length, joueurs: d.joueurs.length, par_ligue: parLigue,
+          return json({ source: s.id, clubs: d.clubs.length, joueurs: d.joueurs.length, par_ligue: parLigue, ligues_coupees: d.coupees,
             exemples: d.joueurs.slice(0, 3).map((j: any) => entreeChamp({ ...j, id_club: j.id_club_lnv, annee: j.annee_naissance, detail: detailDe(j) })) });
         }
         const e = s.id === "wikidata" ? (await lotWikidata(corps.offset ?? 0)).entrees : [];

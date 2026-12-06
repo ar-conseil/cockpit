@@ -2913,3 +2913,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lm-capa-legende { margin: 0 0 8px; font-size: 12.5px; color: var(--encre-3); }
 .rc-capa { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .rc-capa-passe .aide-champ { margin: 10px 0 4px; font-weight: 600; }
+.lm-capa-v { min-width: 44px; }
+.lm-capa-v small { font-size: 9.5px; font-weight: 500; opacity: .7; margin-left: 1px; }
+.lm-capa-perso { font-style: normal; font-size: 11px; color: #2f6fde; }
+.rc-capa-groupe .aide-champ { margin: 10px 0 4px; font-weight: 600; }

@@ -4283,17 +4283,20 @@
   // celles qui ne se mesurent pas viennent de la fiche de suivi (donnees.capacites), sinon « à noter »
   function noteCapacite(l, cle, suivi) {
     var c = CAPACITES[cle]; if (!c) return null;
-    if (c[2]) { var m = suivi && suivi.donnees && suivi.donnees.capacites; return m && m[cle] != null ? +m[cle] : null; }
+    var m = suivi && suivi.donnees && suivi.donnees.capacites;
+    if (m && m[cle] != null && m[cle] !== "") return +m[cle];
+    if (c[2]) return null;
     return l.capa && l.capa[cle] != null ? l.capa[cle] : null;
   }
   function grilleCapacites(l, suivi, autre) {
     var classe = function (v) { return v == null ? "vide" : v >= 16 ? "haut" : v >= 11 ? "bon" : v >= 6 ? "moyen" : "bas"; };
     var ligne = function (cle) {
       var c = CAPACITES[cle], v = noteCapacite(l, cle, suivi), w = autre ? noteCapacite(autre, cle, null) : null;
+      var perso = suivi && suivi.donnees && suivi.donnees.capacites && suivi.donnees.capacites[cle] != null;
       var vide = c[2] ? (suivi ? "à noter" : "—") : "—";
-      return el("li", { title: c[1] + (c[2] ? " (noté à la main dans la fiche de suivi)" : "") }, [el("span", { text: c[0] }),
+      return el("li", { title: c[1] + (perso ? " (ta note, fiche de suivi)" : c[2] ? " (à noter dans la fiche de suivi)" : "") }, [el("span", {}, [c[0], perso ? el("i", { class: "lm-capa-perso", text: " · ta note" }) : null]),
         w != null && !c[2] ? el("small", { class: "lm-capa-autre", title: "Valeur de " + nomLnv(autre), text: String(w) }) : null,
-        el("b", { class: "lm-capa-v " + classe(v) + (c[2] && v == null ? " main" : ""), text: v == null ? vide : String(v) })]);
+        el("b", { class: "lm-capa-v " + classe(v) + (c[2] && v == null ? " main" : "") }, v == null ? [vide] : [String(v), el("small", { text: "/20" })])]);
     };
     var cartes = axesLnv(l).map(function (f) {
       var cles = f.m.map(function (x) { return x[0]; }).concat(f.cle === "pro" ? [] : f.main);
@@ -4307,7 +4310,7 @@
       autre ? el("p", { class: "lm-capa-legende" }, [el("span", { text: "En gris : " }), el("b", { text: nomLnv(autre) })]) : null,
       el("div", { class: "lm-capa" }, cartes),
       el("p", { class: "lnv-intro", text: "Calculées sur ses statistiques : 20 = le meilleur du poste dans sa ligue, 1 = le moins bon ; « — » = chiffre non publié par la ligue ou trop peu de ballons. " +
-        "Les qualités observées (et celles de la passe pour un passeur) se notent dans sa fiche de suivi ; elles ne comptent pas dans la note." })
+        "Pour un joueur suivi, toutes les notes se modifient dans sa fiche de suivi (« ta note ») ; elles ne changent pas la note générale." })
     ]);
   }
   function modaleLnv(a, l, suivi, suivre) {
@@ -5088,15 +5091,26 @@
     var membres = membresDuProjet(a.id);
     var suivi = membres.length > 1 ? choix(membres.map(function (m) { return [m.user_id, m.nom || "Membre"]; }), suiviPar(j) || "", "Personne") : null;
     var videos = editeurLignes(d.videos, [{ cle: "titre", nom: "Titre", ph: "Ex. Match contre Tourcoing" }, { cle: "url", nom: "Lien", ph: "https://youtube.com/…", type: "url" }], true, "+ Ajouter une vidéo");
-    var capa = d.capacites || {}, champsCapa = {};
-    var ligneCapa = function (cle) {
-      var c = CAPACITES[cle]; champsCapa[cle] = el("input", { type: "number", min: "1", max: "20", step: "1", inputmode: "numeric", value: capa[cle] == null ? "" : capa[cle], placeholder: "1 à 20" });
-      return champFiche(c[0], champsCapa[cle]);
+    // Capacités sur 20 (6 décembre 2026) : toutes modifiables pour un joueur suivi ; vide = valeur calculée sur ses statistiques
+    var capa = d.capacites || {}, champsCapa = {}, lieLnv = lnvDe(j);
+    var blocCapa = el("div", { class: "rc-capa-bloc" });
+    var dessinerCapa = function () {
+      Object.keys(champsCapa).forEach(function (k) { if (champsCapa[k].value !== "") capa[k] = champsCapa[k].value; else delete capa[k]; });
+      champsCapa = {};
+      var prof = PROFILS_LNV[f.poste.value] || PROFILS_LNV.attaquant;
+      var groupes = prof.map(function (fam) { return [fam.nom, fam.m.map(function (x) { return x[0]; }).concat(fam.cle === "pro" ? [] : fam.main)]; })
+        .concat([["Qualités observées", MAIN_COMMUN]]);
+      blocCapa.replaceChildren.apply(blocCapa, groupes.map(function (g) {
+        return el("div", { class: "rc-capa-groupe" }, [el("p", { class: "aide-champ", text: g[0] }), el("div", { class: "fp-grille rc-capa" }, g[1].map(function (cle) {
+          var c = CAPACITES[cle], calc = !c[2] && lieLnv && lieLnv.capa ? lieLnv.capa[cle] : null;
+          champsCapa[cle] = el("input", { type: "number", min: "1", max: "20", step: "1", inputmode: "numeric", value: capa[cle] == null ? "" : capa[cle],
+            placeholder: calc != null ? calc + " (calculé)" : "sur 20", title: c[1] });
+          return champFiche(c[0] + " /20", champsCapa[cle]);
+        }))]);
+      }));
     };
-    var capaPasse = el("div", { class: "rc-capa-passe" }, [el("p", { class: "aide-champ", text: "Passeur" }), el("div", { class: "fp-grille rc-capa" }, MAIN_PASSEUR.map(ligneCapa))]);
     var sourceCapa = saisie(capa.source, "Ex. vu en vidéo contre Tours, avis de son ancien coach, article de presse (lien)");
-    var montrerPasse = function () { capaPasse.hidden = f.poste.value !== "passeur"; };
-    f.poste.addEventListener("change", montrerPasse); montrerPasse();
+    f.poste.addEventListener("change", dessinerCapa); dessinerCapa();
     var stats = editeurLignes(d.stats, [{ cle: "saison", nom: "Saison", ph: "2025-26" }, { cle: "matchs", nom: "Matchs", type: "number" }, { cle: "sets", nom: "Sets", type: "number" },
       { cle: "points", nom: "Points", type: "number" }, { cle: "attaque", nom: "Attaque %", type: "number" }, { cle: "reception", nom: "Récep. %", type: "number" },
       { cle: "aces", nom: "Aces", type: "number" }, { cle: "contres", nom: "Contres", type: "number" }], false, "+ Ajouter une saison");
@@ -5114,8 +5128,8 @@
         champFiche("Fin de contrat", f.fin_contrat), champFiche("Comment on l'a repéré", f.source),
         champFiche("Profil Volleybox (lien)", f.volleybox, "large")])]),
       sectionFiche("Ce qu'il apporte", [champFiche("Points forts", f.forts, "large"), champFiche("Points à travailler", f.faibles, "large")]),
-      sectionFiche("Capacités observées (1 à 20)", [el("p", { class: "aide-champ", text: "Ce que les statistiques ne mesurent pas : 20 = exceptionnel, 10 = dans la moyenne du niveau. Elles s'affichent dans sa fiche de championnat." }),
-        el("div", { class: "fp-grille rc-capa" }, MAIN_COMMUN.map(ligneCapa)), capaPasse, champFiche("D'où viennent ces notes", sourceCapa, "large")]),
+      sectionFiche("Capacités (notes sur 20)", [el("p", { class: "aide-champ", text: "20 = exceptionnel, 10 = dans la moyenne du niveau. Une case vide garde la note calculée sur ses statistiques (en gris) ; ta note la remplace dans sa fiche de championnat." }),
+        blocCapa, champFiche("D'où viennent ces notes", sourceCapa, "large")]),
       sectionFiche("Vidéos", [videos.bloc]),
       sectionFiche("Statistiques", [stats.bloc]),
       sectionFiche("Conditions demandées", [el("div", { class: "fp-grille" }, [champFiche("Prix demandé (€ net / mois)", f.prix), champFiche("Nombre de mois", f.mois),
@@ -5154,7 +5168,7 @@
         videos: videos.valeur(), stats: stats.valeur()
       });
       var nCapa = {};
-      Object.keys(champsCapa).forEach(function (k) { var x = n(champsCapa[k]); if (x != null && !(k in CAPACITES && MAIN_PASSEUR.indexOf(k) >= 0 && f.poste.value !== "passeur")) nCapa[k] = Math.max(1, Math.min(20, Math.round(x))); });
+      Object.keys(champsCapa).forEach(function (k) { var x = n(champsCapa[k]); if (x != null) nCapa[k] = Math.max(1, Math.min(20, Math.round(x))); });
       if (v(sourceCapa)) nCapa.source = v(sourceCapa);
       donnees.capacites = Object.keys(nCapa).length ? nCapa : null;
       if (suivi) donnees.suivi_par = suivi.value || null;

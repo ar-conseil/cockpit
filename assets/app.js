@@ -4058,55 +4058,101 @@
     return liste.filter(function (x) { return String(x.saison || x.season).replace("/", "-") !== cours; })
       .sort(function (x, y) { return String(y.saison || y.season).localeCompare(String(x.saison || x.season)); });
   }
+  // Capacités façon Football Manager (6 décembre 2026) : chaque capacité est notée de 1 à 20 parmi les joueurs du même poste
+  // de la même ligue. Les capacités « calculées » viennent des statistiques ; les autres (main) se notent dans la fiche de
+  // suivi. Elles se regroupent en familles, qui forment le radar (notes 50 à 95, comme la note générale).
+  function saisonAvant(l) { var s = saisonsLnv(l)[0]; return s ? s.stats || s : null; }
   var MESURES_LNV = {
-    tdj: function (o) { return o.s || null; },
-    attEff: function (o) { return o.att >= 15 && o.attWin != null ? (o.attWin - (o.attErr || 0) - (o.attBlk || 0)) / o.att : null; },
-    attPct: function (o) { return o.att >= 15 && o.attWin != null ? o.attWin / o.att : null; },
-    attVol: function (o) { return o.s >= 3 && o.attWin != null ? o.attWin / o.s : null; },
-    ace: function (o) { return o.s >= 3 && o.ace != null ? o.ace / o.s : null; },
-    srvSur: function (o) { return o.srv >= 15 && o.srvErr != null ? -o.srvErr / o.srv : null; },
-    blk: function (o) { return o.s >= 3 && o.blk != null ? o.blk / o.s : null; },
-    pps: function (o) { return o.s >= 3 && o.pts != null ? o.pts / o.s : null; },
-    recQual: function (o) {
+    // Attaque
+    fin: function (o) { return o.att >= 15 && o.attWin != null ? o.attWin / o.att : null; },
+    eff: function (o) { return o.att >= 15 && o.attWin != null ? (o.attWin - (o.attErr || 0) - (o.attBlk || 0)) / o.att : null; },
+    vol: function (o) { return o.s >= 3 && o.attWin != null ? o.attWin / o.s : null; },
+    antiBlk: function (o) { return o.att >= 15 && o.attBlk != null && o.source !== "vbl" && o.source !== "ncaa" ? -o.attBlk / o.att : null; },
+    disc: function (o) { return o.att >= 15 && o.attErr != null ? -o.attErr / o.att : null; },
+    // Service
+    agr: function (o) { return o.s >= 3 && o.ace != null ? o.ace / o.s : null; },
+    reg: function (o) { return o.srv >= 15 && o.srvErr != null ? -o.srvErr / o.srv : null; },
+    rend: function (o) { return o.srv >= 15 && o.ace != null && o.srvErr != null ? (o.ace - o.srvErr) / o.srv : null; },
+    press: function (o) { return o.s >= 3 && o.bp != null ? o.bp / o.s : null; },
+    // Réception
+    qual: function (o) {
       if (!(o.rec >= 15)) return null;
       if (o.recPos != null) return o.recPos / o.rec;
       if (o.recEff != null) return o.recEff;                        // Lega : efficacité de réception publiée
       if (o.recPerf != null) return (o.recPerf - (o.recErr || 0) - (o.recNeg || 0) / 2) / o.rec;
       return null;
     },
-    recPerf: function (o) { return o.rec >= 15 && o.recPerf != null ? o.recPerf / o.rec : null; },
-    recSur: function (o) { return o.rec >= 15 && o.recErr != null ? -o.recErr / o.rec : null; },
-    recVol: function (o) { return o.s >= 3 && o.rec != null ? o.rec / o.s : null; },
+    prec: function (o) { return o.rec >= 15 && o.recPerf != null ? o.recPerf / o.rec : null; },
+    sur: function (o) { return o.rec >= 15 && o.recErr != null ? -o.recErr / o.rec : null; },
+    charge: function (o) { return o.s >= 3 && o.rec != null ? o.rec / o.s : null; },
+    const: function (o) { return o.rec >= 15 && o.recNeg != null ? -o.recNeg / o.rec : null; },
+    // Contre
+    blk: function (o) { return o.s >= 3 && o.blk != null ? o.blk / o.s : null; },
+    lecture: function (o) { return o.s >= 3 && o.blkTouch != null ? o.blkTouch / o.s : null; },
+    taille: function (o, l) { var t = +((l.detail || {}).taille || 0); return t > 150 && t < 240 ? t : null; },
+    // Défense et passe
     dig: function (o) { return o.s >= 3 && o.dig != null ? o.dig / o.s : null; },
-    ast: function (o) { return o.s >= 3 && o.ast != null ? o.ast / o.s : null; }
+    ast: function (o) { return o.s >= 3 && o.ast != null ? o.ast / o.s : null; },
+    // Profil
+    tdj: function (o) { return o.s ? (o.m ? o.s / o.m : o.s) : null; },
+    dispo: function (o) { return o.m != null ? o.m : o.s || null; },
+    decisif: function (o) { return o.s >= 3 && o.pts != null ? o.pts / o.s : null; },
+    fiab: function (o) {
+      if (!(o.s >= 3)) return null;
+      if (o.bilan != null) return o.bilan / o.s;
+      if (o.fautes != null && o.pts != null) return (o.pts - o.fautes) / o.s;
+      if (o.pts != null && o.attErr != null && o.srvErr != null) return (o.pts - o.attErr - o.srvErr - (o.recErr || 0)) / o.s;
+      return null;
+    },
+    exp: function (o, l) { var n = saisonsLnv(l).filter(function (x) { var t = x.stats || x; return +t.s > 0 || +t.sets > 0; }).length; return n || (o.s ? 0 : null); },
+    prog: function (o, l) {
+      var p = saisonAvant(l); if (!p || !o.s) return null;
+      var ps = nbLnv(p.s) || nbLnv(p.sets); if (!(ps >= 10) || !(o.s >= 6)) return null;
+      if (profilIdLnv(l) === "libero") { var pr = nbLnv(p.rec), pp = nbLnv(p.recPos); return pr >= 30 && pp != null && o.rec >= 15 && o.recPos != null ? o.recPos / o.rec - pp / pr : null; }
+      var pts = nbLnv(p.pts); return pts != null && o.pts != null ? o.pts / o.s - pts / ps : null;
+    }
   };
-  var SERVICE = { cle: "ser", nom: "Service", m: [["ace", 0.65], ["srvSur", 0.35]], aide: "Aces par set, et peu de fautes au service" };
-  var ATTAQUE = { cle: "att", nom: "Attaque", m: [["attEff", 0.6], ["attPct", 0.4]], aide: "Efficacité (points − fautes − contrées) / attaques, et réussite" };
-  var CONTRE = { cle: "con", nom: "Contre", m: [["blk", 1]], aide: "Points de contre par set" };
-  var POINTS = { cle: "pts", nom: "Points / set", m: [["pps", 1]], aide: "Points marqués par set" };
-  var TDJ = { cle: "tdj", nom: "Temps de jeu", m: [["tdj", 1]], aide: "Sets joués cette saison" };
-  var DEFENSE = { cle: "def", nom: "Défense", m: [["dig", 1]], aide: "Défenses par set (publié en Pologne et aux États-Unis)" };
-  var VOLUME = { cle: "vol", nom: "Volume d'attaque", m: [["attVol", 1]], aide: "Points d'attaque par set" };
-  var RECEPTION = { cle: "rec", nom: "Réception", m: [["recQual", 0.6], ["recSur", 0.4]], aide: "Réceptions positives, et peu de fautes" };
-  // Axes et poids de la note générale, poste par poste
+  // Liste des capacités : cle, nom, aide ; main = à noter dans la fiche de suivi (aucune statistique ne la mesure)
+  var CAPACITES = {
+    fin: ["Finition", "Part d'attaques gagnantes"], eff: ["Efficacité", "(points − fautes − contrées) / attaques"], vol: ["Volume offensif", "Points d'attaque par set"],
+    antiBlk: ["Jeu face au contre", "Se fait peu contrer"], disc: ["Discipline", "Peu de fautes d'attaque"],
+    agr: ["Agressivité", "Aces par set"], reg: ["Régularité", "Peu de fautes de service"], rend: ["Rendement", "(aces − fautes) / services"], press: ["Pression", "Points marqués sur son service, par set"],
+    qual: ["Qualité", "Réceptions positives"], prec: ["Précision", "Réceptions parfaites"], sur: ["Sûreté", "Peu d'aces encaissés"], charge: ["Charge", "Réceptions par set"], const: ["Constance", "Peu de réceptions négatives"],
+    blk: ["Contre", "Points de contre par set"], lecture: ["Lecture", "Ballons touchés au contre, par set"], taille: ["Taille", "En centimètres"],
+    dig: ["Défense", "Défenses par set"], ast: ["Distribution", "Passes décisives par set"], deux: ["Deuxième main", "Efficacité de ses attaques"],
+    tdj: ["Temps de jeu", "Sets par match"], dispo: ["Disponibilité", "Matchs joués"], decisif: ["Décisif", "Points par set"], fiab: ["Fiabilité", "Points moins fautes, par set"],
+    exp: ["Expérience", "Saisons passées connues"], prog: ["Progression", "Comparé à sa saison précédente"],
+    // À noter à la main
+    qpasse: ["Qualité de passe", "Précision et régularité de la passe", 1], vision: ["Vision du jeu", "Lecture du bloc adverse, choix de l'attaquant", 1],
+    rapid: ["Rapidité de passe", "Vitesse du ballon, jeu rapide avec les centraux", 1], suspension: ["Jeu en suspension", "Passe et feinte en l'air", 1],
+    choix: ["Choix sous pression", "Décisions en fin de set et sur balle difficile", 1],
+    technique: ["Technique", "Geste, coordination", 1], detente: ["Détente", "Hauteur de saut", 1], vitesse: ["Vitesse", "Déplacements, réactivité", 1],
+    mental: ["Mental", "Gestion de la pression, constance", 1], leadership: ["Leadership", "Communication, influence sur le groupe", 1]
+  };
+  MESURES_LNV.deux = MESURES_LNV.eff;
+  var MAIN_COMMUN = ["technique", "detente", "vitesse", "mental", "leadership"];
+  var MAIN_PASSEUR = ["qpasse", "vision", "rapid", "suspension", "choix"];
+  // Familles du radar, poste par poste : m = capacités et leur poids, p = poids dans la note générale, main = capacités à la main
+  var F = function (cle, nom, aide, m, p, main) { return { cle: cle, nom: nom, aide: aide, m: m, p: p, main: main || [] }; };
+  var F_ATT = function (p) { return F("att", "Attaque", "Finition, efficacité, volume, jeu face au contre, discipline", [["fin", 0.3], ["eff", 0.4], ["vol", 0.2], ["antiBlk", 0.05], ["disc", 0.05]], p); };
+  var F_SER = function (p) { return F("ser", "Service", "Agressivité, régularité, rendement, pression", [["agr", 0.45], ["reg", 0.25], ["rend", 0.2], ["press", 0.1]], p); };
+  var F_REC = function (p) { return F("rec", "Réception", "Qualité, précision, sûreté, charge, constance", [["qual", 0.4], ["prec", 0.2], ["sur", 0.25], ["charge", 0.1], ["const", 0.05]], p); };
+  var F_CON = function (p) { return F("con", "Contre", "Points de contre, lecture, taille", [["blk", 0.75], ["lecture", 0.2], ["taille", 0.05]], p); };
+  var F_DEF = function (p) { return F("def", "Défense", "Défenses par set (publié en Pologne et aux États-Unis)", [["dig", 1]], p); };
+  var F_PRO = function (p, sansPoints) { return F("pro", "Profil", "Temps de jeu, disponibilité, " + (sansPoints ? "" : "décisif, fiabilité, ") + "expérience, progression",
+    (sansPoints ? [["tdj", 0.45], ["dispo", 0.25]] : [["tdj", 0.3], ["dispo", 0.15], ["decisif", 0.25], ["fiab", 0.1]]).concat([["exp", 0.1], ["prog", 0.1]]), p, MAIN_COMMUN); };
   var PROFILS_LNV = {
-    libero: [{ cle: "rec", nom: "Réception +", m: [["recQual", 1]], aide: "Part de réceptions positives (parfaites ou bonnes)", p: 0.3 },
-      { cle: "parf", nom: "Réception parfaite", m: [["recPerf", 1]], aide: "Part de réceptions parfaites", p: 0.15 },
-      { cle: "sur", nom: "Sûreté", m: [["recSur", 1]], aide: "Peu de fautes de réception (ace subi)", p: 0.2 },
-      { cle: "rvol", nom: "Volume de réception", m: [["recVol", 1]], aide: "Réceptions par set : la part du terrain qu'il couvre", p: 0.1 },
-      Object.assign({}, DEFENSE, { p: 0.15 }), Object.assign({}, TDJ, { p: 0.1 })],
-    passeur: [{ cle: "pas", nom: "Distribution", m: [["ast", 1]], aide: "Passes décisives par set (publié en Pologne et aux États-Unis)", p: 0.3 },
-      Object.assign({}, SERVICE, { p: 0.2 }), Object.assign({}, CONTRE, { p: 0.2 }), Object.assign({}, DEFENSE, { p: 0.1 }),
-      Object.assign({}, ATTAQUE, { p: 0.05 }), Object.assign({}, TDJ, { p: 0.15 })],
-    central: [Object.assign({}, ATTAQUE, { p: 0.25 }), Object.assign({}, CONTRE, { p: 0.3 }), Object.assign({}, SERVICE, { p: 0.15 }),
-      Object.assign({}, VOLUME, { p: 0.1 }), Object.assign({}, POINTS, { p: 0.1 }), Object.assign({}, TDJ, { p: 0.1 })],
-    pointu: [Object.assign({}, ATTAQUE, { p: 0.3 }), Object.assign({}, VOLUME, { p: 0.15 }), Object.assign({}, SERVICE, { p: 0.15 }),
-      Object.assign({}, CONTRE, { p: 0.1 }), Object.assign({}, POINTS, { p: 0.2 }), Object.assign({}, TDJ, { p: 0.1 })],
-    "receptionneur-attaquant": [Object.assign({}, ATTAQUE, { p: 0.25 }), Object.assign({}, RECEPTION, { p: 0.25 }), Object.assign({}, SERVICE, { p: 0.15 }),
-      Object.assign({}, CONTRE, { p: 0.08 }), Object.assign({}, DEFENSE, { p: 0.07 }), Object.assign({}, POINTS, { p: 0.1 }), Object.assign({}, TDJ, { p: 0.1 })],
+    libero: [F("rec", "Réception", "Qualité et précision de la réception", [["qual", 0.65], ["prec", 0.35]], 0.3),
+      F("sur", "Sûreté", "Peu d'aces encaissés, peu de réceptions négatives", [["sur", 0.8], ["const", 0.2]], 0.2),
+      F("charge", "Charge", "Réceptions par set : la part du terrain qu'il couvre", [["charge", 1]], 0.1),
+      F_DEF(0.2), F("rel", "Relance", "Passes décisives par set (Pologne, États-Unis)", [["ast", 1]], 0.05), F_PRO(0.15, true)],
+    passeur: [F("pas", "Passe", "Distribution, deuxième main, et les qualités notées à la main", [["ast", 0.8], ["deux", 0.2]], 0.35, MAIN_PASSEUR),
+      F_SER(0.2), F_CON(0.15), F_DEF(0.1), F_ATT(0.05), F_PRO(0.15)],
+    central: [F_ATT(0.3), F_CON(0.35), F_SER(0.15), F_DEF(0.05), F_PRO(0.15)],
+    pointu: [F_ATT(0.4), F_SER(0.2), F_CON(0.15), F_DEF(0.05), F_PRO(0.2)],
+    "receptionneur-attaquant": [F_ATT(0.28), F_REC(0.27), F_SER(0.15), F_CON(0.08), F_DEF(0.07), F_PRO(0.15)],
     // États-Unis : « Attaquant » (poste estimé, la NCAA ne publie pas la réception)
-    attaquant: [Object.assign({}, ATTAQUE, { p: 0.3 }), Object.assign({}, VOLUME, { p: 0.15 }), Object.assign({}, SERVICE, { p: 0.15 }),
-      Object.assign({}, CONTRE, { p: 0.1 }), Object.assign({}, DEFENSE, { p: 0.1 }), Object.assign({}, POINTS, { p: 0.1 }), Object.assign({}, TDJ, { p: 0.1 })]
+    attaquant: [F_ATT(0.4), F_SER(0.2), F_CON(0.15), F_DEF(0.1), F_PRO(0.15)]
   };
   var TOUS_AXES_LNV = [];
   Object.keys(PROFILS_LNV).forEach(function (k) { PROFILS_LNV[k].forEach(function (x) { if (!TOUS_AXES_LNV.some(function (y) { return y.cle === x.cle; })) TOUS_AXES_LNV.push(x); }); });
@@ -4133,14 +4179,17 @@
     Object.keys(groupes).forEach(function (k) {
       var g = groupes[k], axes = PROFILS_LNV[profilIdLnv(g[0])], scores = new Map();
       var rangMesure = {};
-      Object.keys(MESURES_LNV).forEach(function (m) { rangMesure[m] = rangsLnv(g, function (l) { return MESURES_LNV[m](l._sn); }); });
-      g.forEach(function (l) { l.notes = { gen: null }; scores.set(l, {}); });
+      Object.keys(MESURES_LNV).forEach(function (m) { rangMesure[m] = rangsLnv(g, function (l) { return MESURES_LNV[m](l._sn, l); }); });
+      g.forEach(function (l) {
+        l.notes = { gen: null }; scores.set(l, {}); l.capa = {};
+        Object.keys(rangMesure).forEach(function (m) { var r = rangMesure[m].get(l); if (r != null) l.capa[m] = 1 + Math.round(19 * r); });
+      });
       axes.forEach(function (ax) {
         // Score de l'axe = moyenne pondérée des rangs des mesures connues, puis classé à son tour
         var brut = new Map();
         g.forEach(function (l) {
           var t = 0, p = 0; ax.m.forEach(function (x) { var r = rangMesure[x[0]].get(l); if (r != null) { t += r * x[1]; p += x[1]; } });
-          if (p) brut.set(l, t / p);
+          if (p >= 0.3) brut.set(l, t / p);  // pas de note de famille sur une capacité secondaire seule (la taille, par ex.)
         });
         var r = rangsLnv(g, function (l) { return brut.has(l) ? brut.get(l) : null; });
         g.forEach(function (l) { if (r.has(l)) { l.notes[ax.cle] = Math.round(50 + 45 * r.get(l)); scores.get(l)[ax.cle] = r.get(l); } else l.notes[ax.cle] = null; });
@@ -4149,7 +4198,7 @@
       // quelques gestes (NCAA : la défense pour un libéro, les passes pour un passeur ; Bundesliga : ses classements)
       var gen = rangsLnv(g, function (l) {
         var sc = scores.get(l), t = 0, p = 0, gestes = 0, peu = /^(ncaa|vbl)$/.test(l._sn.source);
-        axes.forEach(function (ax) { if (sc[ax.cle] != null) { t += sc[ax.cle] * ax.p; p += ax.p; if (ax.cle !== "tdj") gestes++; } });
+        axes.forEach(function (ax) { if (sc[ax.cle] != null) { t += sc[ax.cle] * ax.p; p += ax.p; if (ax.cle !== "pro") gestes++; } });
         return (gestes >= 2 || (peu && gestes >= 1)) && p ? t / p : null;
       });
       g.forEach(function (l) { if (gen.has(l)) l.notes.gen = Math.round(50 + 45 * gen.get(l)); });
@@ -4230,6 +4279,37 @@
         (src === "base" && (profilIdLnv(l) === "passeur") ? " La passe n'est pas publiée par cette ligue : le passeur est jugé sur le service, le contre et le temps de jeu." : "") +
         (src === "base" && (profilIdLnv(l) === "libero") ? " La défense n'est pas publiée par cette ligue." : "") })]);
   }
+  // Grille des capacités façon Football Manager : une carte par famille du radar, chaque capacité de 1 à 20 ;
+  // celles qui ne se mesurent pas viennent de la fiche de suivi (donnees.capacites), sinon « à noter »
+  function noteCapacite(l, cle, suivi) {
+    var c = CAPACITES[cle]; if (!c) return null;
+    if (c[2]) { var m = suivi && suivi.donnees && suivi.donnees.capacites; return m && m[cle] != null ? +m[cle] : null; }
+    return l.capa && l.capa[cle] != null ? l.capa[cle] : null;
+  }
+  function grilleCapacites(l, suivi, autre) {
+    var classe = function (v) { return v == null ? "vide" : v >= 16 ? "haut" : v >= 11 ? "bon" : v >= 6 ? "moyen" : "bas"; };
+    var ligne = function (cle) {
+      var c = CAPACITES[cle], v = noteCapacite(l, cle, suivi), w = autre ? noteCapacite(autre, cle, null) : null;
+      var vide = c[2] ? (suivi ? "à noter" : "—") : "—";
+      return el("li", { title: c[1] + (c[2] ? " (noté à la main dans la fiche de suivi)" : "") }, [el("span", { text: c[0] }),
+        w != null && !c[2] ? el("small", { class: "lm-capa-autre", title: "Valeur de " + nomLnv(autre), text: String(w) }) : null,
+        el("b", { class: "lm-capa-v " + classe(v) + (c[2] && v == null ? " main" : ""), text: v == null ? vide : String(v) })]);
+    };
+    var cartes = axesLnv(l).map(function (f) {
+      var cles = f.m.map(function (x) { return x[0]; }).concat(f.cle === "pro" ? [] : f.main);
+      var v = l.notes && l.notes[f.cle];
+      return el("div", { class: "lm-capa-carte" }, [el("h4", {}, [el("span", { text: f.nom }), el("b", { title: "Note de la famille (50 à 95)", text: v ? String(v) : "—" })]),
+        el("ul", {}, cles.map(ligne))]);
+    });
+    cartes.push(el("div", { class: "lm-capa-carte main" }, [el("h4", {}, [el("span", { text: "Qualités observées" }), el("small", { text: "à la main" })]),
+      el("ul", {}, MAIN_COMMUN.map(ligne))]));
+    return el("div", {}, [
+      autre ? el("p", { class: "lm-capa-legende" }, [el("span", { text: "En gris : " }), el("b", { text: nomLnv(autre) })]) : null,
+      el("div", { class: "lm-capa" }, cartes),
+      el("p", { class: "lnv-intro", text: "Calculées sur ses statistiques : 20 = le meilleur du poste dans sa ligue, 1 = le moins bon ; « — » = chiffre non publié par la ligue ou trop peu de ballons. " +
+        "Les qualités observées (et celles de la passe pour un passeur) se notent dans sa fiche de suivi ; elles ne comptent pas dans la note." })
+    ]);
+  }
   function modaleLnv(a, l, suivi, suivre) {
     var s = statsLnv(l), c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
     var fermer = function () { S.lnvOuvert = null; S.lnvCompare = null; dessiner(); };
@@ -4270,10 +4350,12 @@
         rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
       el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
     ]);
+    var autre = S.lnvCompare ? baseLnv.joueurs.filter(function (x) { return (x.equipe + "-" + x.numero) === S.lnvCompare; })[0] || null : null;
     var notes = el("div", { class: "lm-notes" }, axesLnv(l).map(function (ax) {
       var v = l.notes && l.notes[ax.cle];
       return el("div", { class: "lm-jauge", title: ax.aide }, [el("span", { text: ax.nom }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
     }));
+    var capacites = grilleCapacites(l, suivi, autre);
     var eff = function (g, f, b, t) { return g != null && t >= 1 ? Math.round((g - (f || 0) - (b || 0)) / t * 100) + " %" : "—"; };
     var blocs = [
       bloc("Saison", [["Matchs", n0(s.m)], ["Sets joués", n0(s.s)], ["Points", n0(s.pts)], ["Points par set", parSet(s.pts)]].concat(s.bp != null ? [["Points sur son service", n0(s.bp)]] : []).concat(s.bilan != null ? [["Bilan (points − fautes)", n0(s.bilan)]] : []).concat(s.fautes != null ? [["Fautes (toutes)", n0(s.fautes)]] : [])),
@@ -4312,7 +4394,6 @@
       }))])]) : null;
     // Comparaison (6 décembre 2026) : recherche par nom parmi tous les joueurs de la base, toutes ligues ; le joueur choisi
     // se superpose sur le radar. Sans recherche : les meilleurs du même poste dans sa ligue.
-    var autre = S.lnvCompare ? baseLnv.joueurs.filter(function (x) { return (x.equipe + "-" + x.numero) === S.lnvCompare; })[0] || null : null;
     var ligneComp = function (x) {
       var px = POSTES.filter(function (q) { return q.id === posteIdLnv(x.poste); })[0];
       return el("li", {}, [el("button", { type: "button", class: "lm-comp-choix", onclick: function () { S.lnvCompare = x.equipe + "-" + x.numero; dessiner(); } }, [
@@ -4362,6 +4443,7 @@
     var boite = el("div", { class: "lm", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [tete,
       el("div", { class: "lm-corps" }, [
         el("h3", { class: "fp-titre", text: "Profil de jeu" }), comparer, el("div", { class: "lm-profil" }, [radarLnv(l, autre), notes]),
+        el("h3", { class: "fp-titre" }, ["Capacités", el("small", { text: " de 1 à 20, parmi les joueurs du même poste de sa ligue" })]), capacites,
         el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), s.s ? stats : el("p", { class: "lnv-intro", text: "Pas encore joué cette saison." }),
         tableSaisons ? el("h3", { class: "fp-titre", text: "Saisons précédentes" }) : null, tableSaisons,
         detailSource,
@@ -5006,6 +5088,15 @@
     var membres = membresDuProjet(a.id);
     var suivi = membres.length > 1 ? choix(membres.map(function (m) { return [m.user_id, m.nom || "Membre"]; }), suiviPar(j) || "", "Personne") : null;
     var videos = editeurLignes(d.videos, [{ cle: "titre", nom: "Titre", ph: "Ex. Match contre Tourcoing" }, { cle: "url", nom: "Lien", ph: "https://youtube.com/…", type: "url" }], true, "+ Ajouter une vidéo");
+    var capa = d.capacites || {}, champsCapa = {};
+    var ligneCapa = function (cle) {
+      var c = CAPACITES[cle]; champsCapa[cle] = el("input", { type: "number", min: "1", max: "20", step: "1", inputmode: "numeric", value: capa[cle] == null ? "" : capa[cle], placeholder: "1 à 20" });
+      return champFiche(c[0], champsCapa[cle]);
+    };
+    var capaPasse = el("div", { class: "rc-capa-passe" }, [el("p", { class: "aide-champ", text: "Passeur" }), el("div", { class: "fp-grille rc-capa" }, MAIN_PASSEUR.map(ligneCapa))]);
+    var sourceCapa = saisie(capa.source, "Ex. vu en vidéo contre Tours, avis de son ancien coach, article de presse (lien)");
+    var montrerPasse = function () { capaPasse.hidden = f.poste.value !== "passeur"; };
+    f.poste.addEventListener("change", montrerPasse); montrerPasse();
     var stats = editeurLignes(d.stats, [{ cle: "saison", nom: "Saison", ph: "2025-26" }, { cle: "matchs", nom: "Matchs", type: "number" }, { cle: "sets", nom: "Sets", type: "number" },
       { cle: "points", nom: "Points", type: "number" }, { cle: "attaque", nom: "Attaque %", type: "number" }, { cle: "reception", nom: "Récep. %", type: "number" },
       { cle: "aces", nom: "Aces", type: "number" }, { cle: "contres", nom: "Contres", type: "number" }], false, "+ Ajouter une saison");
@@ -5023,6 +5114,8 @@
         champFiche("Fin de contrat", f.fin_contrat), champFiche("Comment on l'a repéré", f.source),
         champFiche("Profil Volleybox (lien)", f.volleybox, "large")])]),
       sectionFiche("Ce qu'il apporte", [champFiche("Points forts", f.forts, "large"), champFiche("Points à travailler", f.faibles, "large")]),
+      sectionFiche("Capacités observées (1 à 20)", [el("p", { class: "aide-champ", text: "Ce que les statistiques ne mesurent pas : 20 = exceptionnel, 10 = dans la moyenne du niveau. Elles s'affichent dans sa fiche de championnat." }),
+        el("div", { class: "fp-grille rc-capa" }, MAIN_COMMUN.map(ligneCapa)), capaPasse, champFiche("D'où viennent ces notes", sourceCapa, "large")]),
       sectionFiche("Vidéos", [videos.bloc]),
       sectionFiche("Statistiques", [stats.bloc]),
       sectionFiche("Conditions demandées", [el("div", { class: "fp-grille" }, [champFiche("Prix demandé (€ net / mois)", f.prix), champFiche("Nombre de mois", f.mois),
@@ -5060,6 +5153,10 @@
         points_forts: v(f.forts), points_faibles: v(f.faibles), notes: v(f.notes),
         videos: videos.valeur(), stats: stats.valeur()
       });
+      var nCapa = {};
+      Object.keys(champsCapa).forEach(function (k) { var x = n(champsCapa[k]); if (x != null && !(k in CAPACITES && MAIN_PASSEUR.indexOf(k) >= 0 && f.poste.value !== "passeur")) nCapa[k] = Math.max(1, Math.min(20, Math.round(x))); });
+      if (v(sourceCapa)) nCapa.source = v(sourceCapa);
+      donnees.capacites = Object.keys(nCapa).length ? nCapa : null;
       if (suivi) donnees.suivi_par = suivi.value || null;
       Object.keys(donnees).forEach(function (k) { if (donnees[k] == null) delete donnees[k]; });
       var maj = { prenom: v(f.prenom), nom: v(f.nom) || j.nom, poste: v(f.poste), statut: f.statut.value || "repere", prix: n(f.prix), note: note || null,
@@ -8349,7 +8446,7 @@
     else if (ev.key === "a" || ev.key === "A") location.hash = "agenda";
     else if (!S.route && ev.key === "ArrowLeft") changerJour(ajouterJours(S.jour, -1));
     else if (!S.route && ev.key === "ArrowRight") changerJour(ajouterJours(S.jour, 1));
-    else if (ev.key === "Escape" && S.lnvOuvert && app.querySelector(".lm")) { S.lnvOuvert = null; dessiner(); }
+    else if (ev.key === "Escape" && S.lnvOuvert && app.querySelector(".lm")) { S.lnvOuvert = null; S.lnvCompare = null; dessiner(); }
     else if (ev.key === "Escape" && S.mondeOuvert && app.querySelector(".lm")) { S.mondeOuvert = null; monde.ficheId = null; dessiner(); }
     else if (ev.key === "Escape" && S.joueurOuvert && app.querySelector(".rc-panneau")) { S.joueurOuvert = null; dessiner(); }
     else if (ev.key === "Escape" && S.ouvert && app.querySelector(".panneau-part")) { S.ouvert = null; dessiner(); }

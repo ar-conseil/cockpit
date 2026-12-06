@@ -276,7 +276,25 @@ async function lireChampionnats(): Promise<{ clubs: any[]; joueurs: any[]; coupe
   for (const j of tout.joueurs) if (j?.id && !parId.has(String(j.id))) parId.set(String(j.id), j);
   return { clubs: tout.clubs, joueurs: [...parId.values()], coupees };
 }
-const detailDe = (j: any) => j.stats_vbl ?? j.stats_lega ?? j.stats_ncaa ?? j.stats_pls ?? null;
+// Détail : statistiques brutes de la source, plus tout champ que l'appli ajoute (ex. saisons passées, 6 décembre 2026),
+// gardé tel quel pour que le cockpit l'affiche sans attendre une nouvelle version de cette fonction.
+const CHAMPS_CONNUS = new Set(["id", "club", "id_club_lnv", "ligue", "numero", "prenom", "nom", "poste", "annee_naissance", "nationalite", "photo",
+  "stats", "stats_vbl", "stats_lega", "stats_ncaa", "stats_pls", "notes", "maj_le"]);
+const detailDe = (j: any) => {
+  const d: any = { ...(j.stats_vbl ?? j.stats_lega ?? j.stats_ncaa ?? j.stats_pls ?? {}) };
+  for (const k of Object.keys(j ?? {})) if (!CHAMPS_CONNUS.has(k) && j[k] != null && !(k in d)) d[k] = j[k];
+  return Object.keys(d).length ? d : null;
+};
+// Saisons passées envoyées par l'appli : liste [{ saison, ligue?, club?, stats }] ou objet { "2025-2026": {…} }
+function saisonsDe(j: any): any[] {
+  const d = j.detail ?? {};
+  for (const k of Object.keys(d)) {
+    let v = d[k];
+    if (v && typeof v === "object" && !Array.isArray(v) && /saison|histor/i.test(k)) v = Object.keys(v).map((s) => ({ saison: s, ...(typeof v[s] === "object" ? v[s] : {}) }));
+    if (Array.isArray(v) && v.length && v.every((x: any) => x && typeof x === "object" && (x.saison ?? x.season))) return v;
+  }
+  return [];
+}
 // Ligne de la copie locale (ligue_joueurs) -> entrée de la base mondiale. Tous ces championnats sont masculins.
 function entreeChamp(j: any): Entree | null {
   if (!j?.id || !j.nom) return null;
@@ -291,7 +309,11 @@ function entreeChamp(j: any): Entree | null {
     nom_source: `${(j.nom ?? "").toUpperCase()} ${j.prenom ?? ""}`.trim(), prenom: j.prenom ? titre(j.prenom) : null, nom: titre(j.nom),
     faits: { genre: "M", annee: j.annee, nationalite: j.nationalite, poste: d.poste_estime ? null : poste(j.poste), club: j.club, taille: taille && taille > 150 && taille < 240 ? taille : null },
     carrieres: j.club ? [{ club: j.club, club_ref: `club-${j.id_club}`, pays: lig?.pays ?? null, debut: +SAISON.slice(0, 4), fin: null }] : [],
-    stats: j.stats && j.stats.s > 0 ? [{ competition: lig?.nom ?? j.ligue, saison: SAISON, equipe: j.club, stats: j.stats }] : [],
+    stats: (j.stats && j.stats.s > 0 ? [{ competition: lig?.nom ?? j.ligue, saison: SAISON, equipe: j.club, stats: j.stats }] : []).concat(
+      saisonsDe(j).map((x: any) => {
+        const st = x.stats ?? x, saison = String(x.saison ?? x.season).replace("/", "-");
+        return { competition: LIGUES[x.ligue]?.nom ?? x.ligue ?? x.competition ?? lig?.nom ?? j.ligue, saison, equipe: x.club ?? x.equipe ?? null, stats: st };
+      }).filter((x: any) => x.saison !== SAISON && x.stats && (+x.stats.s > 0 || +x.stats.sets > 0))),
   } as Entree;
 }
 // Lecture complète : copie locale à jour, joueurs absents marqués inactifs (jamais effacés).
@@ -420,7 +442,10 @@ Deno.serve(async (req) => {
           const d = await lireChampionnats();
           const parLigue: Record<string, number> = {};
           for (const j of d.joueurs) parLigue[j.ligue] = (parLigue[j.ligue] ?? 0) + 1;
-          return json({ source: s.id, clubs: d.clubs.length, joueurs: d.joueurs.length, par_ligue: parLigue, ligues_coupees: d.coupees,
+          const champs: Record<string, number> = {};
+          for (const j of d.joueurs) for (const k of Object.keys(j)) champs[k] = (champs[k] ?? 0) + 1;
+          const avecSaisons = d.joueurs.filter((j: any) => saisonsDe({ detail: detailDe(j) }).length).length;
+          return json({ source: s.id, clubs: d.clubs.length, joueurs: d.joueurs.length, par_ligue: parLigue, ligues_coupees: d.coupees, champs, avec_saisons: avecSaisons,
             exemples: d.joueurs.slice(0, 3).map((j: any) => entreeChamp({ ...j, id_club: j.id_club_lnv, annee: j.annee_naissance, detail: detailDe(j) })) });
         }
         const e = s.id === "wikidata" ? (await lotWikidata(corps.offset ?? 0)).entrees : [];

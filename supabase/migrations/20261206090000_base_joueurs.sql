@@ -168,7 +168,7 @@ grant select on public.volley_ecarts to authenticated, service_role;
 insert into public.sources_joueurs (id, nom, site, licence, etat, priorite, auto) values
   ('appli-club', 'LNV via l''appli du club (Volstar M2)', 'https://lnv-web.dataproject.com', 'Données déjà reprises chaque jour par l''appli du Harnes Volley-Ball', 'autorisee', 90, true),
   ('wikidata', 'Wikidata', 'https://www.wikidata.org', 'CC0 : données ouvertes, réutilisation libre', 'autorisee', 60, true),
-  ('volleybox', 'Volleybox', 'https://volleybox.net', 'Conditions : collecte automatique interdite sans accord écrit', 'a-demander', 80, false),
+  ('volleybox', 'Volleybox', 'https://volleybox.net', 'Conditions (art. 8) : aspiration interdite sans permission, pages protégées par Cloudflare. Liens vers les profils repris de Wikidata (P9823, CC0) en attendant un accord écrit', 'a-demander', 80, false),
   ('lnv-dataproject', 'LNV / Data Project (toutes divisions, fiches de match)', 'https://lnv-web.dataproject.com', 'Reprise soumise à accord écrit de Data Project (Genius Sports)', 'a-demander', 85, false),
   ('volleyballworld', 'Volleyball World / FIVB (SuperLega, PlusLiga, sélections)', 'https://en.volleyballworld.com', 'Conditions : aspiration interdite', 'a-demander', 80, false),
   ('cev', 'CEV (coupes d''Europe, sélections)', 'https://www.cev.eu', 'Pas d''export public connu : accord à demander', 'a-demander', 75, false),

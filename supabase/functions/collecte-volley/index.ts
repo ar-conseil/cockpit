@@ -7,6 +7,10 @@
 //                  du club (tables publiques joueurs_lnv et equipes_lnv, clé publique de l'appli).
 // Une source fermée (Volleybox, Data Project hors appli, Volleyball World…) n'est jamais lue ici tant que son accord
 // n'est pas enregistré, et elle aurait alors son propre lecteur (export ou interface fournie par la source).
+// Volleybox (audit du 6 décembre 2026) : toutes les pages (profils, clubs, effectifs, transferts, matchs) sont derrière
+// une vérification anti-robots Cloudflare, et ses conditions (art. 8) interdisent d'aspirer les données sans permission
+// ou de contourner ses protections. Sans accord, on n'enregistre que le LIEN vers le profil Volleybox, repris de
+// Wikidata (propriété P9823 « Volleybox ID », CC0) : identité « volleybox » rattachée à la fiche, aucune donnée lue chez eux.
 // Rapprochement : même identifiant chez la source, sinon même nom et prénom (sans accents) et même date ou année de
 // naissance ; plusieurs candidats = nouvelle fiche marquée « à vérifier » (jamais de fusion au hasard).
 // Appel : propriétaire connecté ou x-cle-synchro. { auto: true } (pg_cron) ; { source, recommencer? } ; { bilan: true }.
@@ -49,6 +53,7 @@ type Entree = {
   faits: Record<string, string | number | null | undefined>;      // naissance (AAAA-MM-JJ), annee, nationalite, taille, poste, main, photo, club
   carrieres?: { club: string; club_ref?: string | null; pays?: string | null; debut?: number | null; fin?: number | null; selection?: boolean }[];
   stats?: { competition: string; saison: string; match_ref?: string; equipe?: string | null; stats: Record<string, number> }[];
+  liens?: { source: string; ref: string; url: string | null; nom_source: string }[];   // identifiants chez d'autres sources (ex. Volleybox)
 };
 
 async function integrer(db: any, source: string, entrees: Entree[]) {
@@ -94,6 +99,7 @@ async function integrer(db: any, source: string, entrees: Entree[]) {
     }
     touches.add(id!);
     identites.push({ personne_id: id, source, ref: e.ref, url: e.url ?? null, nom_source: e.nom_source, vu_le: maintenant });
+    for (const l of e.liens ?? []) identites.push({ personne_id: id, source: l.source, ref: l.ref, url: l.url, nom_source: l.nom_source, vu_le: maintenant });
     for (const [champ, v] of Object.entries(e.faits)) {
       if (v == null || v === "") continue;
       faits.push({ personne_id: id, champ, source, valeur: String(v), vu_le: maintenant });
@@ -109,7 +115,9 @@ async function integrer(db: any, source: string, entrees: Entree[]) {
     }
   };
   await lots("volley_personnes", nouvelles);
-  await lots("volley_identites", identites, "source,ref");
+  // Un même identifiant ne peut figurer qu'une fois dans un envoi (deux fiches Wikidata avec le même lien Volleybox)
+  const idsVus = new Set<string>();
+  await lots("volley_identites", identites.filter((x) => { const k = `${x.source}|${x.ref}`; if (idsVus.has(k)) return false; idsVus.add(k); return true; }), "source,ref");
   await lots("volley_faits", faits, "personne_id,champ,source");
   // Carrière d'une source : remplacée en entier à chaque passage (une source peut corriger ses dates)
   const ids = [...touches];
@@ -142,7 +150,7 @@ const an = (d: string | null) => (d && /^\d{4}/.test(d) ? +d.slice(0, 4) : null)
 
 async function lotWikidata(offset: number): Promise<{ entrees: Entree[]; fini: boolean }> {
   const lignes = await sparql(`
-SELECT ?p ?pLabel ?prenomLabel ?famLabel ?naiss ?prec ?genre ?h ?natSport ?nat ?posteLabel ?mainLabel ?img WHERE {
+SELECT ?p ?pLabel ?prenomLabel ?famLabel ?naiss ?prec ?genre ?h ?natSport ?nat ?posteLabel ?mainLabel ?img ?vb WHERE {
   { SELECT ?p WHERE { ?p wdt:P106 wd:Q15117302 } ORDER BY ?p LIMIT ${LOT_WIKIDATA} OFFSET ${offset} }
   OPTIONAL { ?p wdt:P735 ?prenom }
   OPTIONAL { ?p wdt:P734 ?fam }
@@ -154,6 +162,7 @@ SELECT ?p ?pLabel ?prenomLabel ?famLabel ?naiss ?prec ?genre ?h ?natSport ?nat ?
   OPTIONAL { ?p wdt:P413 ?poste }
   OPTIONAL { ?p wdt:P552 ?main }
   OPTIONAL { ?p wdt:P18 ?img }
+  OPTIONAL { ?p wdt:P9823 ?vb }
   SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en,it,pl,es,pt,de". }
 }`);
   const parQ = new Map<string, any>();
@@ -163,7 +172,7 @@ SELECT ?p ?pLabel ?prenomLabel ?famLabel ?naiss ?prec ?genre ?h ?natSport ?nat ?
     if (!parQ.has(q)) { parQ.set(q, { b, postes: new Set<string>() }); ordre.push(q); }
     const x = parQ.get(q);
     const pst = poste(val(b, "posteLabel")); if (pst) x.postes.add(pst);
-    for (const k of ["prenomLabel", "famLabel", "naiss", "prec", "genre", "h", "natSport", "nat", "mainLabel", "img"]) if (!val(x.b, k) && val(b, k)) x.b = { ...x.b, [k]: b[k] };
+    for (const k of ["prenomLabel", "famLabel", "naiss", "prec", "genre", "h", "natSport", "nat", "mainLabel", "img", "vb"]) if (!val(x.b, k) && val(b, k)) x.b = { ...x.b, [k]: b[k] };
   }
   if (!ordre.length) return { entrees: [], fini: true };
   // Carrières des joueurs du lot
@@ -214,9 +223,18 @@ SELECT ?p ?club ?clubLabel ?pays ?debut ?fin ?sel WHERE {
         photo: val(b, "img")?.replace(/^http:/, "https:") ?? null, club: actuel?.club ?? null,
       },
       carrieres,
+      liens: lienVolleybox(val(b, "vb"), etiquette),
     });
   }
   return { entrees, fini: ordre.length < LOT_WIKIDATA };
+}
+
+// Lien Volleybox d'après l'identifiant noté dans Wikidata (P9823, ex. « p1783 ») : adresse officielle de renvoi
+// https://volleybox.net/fr/wd-p1783 (format donné par Wikidata, P1630), qui ouvre le profil.
+export function lienVolleybox(id: string | null, nom: string) {
+  const ref = (id ?? "").trim();
+  if (!/^[pt]\d+$/.test(ref)) return [];
+  return [{ source: "volleybox", ref, url: `https://volleybox.net/fr/wd-${ref}`, nom_source: `${nom} (lien repris de Wikidata)` }];
 }
 
 // ---------- Appli du club (Volstar M2, repris de la LNV) ----------
@@ -280,6 +298,7 @@ Deno.serve(async (req) => {
     return json({
       personnes: await compte("volley_personnes"), a_verifier: await compte("volley_personnes", (q) => q.eq("a_verifier", true)),
       identites: await compte("volley_identites"), plusieurs_sources: null,
+      liens_volleybox: await compte("volley_identites", (q) => q.eq("source", "volleybox")),
       carrieres: await compte("volley_carrieres"), selections: await compte("volley_carrieres", (q) => q.eq("selection", true)),
       stats: await compte("volley_stats"), sources,
     });

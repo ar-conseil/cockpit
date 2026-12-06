@@ -118,7 +118,9 @@ async function integrer(db: any, source: string, entrees: Entree[]) {
   // Un même identifiant ne peut figurer qu'une fois dans un envoi (deux fiches Wikidata avec le même lien Volleybox)
   const idsVus = new Set<string>();
   await lots("volley_identites", identites.filter((x) => { const k = `${x.source}|${x.ref}`; if (idsVus.has(k)) return false; idsVus.add(k); return true; }), "source,ref");
-  await lots("volley_faits", faits, "personne_id,champ,source");
+  // Deux entrées du même lot peuvent viser la même fiche (doublon chez la source) : une seule ligne par clé, la dernière
+  const unique = (lignes: any[], cle: (x: any) => string) => [...new Map(lignes.map((x) => [cle(x), x])).values()];
+  await lots("volley_faits", unique(faits, (x) => `${x.personne_id}|${x.champ}`), "personne_id,champ,source");
   // Carrière d'une source : remplacée en entier à chaque passage (une source peut corriger ses dates)
   const ids = [...touches];
   for (let i = 0; i < ids.length; i += 300) {
@@ -127,7 +129,7 @@ async function integrer(db: any, source: string, entrees: Entree[]) {
   }
   const vues = new Set<string>();
   await lots("volley_carrieres", carrieres.filter((c) => { const k = `${c.personne_id}|${c.club_ref}|${c.debut}`; if (vues.has(k)) return false; vues.add(k); return true; }));
-  await lots("volley_stats", stats, "personne_id,source,competition,saison,match_ref");
+  await lots("volley_stats", unique(stats, (x) => `${x.personne_id}|${x.competition}|${x.saison}|${x.match_ref}`), "personne_id,source,competition,saison,match_ref");
   for (let i = 0; i < ids.length; i += 200) {
     const { error } = await db.rpc("volley_resoudre_lot", { ids: ids.slice(i, i + 200) });
     if (error) throw error;

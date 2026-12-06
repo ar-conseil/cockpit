@@ -4288,6 +4288,25 @@
     if (c[2]) return null;
     return l.capa && l.capa[cle] != null ? l.capa[cle] : null;
   }
+  // Radar d'un joueur suivi (6 décembre 2026) : une famille où Antonin a mis au moins une note est recalculée avec
+  // toutes ses capacités sur 20 (les siennes et les calculées) ; la note générale suit. Les autres familles ne bougent pas.
+  function notesAvecSuivi(l, suivi) {
+    var m = suivi && suivi.donnees && suivi.donnees.capacites;
+    if (!m || !Object.keys(m).some(function (k) { return k in CAPACITES; })) return l;
+    var lv = Object.create(l), n = Object.assign({}, l.notes), change = false, t = 0, p = 0;
+    axesLnv(l).forEach(function (f) {
+      var cles = f.m.concat(f.main.map(function (k) { return [k, 0.15]; }));
+      if (cles.some(function (x) { return m[x[0]] != null; })) {
+        var s = 0, w = 0;
+        cles.forEach(function (x) { var v = noteCapacite(l, x[0], suivi); if (v != null) { s += v * x[1]; w += x[1]; } });
+        if (w) { n[f.cle] = Math.round(50 + 45 * (s / w - 1) / 19); change = true; }
+      }
+      if (n[f.cle] != null) { t += n[f.cle] * f.p; p += f.p; }
+    });
+    if (!change) return l;
+    if (p) n.gen = Math.round(t / p);
+    lv.notes = n; lv.avecSuivi = true; return lv;
+  }
   function grilleCapacites(l, suivi, autre) {
     var classe = function (v) { return v == null ? "vide" : v >= 16 ? "haut" : v >= 11 ? "bon" : v >= 6 ? "moyen" : "bas"; };
     var ligne = function (cle) {
@@ -4314,6 +4333,7 @@
     ]);
   }
   function modaleLnv(a, l, suivi, suivre) {
+    var lv = notesAvecSuivi(l, suivi);
     var s = statsLnv(l), c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
     var fermer = function () { S.lnvOuvert = null; S.lnvCompare = null; dessiner(); };
     var pc = function (x, y) { return x != null && y ? Math.round(x / y * 100) + " %" : "—"; };
@@ -4348,17 +4368,17 @@
         el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.lnvOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
           : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { S.lnvOuvert = null; suivre(l); } })].concat(liens))
       ]),
-      el("div", { class: "lm-note", title: "Note de la carte (50 à 95)" }, [el("b", { text: c.note ? String(c.note) : "—" }), el("span", { text: "note" }),
+      el("div", { class: "lm-note", title: lv.avecSuivi ? "Note avec tes notes de la fiche de suivi (50 à 95) ; sur les seules statistiques : " + (c.note || "—") : "Note de la carte (50 à 95)" }, [el("b", { text: lv.notes && lv.notes.gen ? String(lv.notes.gen) : "—" }), el("span", { text: lv.avecSuivi ? "avec tes notes" : "note" }),
         valeurLnv(l, a) ? el("em", { class: "lm-valeur", text: "≈ " + fmtN.format(valeurLnv(l, a)) + " € net / mois" }) : null,
         rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
       el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
     ]);
     var autre = S.lnvCompare ? baseLnv.joueurs.filter(function (x) { return (x.equipe + "-" + x.numero) === S.lnvCompare; })[0] || null : null;
     var notes = el("div", { class: "lm-notes" }, axesLnv(l).map(function (ax) {
-      var v = l.notes && l.notes[ax.cle];
+      var v = lv.notes && lv.notes[ax.cle];
       return el("div", { class: "lm-jauge", title: ax.aide }, [el("span", { text: ax.nom }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
     }));
-    var capacites = grilleCapacites(l, suivi, autre);
+    var capacites = grilleCapacites(lv, suivi, autre);
     var eff = function (g, f, b, t) { return g != null && t >= 1 ? Math.round((g - (f || 0) - (b || 0)) / t * 100) + " %" : "—"; };
     var blocs = [
       bloc("Saison", [["Matchs", n0(s.m)], ["Sets joués", n0(s.s)], ["Points", n0(s.pts)], ["Points par set", parSet(s.pts)]].concat(s.bp != null ? [["Points sur son service", n0(s.bp)]] : []).concat(s.bilan != null ? [["Bilan (points − fautes)", n0(s.bilan)]] : []).concat(s.fautes != null ? [["Fautes (toutes)", n0(s.fautes)]] : [])),
@@ -4445,7 +4465,7 @@
       })())]) : null;
     var boite = el("div", { class: "lm", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [tete,
       el("div", { class: "lm-corps" }, [
-        el("h3", { class: "fp-titre", text: "Profil de jeu" }), comparer, el("div", { class: "lm-profil" }, [radarLnv(l, autre), notes]),
+        el("h3", { class: "fp-titre", text: "Profil de jeu" }), comparer, el("div", { class: "lm-profil" }, [radarLnv(lv, autre), notes]),
         el("h3", { class: "fp-titre" }, ["Capacités", el("small", { text: " de 1 à 20, parmi les joueurs du même poste de sa ligue" })]), capacites,
         el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), s.s ? stats : el("p", { class: "lnv-intro", text: "Pas encore joué cette saison." }),
         tableSaisons ? el("h3", { class: "fp-titre", text: "Saisons précédentes" }) : null, tableSaisons,

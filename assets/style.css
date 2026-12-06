@@ -2917,3 +2917,4 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lm-capa-v small { font-size: 9.5px; font-weight: 500; opacity: .7; margin-left: 1px; }
 .lm-capa-perso { font-style: normal; font-size: 11px; color: #2f6fde; }
 .rc-capa-groupe .aide-champ { margin: 10px 0 4px; font-weight: 600; }
+.lm-capa-v.estime { opacity: .75; font-style: italic; outline: 1px dashed currentColor; outline-offset: -1px; }

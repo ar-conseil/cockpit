@@ -4307,12 +4307,26 @@
     if (p) n.gen = Math.round(t / p);
     lv.notes = n; lv.avecSuivi = true; return lv;
   }
+  // Estimation des qualités observées à partir des capacités calculées (6 décembre 2026) : en attendant une note
+  // sourcée, moyenne des capacités qui s'en approchent le plus ; affichée « ≈ », jamais comptée dans le radar.
+  var ESTIMATIONS = {
+    technique: ["eff", "disc", "qual", "reg", "ast"], detente: ["taille", "blk", "vol", "agr"], vitesse: ["dig", "charge", "lecture"],
+    mental: ["fiab", "decisif", "sur", "tdj"], leadership: ["exp", "tdj", "dispo"],
+    qpasse: ["ast", "fiab"], vision: ["ast", "deux"], rapid: ["ast", "blk"], suspension: ["deux", "blk", "agr"], choix: ["fiab", "ast", "tdj"]
+  };
+  function estimeCapacite(l, cle) {
+    var src = (ESTIMATIONS[cle] || []).filter(function (k) { return l.capa && l.capa[k] != null; });
+    if (src.length < 2) return null;
+    return { v: Math.round(src.reduce(function (s, k) { return s + l.capa[k]; }, 0) / src.length), de: src.map(function (k) { return CAPACITES[k][0].toLowerCase(); }) };
+  }
   function grilleCapacites(l, suivi, autre) {
     var classe = function (v) { return v == null ? "vide" : v >= 16 ? "haut" : v >= 11 ? "bon" : v >= 6 ? "moyen" : "bas"; };
     var ligne = function (cle) {
       var c = CAPACITES[cle], v = noteCapacite(l, cle, suivi), w = autre ? noteCapacite(autre, cle, null) : null;
       var perso = suivi && suivi.donnees && suivi.donnees.capacites && suivi.donnees.capacites[cle] != null;
-      var vide = c[2] ? (suivi ? "à noter" : "—") : "—";
+      var vide = c[2] ? (suivi ? "à noter" : "—") : "—", est = v == null && c[2] ? estimeCapacite(l, cle) : null;
+      if (est) return el("li", { title: c[1] + " : estimé à partir de " + est.de.join(", ") + (suivi ? " ; ta note dans la fiche de suivi le remplace" : "") }, [el("span", { text: c[0] }),
+        el("b", { class: "lm-capa-v estime " + classe(est.v) }, ["≈ " + est.v, el("small", { text: "/20" })])]);
       return el("li", { title: c[1] + (perso ? " (ta note, fiche de suivi)" : c[2] ? " (à noter dans la fiche de suivi)" : "") }, [el("span", {}, [c[0], perso ? el("i", { class: "lm-capa-perso", text: " · ta note" }) : null]),
         w != null && !c[2] ? el("small", { class: "lm-capa-autre", title: "Valeur de " + nomLnv(autre), text: String(w) }) : null,
         el("b", { class: "lm-capa-v " + classe(v) + (c[2] && v == null ? " main" : "") }, v == null ? [vide] : [String(v), el("small", { text: "/20" })])]);
@@ -4329,7 +4343,7 @@
       autre ? el("p", { class: "lm-capa-legende" }, [el("span", { text: "En gris : " }), el("b", { text: nomLnv(autre) })]) : null,
       el("div", { class: "lm-capa" }, cartes),
       el("p", { class: "lnv-intro", text: "Calculées sur ses statistiques : 20 = le meilleur du poste dans sa ligue, 1 = le moins bon ; « — » = chiffre non publié par la ligue ou trop peu de ballons. " +
-        "Pour un joueur suivi, toutes les notes se modifient dans sa fiche de suivi (« ta note ») ; elles ne changent pas la note générale." })
+        "« ≈ » : qualité estimée à partir de ses statistiques, en attendant une note observée. Pour un joueur suivi, toutes les notes se modifient dans sa fiche de suivi (« ta note »), et son radar en tient compte." })
     ]);
   }
   function modaleLnv(a, l, suivi, suivre) {

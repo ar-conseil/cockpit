@@ -3848,22 +3848,34 @@
     baseLnv.enCours = true;
     Promise.all([
       clientClubLnv.from("joueurs_lnv").select("equipe, numero, prenom, nom, poste, annee, photo, photo_id, nationalite, stats, notes, maj_le"),
-      clientClubLnv.from("equipes_lnv").select("id, nom, logo")
+      clientClubLnv.from("equipes_lnv").select("*")
     ]).then(function (r) {
       baseLnv.enCours = false;
       if (r[0].error || r[1].error) { baseLnv.erreur = "La base de l'appli du club ne répond pas."; return; }
       baseLnv.equipes = {}; (r[1].data || []).forEach(function (e) { baseLnv.equipes[e.id] = e; });
       baseLnv.joueurs = r[0].data || []; baseLnv.lu = Date.now(); baseLnv.erreur = null;
+      // Ligue de chaque équipe : colonne « ligue » de l'appli, sinon d'après l'adresse des photos (lnv, vbl…) d'un joueur de l'équipe
+      baseLnv.sourceEquipe = {};
+      baseLnv.joueurs.forEach(function (l) { var m = /dataproject\.com\/([a-z]+)\//.exec(l.photo || ""); if (m) baseLnv.sourceEquipe[l.equipe] = m[1]; });
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
   }
   function sansAccent(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
   function posteIdLnv(p) {
     p = sansAccent(p);
-    return /libero/.test(p) ? "libero" : /central|middle/.test(p) ? "central" : /passeur|setter/.test(p) ? "passeur" : /pointu|opposite/.test(p) ? "pointu" : /recep|outside/.test(p) ? "receptionneur-attaquant" : null;
+    return /libero/.test(p) ? "libero" : /central|middle|mittel/.test(p) ? "central" : /passeur|setter|zuspiel/.test(p) ? "passeur" : /pointu|opposite|diagonal/.test(p) ? "pointu" : /recep|outside|angreifer|annahme/.test(p) ? "receptionneur-attaquant" : null;
   }
   function nomLnv(l) { return [l.prenom, l.nom ? l.nom.toLowerCase().replace(/(^|[\s'-])(\S)/g, function (m, a, b) { return a + b.toUpperCase(); }) : ""].filter(Boolean).join(" "); }
-  function equipeLnv(l) { return (baseLnv.equipes[l.equipe] || {}).nom || ""; }
+  function equipeLnv(l) { var e = baseLnv.equipes[l.equipe]; return e ? e.nom || e.nom_appli || "" : "Équipe n° " + l.equipe; }
+  // Championnat d'un joueur (6 décembre 2026 : l'appli du club lit aussi la Ligue A et la Bundesliga allemande)
+  var NOMS_LIGUES = { lnv: "LNV", vbl: "Bundesliga (Allemagne)" };
+  function champLnv(l) {
+    var e = baseLnv.equipes[l.equipe];
+    if (e) return !e.ligue ? "LNV" : /^[AB]$/.test(e.ligue) ? "Ligue " + e.ligue : String(e.ligue);   // equipes_lnv = équipes de la LNV
+    var src = (baseLnv.sourceEquipe || {})[l.equipe];
+    return src ? NOMS_LIGUES[src] || src.toUpperCase() : "Autre";
+  }
+  function estLnv(l) { var c = champLnv(l); return c === "LNV" || /^Ligue [AB]$/.test(c); }
   function ageLnv(l) { return l.annee ? new Date().getFullYear() - l.annee : null; }
   // Fiche du cockpit <-> joueur LNV : lien posé au « Suivre », sinon même nom (et même prénom, ou nom unique dans la base)
   function lnvDe(j) {
@@ -3946,12 +3958,12 @@
       return el("div", { class: "lm-bloc" }, [el("h4", { text: titre }), el("dl", {}, lignes.map(function (x) { return el("div", {}, [el("dt", { text: x[0] }), el("dd", { text: x[1] == null ? "—" : String(x[1]) })]); }))]);
     };
     // Rang parmi les joueurs du même poste de la division (note de la carte)
-    var memePoste = baseLnv.joueurs.filter(function (x) { return posteIdLnv(x.poste) === posteIdLnv(l.poste) && x.notes && x.notes.gen; })
+    var memePoste = baseLnv.joueurs.filter(function (x) { return posteIdLnv(x.poste) === posteIdLnv(l.poste) && champLnv(x) === champLnv(l) && x.notes && x.notes.gen; })
       .sort(function (x, y) { return y.notes.gen - x.notes.gen; });
     var rang = memePoste.indexOf(l) + 1;
     var recherche = encodeURIComponent(nom + " volley");
     var liens = [
-      l.photo_id ? el("a", { class: "btn-contour petit", href: "https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=" + l.equipe + "&PlayerID=" + l.photo_id + "&ID=139", target: "_blank", rel: "noopener noreferrer", text: "Fiche LNV" }) : null,
+      l.photo_id && estLnv(l) ? el("a", { class: "btn-contour petit", href: "https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=" + l.equipe + "&PlayerID=" + l.photo_id + "&ID=139", target: "_blank", rel: "noopener noreferrer", text: "Fiche LNV" }) : null,
       el("a", { class: "btn-contour petit", href: "https://www.youtube.com/results?search_query=" + recherche, target: "_blank", rel: "noopener noreferrer", text: "▶ Vidéos" }),
       el("a", { class: "btn-contour petit", href: "https://www.google.com/search?q=" + encodeURIComponent("site:volleybox.net " + nom), target: "_blank", rel: "noopener noreferrer", text: "Volleybox" })
     ];
@@ -4001,7 +4013,7 @@
     var q = sansAccent(S.chercheLnv || ""), poste = S.posteLnv || "", equipe = S.equipeLnv || "", tri = S.triLnv || "note";
     // Filtres (6 décembre 2026) : championnat (si l'appli du club en donne plusieurs), nationalité, âge
     var champ = S.champLnv || "", nat = S.natLnv || "", ages = S.ageLnv || "";
-    var champDe = function (l) { var e = baseLnv.equipes[l.equipe]; return (e && e.division) || "Volstar (Ligue B)"; };
+    var champDe = champLnv;
     var champs = {}, nats = {};
     baseLnv.joueurs.forEach(function (l) { champs[champDe(l)] = 1; if (l.nationalite) nats[l.nationalite] = (nats[l.nationalite] || 0) + 1; });
     var dansAge = function (l) {
@@ -4049,7 +4061,7 @@
       choixTri
     ]);
     var suivre = function (l) {
-      var donnees = { lnv: { equipe: l.equipe, numero: l.numero }, equipe: equipeLnv(l), division: "Volstar M2", source: "Base LNV" };
+      var donnees = { lnv: { equipe: l.equipe, numero: l.numero }, equipe: equipeLnv(l), division: champLnv(l), source: "Base LNV" };
       if (l.nationalite) donnees.nationalite = l.nationalite;
       if (ageLnv(l)) donnees.age = ageLnv(l);
       if (S.filtreSuiviJ && S.filtreSuiviJ !== "personne") donnees.suivi_par = S.filtreSuiviJ;
@@ -4059,10 +4071,15 @@
     };
     // Classement (6 décembre 2026) : rang d'après la note LNV, dans toute la division ou au poste choisi (la recherche et le club n'y changent rien)
     var rangDe = {};
+    // Rang calculé dans le championnat du joueur (on ne compare pas une note de Ligue B à une note de Bundesliga)
+    var parChamp = {};
     baseLnv.joueurs.filter(function (l) { return l.notes && l.notes.gen && (!poste || posteIdLnv(l.poste) === poste); })
-      .sort(function (x, y) { return y.notes.gen - x.notes.gen; }).forEach(function (l, i, t) {
+      .forEach(function (l) { (parChamp[champLnv(l)] = parChamp[champLnv(l)] || []).push(l); });
+    Object.keys(parChamp).forEach(function (c) {
+      parChamp[c].sort(function (x, y) { return y.notes.gen - x.notes.gen; }).forEach(function (l, i, t) {
         rangDe[l.equipe + "-" + l.numero] = i > 0 && t[i - 1].notes.gen === l.notes.gen ? rangDe[t[i - 1].equipe + "-" + t[i - 1].numero] : i + 1;
       });
+    });
     var lignes = js.slice(0, 200).map(function (l) {
       var rg = rangDe[l.equipe + "-" + l.numero];
       var c = chiffresLnv(l), deja = suiviDe[l.equipe + "-" + l.numero], p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
@@ -4085,7 +4102,7 @@
       ]);
     });
     return el("div", { class: "lnv" }, [
-      el("p", { class: "lnv-intro", text: "Classement d'après la note LNV, calculée sur les statistiques de la saison (attaque, service, réception, contre, points par set, temps de jeu ; poids selon le poste). Le rang est donné " + (poste ? "au poste" : "dans toute la division") + ". Tous les joueurs de Volstar M2 (" + Object.keys(baseLnv.equipes).length + " clubs, " + baseLnv.joueurs.length + " joueurs), mis à jour chaque jour par l'appli du club. « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." }),
+      el("p", { class: "lnv-intro", text: "Classement d'après la note LNV, calculée sur les statistiques de la saison (attaque, service, réception, contre, points par set, temps de jeu ; poids selon le poste). Le rang est donné dans le championnat du joueur" + (poste ? ", au poste" : "") + ". " + Object.keys(champs).length + " championnat" + (Object.keys(champs).length > 1 ? "s" : "") + " (" + Object.keys(champs).sort().join(", ") + ") : " + Object.keys(baseLnv.joueurs.reduce(function (o, l) { o[l.equipe] = 1; return o; }, {})).length + " clubs, " + baseLnv.joueurs.length + " joueurs), mis à jour chaque jour par l'appli du club. « Suivre » ajoute le joueur à ta liste ; ses statistiques restent à jour dans sa fiche." }),
       (function () {
         var g = grilleValeur(a);
         var mini = el("input", { type: "number", step: "50", min: "0", value: String(g.min), "aria-label": "Valeur pour une note de 50" });
@@ -4117,7 +4134,7 @@
   // soit la source ; chaque valeur garde sa source ; les écarts entre sources sont montrés, jamais masqués.
   var PAYS_NOMS = { FRA: "France", ITA: "Italie", POL: "Pologne", ESP: "Espagne", PRT: "Portugal", BEL: "Belgique", DEU: "Allemagne", CHE: "Suisse",
     TUR: "Turquie", GRC: "Grèce", NLD: "Pays-Bas", CZE: "Tchéquie", AUT: "Autriche", SVN: "Slovénie", SRB: "Serbie", RUS: "Russie", UKR: "Ukraine",
-    BRA: "Brésil", USA: "États-Unis", ARG: "Argentine", JPN: "Japon", CHN: "Chine", IRN: "Iran", CAN: "Canada", BGR: "Bulgarie", HRV: "Croatie", CUB: "Cuba" };
+    BRA: "Brésil", USA: "États-Unis", GER: "Allemagne", NED: "Pays-Bas", SUI: "Suisse", POR: "Portugal", SLO: "Slovénie", CRO: "Croatie", BUL: "Bulgarie", GRE: "Grèce", ARG: "Argentine", JPN: "Japon", CHN: "Chine", IRN: "Iran", CAN: "Canada", BGR: "Bulgarie", HRV: "Croatie", CUB: "Cuba" };
   var CHAMPS_FAITS = [["naissance", "Naissance"], ["annee", "Année de naissance"], ["genre", "Genre"], ["nationalite", "Nationalité"], ["taille", "Taille"],
     ["poste", "Poste"], ["main", "Main"], ["club", "Club actuel"], ["photo", "Photo"]];
   var monde = { sources: null, liste: null, total: 0, enCours: false, cle: "", manque: false, erreur: null, fiche: null, ficheId: null };
@@ -4296,7 +4313,7 @@
         el("h3", { class: "fp-titre", text: "Statistiques" }),
         s.length ? el("table", { class: "mo-stats" }, [el("thead", {}, [el("tr", {}, ["Saison", "Compétition", "Équipe", "M", "Sets", "Pts", "Att. %", "Réc. + %", "Aces", "Contres", "Source"].map(function (t) { return el("th", { text: t }); }))]),
           el("tbody", {}, s.map(function (x) { var t = x.stats || {}; return el("tr", {}, [x.saison, x.competition, x.equipe || "—", t.m, t.s, t.pts, pc(t.attWin || 0, t.att), pc(t.recPos || 0, t.rec), t.ace, t.blk, nomSource(x.source)].map(function (v) { return el("td", { text: v == null ? "—" : String(v) }); })); }))])
-          : el("p", { class: "mo-manque", text: "Aucune statistique dans les sources lues (seule la Volstar M2 est couverte pour l'instant)." }),
+          : el("p", { class: "mo-manque", text: "Aucune statistique dans les sources lues (seuls les championnats lus par l'appli du club sont couverts : LNV et Bundesliga allemande)." }),
         f.histo.length ? el("details", { class: "mo-histo" }, [el("summary", { text: "Historique des modifications (" + f.histo.length + ")" }), el("ul", {}, f.histo.map(function (h) {
           return el("li", { text: quand(new Date(h.le)) + " · " + h.champ + " : " + (h.avant || "vide") + " → " + (h.apres || "vide") });
         }))]) : null,

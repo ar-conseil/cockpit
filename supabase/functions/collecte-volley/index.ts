@@ -39,10 +39,10 @@ export function poste(v: string | null | undefined): string | null {
   const s = sansAccent(v ?? "");
   if (!s) return null;
   if (/libero/.test(s)) return "libero";
-  if (/passe|setter|palleggiat|rozgrywaj|colocador|levantador/.test(s)) return "passeur";
+  if (/passe|setter|palleggiat|rozgrywaj|colocador|levantador|zuspiel/.test(s)) return "passeur";
   if (/pointu|opposite|oppost|atakuj|opuest|oposto|diagonal/.test(s)) return "pointu";
-  if (/centr|middle|blocker|srodkow/.test(s)) return "central";
-  if (/recep|outside|hitter|wing|schiacciat|banda|przyjmuj|receptor|ponta|attaquant|spiker/.test(s)) return "receptionneur-attaquant";
+  if (/centr|middle|blocker|srodkow|mittel/.test(s)) return "central";
+  if (/recep|outside|hitter|wing|schiacciat|banda|przyjmuj|receptor|ponta|attaquant|spiker|angreifer|annahme/.test(s)) return "receptionneur-attaquant";
   return null;
 }
 const main = (v: string | null | undefined) => { const s = sansAccent(v ?? ""); return /left|gauch/.test(s) ? "gaucher" : /right|droit/.test(s) ? "droitier" : null; };
@@ -239,7 +239,14 @@ export function lienVolleybox(id: string | null, nom: string) {
   return [{ source: "volleybox", ref, url: `https://volleybox.net/fr/wd-${ref}`, nom_source: `${nom} (lien repris de Wikidata)` }];
 }
 
-// ---------- Appli du club (Volstar M2, repris de la LNV) ----------
+// ---------- Appli du club (LNV Ligue A et B, Bundesliga allemande : ce que l'appli du club lit déjà) ----------
+// Championnat d'une équipe : colonne « ligue » de l'appli (A, B), sinon l'adresse des photos de ses joueurs (lnv, vbl).
+const PAYS_LIGUE: Record<string, string> = { lnv: "FRA", vbl: "DEU" };
+function competition(src: string, ligue: string | null): string {
+  if (src === "lnv") return ligue === "A" ? "Ligue A" : "Volstar M2";
+  if (src === "vbl") return "Bundesliga (Allemagne)";
+  return src.toUpperCase();
+}
 async function lireAppliClub(): Promise<Entree[]> {
   if (!CLUB_CLE) throw new Error("clé publique de l'appli du club absente (secret APPLI_CLUB_CLE)");
   const lire = async (chemin: string) => {
@@ -248,21 +255,28 @@ async function lireAppliClub(): Promise<Entree[]> {
     return r.json();
   };
   const [joueurs, equipes] = await Promise.all([
-    lire("joueurs_lnv?select=equipe,numero,prenom,nom,poste,annee,photo_id,nationalite,stats,maj_le"),
-    lire("equipes_lnv?select=id,nom"),
+    lire("joueurs_lnv?select=equipe,numero,prenom,nom,poste,annee,photo,photo_id,nationalite,stats,maj_le"),
+    lire("equipes_lnv?select=*"),
   ]);
-  const nomEquipe = new Map<number, string>((equipes as any[]).map((e) => [e.id, e.nom]));
+  const equipe = new Map<number, any>((equipes as any[]).map((e) => [e.id, e]));
+  const srcEquipe = new Map<number, string>();
+  for (const j of joueurs as any[]) { const m = /dataproject\.com\/([a-z]+)\//.exec(j.photo ?? ""); if (m) srcEquipe.set(j.equipe, m[1]); }
   return (joueurs as any[]).map((j) => {
-    const club = nomEquipe.get(j.equipe) ?? null;
-    const ref = j.photo_id ? String(j.photo_id) : `${j.equipe}-${j.numero}`;
+    const e = equipe.get(j.equipe);
+    const src = srcEquipe.get(j.equipe) ?? (e ? "lnv" : "");
+    if (!src) return null;   // équipe dont on ne sait pas le championnat : laissée de côté
+    const club = e?.nom ?? null;
+    const comp = competition(src, e?.ligue ?? null);
+    const lnv = src === "lnv";
+    const ref = j.photo_id ? (lnv ? String(j.photo_id) : `${src}-${j.photo_id}`) : `${src === "lnv" ? "" : src + "-"}${j.equipe}-${j.numero}`;
     return {
-      ref, url: j.photo_id ? `https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=${j.equipe}&PlayerID=${j.photo_id}&ID=139` : null,
+      ref, url: j.photo_id && lnv ? `https://lnv-web.dataproject.com/PlayerDetails.aspx?TeamID=${j.equipe}&PlayerID=${j.photo_id}&ID=139` : null,
       nom_source: `${(j.nom ?? "").toUpperCase()} ${j.prenom ?? ""}`.trim(), prenom: j.prenom ? titre(j.prenom) : null, nom: titre(j.nom ?? ""),
       faits: { annee: j.annee, nationalite: j.nationalite, poste: poste(j.poste), club },
-      carrieres: club ? [{ club, club_ref: `lnv-${j.equipe}`, pays: "FRA", debut: +SAISON.slice(0, 4), fin: null }] : [],
-      stats: j.stats && j.stats.m > 0 ? [{ competition: "Volstar M2", saison: SAISON, equipe: club, stats: j.stats }] : [],
+      carrieres: club ? [{ club, club_ref: `${src}-${j.equipe}`, pays: PAYS_LIGUE[src] ?? null, debut: +SAISON.slice(0, 4), fin: null }] : [],
+      stats: j.stats && j.stats.m > 0 ? [{ competition: comp, saison: SAISON, equipe: club, stats: j.stats }] : [],
     } as Entree;
-  }).filter((e) => e.nom);
+  }).filter((e): e is Entree => !!e && !!e.nom);
 }
 
 // ---------- Un passage pour une source ----------

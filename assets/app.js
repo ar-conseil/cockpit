@@ -3900,6 +3900,43 @@
 
   // Fiche d'un joueur de la base LNV, en fenêtre par-dessus la liste (5 décembre 2026, demande d'Antonin)
   var NOTES_LNV = [["att", "Attaque"], ["ser", "Service"], ["rec", "Réception"], ["con", "Contre"], ["pts", "Points / set"], ["pre", "Temps de jeu"]];
+  // Toile d'araignée (6 décembre 2026, demande d'Antonin, façon Football Manager) : les 6 notes du joueur (calculées sur
+  // ses vraies statistiques LNV) face à la moyenne des joueurs du même poste ; une note absente (pas assez de jeu) reste vide.
+  function radarLnv(l) {
+    var poste = posteIdLnv(l.poste);
+    var pairs = (baseLnv.joueurs || []).filter(function (x) { return posteIdLnv(x.poste) === poste && x.notes; });
+    var moy = {};
+    NOTES_LNV.forEach(function (n) {
+      var v = pairs.map(function (x) { return x.notes[n[0]]; }).filter(function (v) { return v != null; });
+      moy[n[0]] = v.length ? Math.round(v.reduce(function (a, b) { return a + b; }, 0) / v.length) : null;
+    });
+    var NS = "http://www.w3.org/2000/svg", T = 340, C = T / 2, R = 118, n = NOTES_LNV.length;
+    var svg = function (tag, at) { var e = document.createElementNS(NS, tag); Object.keys(at || {}).forEach(function (k) { e.setAttribute(k, at[k]); }); return e; };
+    var pt = function (i, v) { var ang = -Math.PI / 2 + i * 2 * Math.PI / n, r = R * Math.max(0, Math.min(1, ((v == null ? 40 : v) - 40) / 60)); return [C + r * Math.cos(ang), C + r * Math.sin(ang)]; };
+    var racine = svg("svg", { viewBox: "0 0 " + T + " " + T, class: "radar", role: "img", "aria-label": "Notes de " + nomLnv(l) + " comparées à la moyenne du poste" });
+    [55, 70, 85, 100].forEach(function (v) {
+      racine.appendChild(svg("polygon", { class: "radar-grille", points: NOTES_LNV.map(function (x, i) { return pt(i, v).join(","); }).join(" ") }));
+    });
+    NOTES_LNV.forEach(function (x, i) { var e = pt(i, 100); racine.appendChild(svg("line", { class: "radar-axe", x1: C, y1: C, x2: e[0], y2: e[1] })); });
+    var forme = function (vals, cls) { racine.appendChild(svg("polygon", { class: cls, points: NOTES_LNV.map(function (x, i) { return pt(i, vals[x[0]]).join(","); }).join(" ") })); };
+    forme(moy, "radar-moyenne");
+    forme(l.notes || {}, "radar-joueur");
+    NOTES_LNV.forEach(function (x, i) {
+      var v = (l.notes || {})[x[0]]; if (v == null) return;
+      var q = pt(i, v); racine.appendChild(svg("circle", { class: "radar-point", cx: q[0], cy: q[1], r: 3.5 }));
+    });
+    // Étiquettes : nom de la note, note du joueur (vert, encadrée si au-dessus de la moyenne), moyenne du poste (bleu)
+    var etiquettes = el("div", { class: "radar-etiquettes" }, NOTES_LNV.map(function (x, i) {
+      var ang = -Math.PI / 2 + i * 2 * Math.PI / n, v = (l.notes || {})[x[0]], m = moy[x[0]];
+      var gauche = 50 + 46 * Math.cos(ang), haut = 50 + 46 * Math.sin(ang);
+      return el("span", { class: "radar-lib", style: "left:" + gauche + "%;top:" + haut + "%" }, [
+        el("b", { class: "rj" + (v != null && m != null && v > m ? " mieux" : ""), text: v == null ? "—" : String(v) }),
+        el("i", { class: "rm" + (v != null && m != null && m > v ? " mieux" : ""), text: m == null ? "—" : String(m) }), el("span", { text: x[1] })]);
+    }));
+    var p = POSTES.filter(function (x) { return x.id === poste; })[0];
+    return el("div", { class: "radar-cadre" }, [el("div", { class: "radar-zone" }, [racine, etiquettes]),
+      el("p", { class: "radar-legende" }, [el("span", { class: "rj-l", text: nomLnv(l) }), el("span", { class: "rm-l", text: "Moyenne des " + (p ? p.nom.toLowerCase() + "s" : "joueurs") + " de la division (" + pairs.length + ")" })])]);
+  }
   function modaleLnv(a, l, suivi, suivre) {
     var s = l.stats || {}, c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
     var fermer = function () { S.lnvOuvert = null; dessiner(); };
@@ -3949,7 +3986,7 @@
     ]);
     var boite = el("div", { class: "lm", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [tete,
       el("div", { class: "lm-corps" }, [
-        el("h3", { class: "fp-titre", text: "Notes de la carte" }), notes,
+        el("h3", { class: "fp-titre", text: "Profil de jeu" }), el("div", { class: "lm-profil" }, [radarLnv(l), notes]),
         el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), stats,
         el("p", { class: "lnv-intro", text: "Source : LNV, reprise chaque jour par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux de la division qui ont assez joué, de 50 à 95." })
       ])
@@ -4053,6 +4090,230 @@
     ]);
   }
 
+  // ---------- Base mondiale des joueurs (6 décembre 2026) ----------
+  // Base unifiée (tables volley_*) remplie par la fonction serveur collecte-volley, seulement depuis des sources
+  // autorisées : Wikidata (données ouvertes) et la LNV reprise par l'appli du club. Un joueur = une fiche, quelle que
+  // soit la source ; chaque valeur garde sa source ; les écarts entre sources sont montrés, jamais masqués.
+  var PAYS_NOMS = { FRA: "France", ITA: "Italie", POL: "Pologne", ESP: "Espagne", PRT: "Portugal", BEL: "Belgique", DEU: "Allemagne", CHE: "Suisse",
+    TUR: "Turquie", GRC: "Grèce", NLD: "Pays-Bas", CZE: "Tchéquie", AUT: "Autriche", SVN: "Slovénie", SRB: "Serbie", RUS: "Russie", UKR: "Ukraine",
+    BRA: "Brésil", USA: "États-Unis", ARG: "Argentine", JPN: "Japon", CHN: "Chine", IRN: "Iran", CAN: "Canada", BGR: "Bulgarie", HRV: "Croatie", CUB: "Cuba" };
+  var CHAMPS_FAITS = [["naissance", "Naissance"], ["annee", "Année de naissance"], ["genre", "Genre"], ["nationalite", "Nationalité"], ["taille", "Taille"],
+    ["poste", "Poste"], ["main", "Main"], ["club", "Club actuel"], ["photo", "Photo"]];
+  var monde = { sources: null, liste: null, total: 0, enCours: false, cle: "", manque: false, erreur: null, fiche: null, ficheId: null };
+  function chargerSourcesMonde(force) {
+    if (monde.manque || (monde.sources && !force)) return;
+    db.from("sources_joueurs").select("*").order("priorite", { ascending: false }).then(function (r) {
+      if (r.error) { monde.manque = /does not exist|schema cache|relation/i.test(r.error.message || ""); monde.erreur = monde.manque ? null : r.error.message; }
+      else monde.sources = r.data || [];
+      if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
+    });
+  }
+  function cleMonde() { return JSON.stringify([S.chercheMonde || "", S.genreMonde || "M", S.posteMonde || "", S.natMonde || "", S.tailleMonde || "", S.triMonde || "taille", S.pageMonde || 0]); }
+  function chargerMonde() {
+    var cle = cleMonde();
+    if (monde.manque || monde.enCours || monde.cle === cle) return;
+    monde.enCours = true; monde.cle = cle;
+    var q = db.from("volley_personnes").select("id, prenom, nom, naissance, annee, genre, nationalite, taille, poste, main, photo, club, a_verifier", { count: "exact" });
+    var mots = sansAccent(S.chercheMonde || "");
+    if (mots) mots.split(" ").forEach(function (m) { if (m) q = q.like("cle", "%" + m + "%"); });
+    if ((S.genreMonde || "M") !== "tous") q = q.eq("genre", S.genreMonde || "M");
+    if (S.posteMonde) q = q.eq("poste", S.posteMonde);
+    if (S.natMonde) q = q.eq("nationalite", S.natMonde);
+    if (S.tailleMonde) q = q.gte("taille", +S.tailleMonde);
+    var tri = S.triMonde || "taille";
+    q = tri === "jeunes" ? q.order("annee", { ascending: false, nullsFirst: false }) : tri === "nom" ? q.order("cle") : tri === "recent" ? q.order("maj_le", { ascending: false }) : q.order("taille", { ascending: false, nullsFirst: false });
+    var page = S.pageMonde || 0;
+    q.range(page * 100, page * 100 + 99).then(function (r) {
+      monde.enCours = false;
+      if (r.error) { monde.manque = /does not exist|schema cache|relation/i.test(r.error.message || ""); monde.erreur = monde.manque ? null : r.error.message; }
+      else { monde.liste = r.data || []; monde.total = r.count || 0; monde.erreur = null; }
+      if (cle !== cleMonde()) { monde.cle = ""; chargerMonde(); return; }
+      if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
+    });
+  }
+  function chargerFicheMonde(id) {
+    if (monde.ficheId === id) return;
+    monde.ficheId = id; monde.fiche = null;
+    Promise.all([
+      db.from("volley_personnes").select("*").eq("id", id).single(),
+      db.from("volley_faits").select("champ, source, valeur, vu_le").eq("personne_id", id),
+      db.from("volley_identites").select("source, ref, url, nom_source, vu_le").eq("personne_id", id),
+      db.from("volley_carrieres").select("club, pays, debut, fin, selection, source").eq("personne_id", id),
+      db.from("volley_stats").select("competition, saison, match_ref, equipe, stats, source, maj_le").eq("personne_id", id).order("saison", { ascending: false }),
+      db.from("volley_historique").select("champ, avant, apres, le").eq("personne_id", id).order("le", { ascending: false }).limit(30)
+    ]).then(function (r) {
+      if (monde.ficheId !== id) return;
+      monde.fiche = { p: r[0].data, faits: r[1].data || [], ids: r[2].data || [], carrieres: r[3].data || [], stats: r[4].data || [], histo: r[5].data || [] };
+      dessiner();
+    });
+  }
+  function nomSource(id) { var s = (monde.sources || []).filter(function (x) { return x.id === id; })[0]; return s ? s.nom : id; }
+  function valeurLisible(champ, v) {
+    if (v == null || v === "") return "—";
+    if (champ === "naissance") return lireJour(v).toLocaleDateString("fr-FR");
+    if (champ === "taille") return v + " cm";
+    if (champ === "poste") return ((POSTES.filter(function (p) { return p.id === v; })[0]) || { nom: v }).nom;
+    if (champ === "main") return v === "gaucher" ? "Gaucher" : "Droitier";
+    if (champ === "genre") return v === "F" ? "Femme" : "Homme";
+    if (champ === "nationalite") return (PAYS_NOMS[v] ? PAYS_NOMS[v] + " (" + v + ")" : v);
+    return String(v);
+  }
+  function agePersonne(p) { return p.naissance ? ageJoueur({ donnees: { naissance: p.naissance } }) : p.annee ? new Date().getFullYear() - p.annee : null; }
+
+  function vueMonde(a, suivis) {
+    chargerSourcesMonde(false); chargerMonde();
+    if (monde.manque) return el("div", { class: "lnv-vide" }, [el("p", { text: "La base mondiale n'est pas encore installée (mise à jour de la base à appliquer)." })]);
+    var suiviDe = {};
+    suivis.forEach(function (j) { var d = j.donnees || {}; if (d.personne) suiviDe[d.personne] = j; });
+    var recherche = el("input", { type: "search", class: "rc-recherche", value: S.chercheMonde || "", placeholder: "Chercher un joueur (nom, prénom)", "aria-label": "Chercher dans la base mondiale" });
+    recherche.addEventListener("input", function () {
+      S.chercheMonde = recherche.value; S.pageMonde = 0; clearTimeout(S.minuterieJoueurs);
+      S.minuterieJoueurs = setTimeout(function () { chargerMonde(); dessiner(); var r = app.querySelector(".mo-barre .rc-recherche"); if (r) { r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 300);
+    });
+    var choix = function (cle, liste, aria) {
+      var s = el("select", { class: "rc-tri", "aria-label": aria }, liste.map(function (x) { return el("option", { value: x[0], selected: (S[cle] || liste[0][0]) === x[0], text: x[1] }); }));
+      s.addEventListener("change", function () { S[cle] = s.value; S.pageMonde = 0; dessiner(); });
+      return s;
+    };
+    var barre = el("div", { class: "barre-partenaires rc-barre lnv-barre mo-barre" }, [
+      el("div", { class: "groupe-choix" }, [["", "Tous les postes"]].concat(POSTES.map(function (p) { return [p.id, p.nom]; })).map(function (x) {
+        return el("button", { type: "button", class: "puce-choix" + ((S.posteMonde || "") === x[0] ? " actif" : ""), "aria-pressed": (S.posteMonde || "") === x[0] ? "true" : "false", text: x[1],
+          onclick: function () { S.posteMonde = x[0]; S.pageMonde = 0; dessiner(); } });
+      })),
+      recherche,
+      choix("genreMonde", [["M", "Hommes"], ["F", "Femmes"], ["tous", "Hommes et femmes"]], "Genre"),
+      choix("natMonde", [["", "Toutes nationalités"]].concat(Object.keys(PAYS_NOMS).sort(function (x, y) { return PAYS_NOMS[x].localeCompare(PAYS_NOMS[y]); }).map(function (k) { return [k, PAYS_NOMS[k]]; })), "Nationalité"),
+      choix("tailleMonde", [["", "Toutes tailles"], ["190", "1,90 m et plus"], ["195", "1,95 m et plus"], ["200", "2 m et plus"], ["205", "2,05 m et plus"]], "Taille"),
+      choix("triMonde", [["taille", "Tri : taille"], ["jeunes", "Tri : plus jeunes"], ["nom", "Tri : nom"], ["recent", "Tri : mis à jour"]], "Trier par")
+    ]);
+    var suivre = function (p) {
+      var d = { personne: p.id, source: "Base mondiale" };
+      if (p.naissance) d.naissance = p.naissance; else if (agePersonne(p)) d.age = agePersonne(p);
+      ["nationalite", "taille", "main"].forEach(function (k) { if (p[k] != null) d[k] = p[k]; });
+      if (p.club) d.equipe = p.club;
+      if (S.filtreSuiviJ && S.filtreSuiviJ !== "personne") d.suivi_par = S.filtreSuiviJ;
+      db.from("joueurs").insert({ activite_id: a.id, prenom: p.prenom || null, nom: p.nom, poste: p.poste || null, statut: "repere", donnees: d })
+        .select().single().then(verifier).then(function (res) { S.mondeOuvert = null; S.joueurs.push(res.data); S.joueurOuvert = res.data.id; S.ongletJoueur = "fiche"; dessiner(); signaler("Ajouté à tes joueurs suivis"); });
+    };
+    var liste = monde.liste;
+    var lignes = (liste || []).map(function (p) {
+      var po = POSTES.filter(function (x) { return x.id === p.poste; })[0], deja = suiviDe[p.id], age = agePersonne(p);
+      var ouvrir = function () { S.mondeOuvert = p.id; dessiner(); };
+      return el("li", { class: "lnv-ligne mo-ligne", tabindex: "0", title: "Voir la fiche de " + [p.prenom, p.nom].filter(Boolean).join(" "),
+        onclick: function (ev) { if (ev.target.closest("button, a")) return; ouvrir(); }, onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) ouvrir(); } }, [
+        p.photo ? el("img", { class: "lnv-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=96" : ""), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+          : el("span", { class: "rc-avatar", style: "--p:" + (po ? po.c : "#9a968f"), text: (p.prenom || "?").charAt(0) + (p.nom || "").charAt(0) }),
+        el("span", { class: "part-nom" }, [el("b", { text: [p.prenom, p.nom].filter(Boolean).join(" ") + (p.a_verifier ? " ?" : "") }),
+          el("small", { text: [age ? age + " ans" : null, p.nationalite ? (PAYS_NOMS[p.nationalite] || p.nationalite) : null].filter(Boolean).join(" · ") || "Âge et nationalité inconnus" })]),
+        el("span", { class: "rc-col-poste" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : el("span", { class: "rc-poste vide", text: "Poste inconnu" })]),
+        el("span", { class: "lnv-n mo-club", text: p.club || "Club actuel inconnu" }),
+        el("span", { class: "lnv-n", title: "Taille" }, [el("em", { text: "T " }), p.taille ? p.taille + " cm" : "—"]),
+        deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
+          : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(p); } })
+      ]);
+    });
+    var page = S.pageMonde || 0, pages = Math.ceil(monde.total / 100);
+    var sourcesOk = (monde.sources || []).filter(function (s) { return s.etat === "autorisee"; });
+    return el("div", { class: "lnv mo" }, [
+      el("p", { class: "lnv-intro", text: (liste ? fmtN.format(monde.total) + " joueurs pour ce filtre. " : "Chargement… ") + "Sources lues : " + (sourcesOk.map(function (s) { return s.nom; }).join(", ") || "aucune pour l'instant") + ". Une valeur absente est marquée « inconnu » : rien n'est deviné." }),
+      barre,
+      el("ul", { class: "liste-part lnv-liste mo-liste" }, liste ? (lignes.length ? lignes : [el("li", { class: "vide", text: monde.erreur || "Aucun joueur pour cette recherche." })]) : [el("li", { class: "vide", text: "Chargement…" })]),
+      pages > 1 ? el("div", { class: "mo-pages" }, [
+        el("button", { type: "button", class: "btn-contour petit", disabled: page <= 0, text: "← Précédents", onclick: function () { S.pageMonde = page - 1; dessiner(); } }),
+        el("span", { text: "Page " + (page + 1) + " sur " + fmtN.format(pages) }),
+        el("button", { type: "button", class: "btn-contour petit", disabled: page >= pages - 1, text: "Suivants →", onclick: function () { S.pageMonde = page + 1; dessiner(); } })]) : null,
+      S.mondeOuvert ? modaleMonde(S.mondeOuvert, suiviDe[S.mondeOuvert], suivre) : null
+    ]);
+  }
+
+  function modaleMonde(id, suivi, suivre) {
+    chargerFicheMonde(id);
+    var fermer = function () { S.mondeOuvert = null; monde.ficheId = null; dessiner(); };
+    var f = monde.fiche;
+    if (!f || !f.p) return el("div", { class: "lm-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), el("div", { class: "lm" }, [el("p", { class: "lnv-intro", text: "Chargement de la fiche…" })])]);
+    var p = f.p, po = POSTES.filter(function (x) { return x.id === p.poste; })[0], nom = [p.prenom, p.nom].filter(Boolean).join(" "), age = agePersonne(p);
+    // Une ligne par champ : valeur retenue + valeur de chaque source (les écarts sautent aux yeux)
+    var lignesFaits = CHAMPS_FAITS.filter(function (c) { return c[0] !== "photo"; }).map(function (c) {
+      var parSource = f.faits.filter(function (x) { return x.champ === c[0]; });
+      var valeurs = {}; parSource.forEach(function (x) { valeurs[x.valeur] = true; });
+      var ecart = Object.keys(valeurs).length > 1;
+      return el("tr", { class: ecart ? "mo-ecart" : "" }, [el("th", { text: c[1] }), el("td", { text: valeurLisible(c[0], p[c[0]]) }),
+        el("td", { class: "mo-sources" }, parSource.length ? parSource.map(function (x) { return el("span", { text: nomSource(x.source) + " : " + valeurLisible(c[0], x.valeur) }); }) : [el("span", { class: "mo-manque", text: "Aucune source" })])]);
+    });
+    var carr = f.carrieres.slice().sort(function (x, y) { return (y.debut || 0) - (x.debut || 0) || (y.fin || 0) - (x.fin || 0); });
+    var annees = function (c) { return c.debut && c.fin ? (c.debut === c.fin ? String(c.debut) : c.debut + "–" + c.fin) : c.debut ? "depuis " + c.debut : c.fin ? "jusqu'en " + c.fin : "années inconnues"; };
+    var s = f.stats.filter(function (x) { return !x.match_ref; });
+    var pc = function (a, b) { return b ? Math.round(a / b * 100) + " %" : "—"; };
+    var boite = el("div", { class: "lm mo-fiche", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [
+      el("header", { class: "lm-tete", style: "--p:" + (po ? po.c : "#9a968f") }, [
+        p.photo ? el("img", { class: "lm-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=300" : ""), alt: "Photo de " + nom, referrerpolicy: "no-referrer" })
+          : el("span", { class: "lm-photo vide", text: (p.prenom || "?").charAt(0) + (p.nom || "").charAt(0) }),
+        el("div", { class: "lm-id" }, [
+          el("p", { class: "surtitre", text: p.club || "Club actuel inconnu" }),
+          el("h2", { text: nom }),
+          el("div", { class: "panneau-puces" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : null,
+            age ? el("span", { class: "panneau-montant", text: age + " ans" }) : null, p.taille ? el("span", { class: "panneau-montant", text: p.taille + " cm" }) : null,
+            p.nationalite ? el("span", { class: "panneau-montant", text: p.nationalite }) : null, suivi ? puceStatut(suivi) : null,
+            p.a_verifier ? el("span", { class: "rc-statut st-observe", text: "Homonyme possible : à vérifier" }) : null]),
+          el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.mondeOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
+            : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { suivre(p); } })].concat(f.ids.filter(function (x) { return lienSur(x.url); }).map(function (x) {
+              return el("a", { class: "btn-contour petit", href: x.url, target: "_blank", rel: "noopener noreferrer", text: nomSource(x.source) });
+            })))
+        ]),
+        el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
+      ]),
+      el("div", { class: "lm-corps" }, [
+        el("h3", { class: "fp-titre", text: "Informations et sources" }),
+        el("table", { class: "mo-faits" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" }), el("th", { text: "Retenu" }), el("th", { text: "Selon chaque source" })])]), el("tbody", {}, lignesFaits)]),
+        el("h3", { class: "fp-titre", text: "Carrière" + (carr.length ? " (" + carr.length + ")" : "") }),
+        carr.length ? el("ul", { class: "mo-carriere" }, carr.map(function (c) {
+          return el("li", { class: c.selection ? "selection" : "" }, [el("b", { text: annees(c) }), el("span", { text: c.club + (c.pays ? " · " + (PAYS_NOMS[c.pays] || c.pays) : "") + (c.selection ? " (sélection)" : "") }), el("em", { text: nomSource(c.source) })]);
+        })) : el("p", { class: "mo-manque", text: "Aucun club connu dans les sources lues." }),
+        el("h3", { class: "fp-titre", text: "Statistiques" }),
+        s.length ? el("table", { class: "mo-stats" }, [el("thead", {}, [el("tr", {}, ["Saison", "Compétition", "Équipe", "M", "Sets", "Pts", "Att. %", "Réc. + %", "Aces", "Contres", "Source"].map(function (t) { return el("th", { text: t }); }))]),
+          el("tbody", {}, s.map(function (x) { var t = x.stats || {}; return el("tr", {}, [x.saison, x.competition, x.equipe || "—", t.m, t.s, t.pts, pc(t.attWin || 0, t.att), pc(t.recPos || 0, t.rec), t.ace, t.blk, nomSource(x.source)].map(function (v) { return el("td", { text: v == null ? "—" : String(v) }); })); }))])
+          : el("p", { class: "mo-manque", text: "Aucune statistique dans les sources lues (seule la Volstar M2 est couverte pour l'instant)." }),
+        f.histo.length ? el("details", { class: "mo-histo" }, [el("summary", { text: "Historique des modifications (" + f.histo.length + ")" }), el("ul", {}, f.histo.map(function (h) {
+          return el("li", { text: quand(new Date(h.le)) + " · " + h.champ + " : " + (h.avant || "vide") + " → " + (h.apres || "vide") });
+        }))]) : null,
+        el("p", { class: "lnv-intro", text: "Sources : " + f.ids.map(function (x) { return nomSource(x.source) + " (vu " + quand(new Date(x.vu_le)) + ")"; }).join(", ") + ". La valeur retenue est celle de la source la plus fiable ; une ligne surlignée = les sources ne sont pas d'accord." })
+      ])
+    ]);
+    return el("div", { class: "lm-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), boite]);
+  }
+
+  // Sources : état de l'accord, dernier passage, lancement d'une collecte
+  function vueSourcesMonde(a) {
+    chargerSourcesMonde(false);
+    if (monde.manque) return el("div", { class: "lnv-vide" }, [el("p", { text: "La base mondiale n'est pas encore installée (mise à jour de la base à appliquer)." })]);
+    if (!monde.sources) return el("div", { class: "lnv-vide" }, [el("p", { text: monde.erreur || "Chargement des sources…" })]);
+    var ETATS = { "a-demander": "Accord à demander", demande: "Accord demandé", autorisee: "Autorisée", refusee: "Refusée", suspendue: "Suspendue" };
+    var lancer = function (s, ev) {
+      var b = ev.currentTarget; b.disabled = true; b.textContent = "Collecte en cours…";
+      db.functions.invoke("collecte-volley", { body: { source: s.id } }).then(function (r) {
+        var d = r.data || {};
+        signaler(d.erreur ? "Collecte : " + d.erreur : s.nom + " : " + (d.lus || 0) + " lus, " + (d.nouveaux || 0) + " nouveaux, " + (d.rapproches || 0) + " rapprochés");
+        chargerSourcesMonde(true); monde.cle = "";
+      });
+    };
+    return el("div", { class: "pj" }, [
+      el("p", { class: "lnv-intro", text: "Chaque source de données joueurs et son accord. Seules les sources « Autorisées » sont lues ; les autres attendent un accord écrit (ou un export fourni par la source). Mise à jour automatique : Wikidata chaque semaine, la LNV de l'appli du club chaque jour." }),
+      el("ul", { class: "liste-part pj-sources" }, monde.sources.map(function (s) {
+        var b = s.bilan || {}, c = s.curseur || {};
+        return el("li", { class: "pj-source" }, [
+          el("div", { class: "pj-source-tete" }, [
+            el("span", { class: "part-nom" }, [el("b", { text: s.nom }), el("small", { text: s.licence || "" })]),
+            el("span", { class: "pj-etat e-" + s.etat, text: ETATS[s.etat] || s.etat }),
+            el("span", { class: "lnv-n", text: c.en_cours ? "en cours (" + fmtN.format(c.offset || 0) + " lus)" : s.derniere_maj ? "à jour " + quand(new Date(s.derniere_maj)) : "jamais lue" }),
+            el("span", { class: "lnv-n", text: b.lus != null ? b.lus + " lus · " + (b.nouveaux || 0) + " nouveaux · " + (b.rapproches || 0) + " rapprochés" : "" }),
+            s.etat === "autorisee" && !S.invite ? el("button", { type: "button", class: "btn-contour petit", text: "Lancer maintenant", onclick: function (ev) { lancer(s, ev); } })
+              : s.site ? el("a", { class: "btn-texte", href: s.site, target: "_blank", rel: "noopener noreferrer", text: "Site" }) : null
+          ])
+        ]);
+      }))
+    ]);
+  }
+
   function sectionRecrutement(a) {
     chargerBaseLnv(false);
     if (S.joueursManque) return el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Recrutement" })]),
@@ -4117,7 +4378,7 @@
         })) : null,
       recherche, choixTri
     ]);
-    var vues = el("div", { class: "groupe-choix rc-vues", role: "group", "aria-label": "Affichage" }, [["liste", "Liste"], ["postes", "Par poste"], ["base", "Base LNV"]].map(function (x) {
+    var vues = el("div", { class: "groupe-choix rc-vues", role: "group", "aria-label": "Affichage" }, [["liste", "Liste"], ["postes", "Par poste"], ["base", "Base LNV"], ["monde", "Base mondiale"], ["sources", "Sources"]].map(function (x) {
       return bouton(vue === x[0], [x[1]], function () { ecrirePref("vue-recrutement", x[0]); dessiner(); });
     }));
     // Effectif visé : un bloc par poste (nombre de joueurs suivis, signés), qui filtre la liste
@@ -4130,16 +4391,17 @@
         el("small", { text: (js.length > 1 ? "joueurs" : "joueur") + (signes ? " · " + signes + " signé" + (signes > 1 ? "s" : "") : "") })
       ]);
     }));
-    var corps = vue === "base" ? vueBaseLnv(a, tous) : vue === "postes" ? tableauPostes(a, liste) : listeJoueurs(a, liste);
+    var horsListe = ["base", "monde", "sources"].indexOf(vue) >= 0;
+    var corps = vue === "base" ? vueBaseLnv(a, tous) : vue === "monde" ? vueMonde(a, tous) : vue === "sources" ? vueSourcesMonde(a) : vue === "postes" ? tableauPostes(a, liste) : listeJoueurs(a, liste);
     var panneau = null;
     if (S.joueurOuvert) { var jo = tous.filter(function (j) { return j.id === S.joueurOuvert; })[0]; if (jo) panneau = panneauJoueur(jo, a); }
     return el("section", { class: "section rc", id: "s-recrutement", style: "--c:" + a.couleur }, [
       el("div", { class: "volets-part" }, [
         el("p", { class: "aside", text: nbs["en-cours"] + (nbs["en-cours"] > 1 ? " joueurs suivis" : " joueur suivi") + (nbs.signe ? " · " + nbs.signe + " signé" + (nbs.signe > 1 ? "s" : "") : "") }), vues]),
-      vue === "base" ? null : postesBloc, vue === "base" ? null : barre,
-      poste && vue !== "base" ? el("div", { class: "liste-part-titre" }, [el("button", { type: "button", class: "puce-choix actif", onclick: function () { S.filtrePoste = ""; dessiner(); } },
+      horsListe ? null : postesBloc, horsListe ? null : barre,
+      poste && !horsListe ? el("div", { class: "liste-part-titre" }, [el("button", { type: "button", class: "puce-choix actif", onclick: function () { S.filtrePoste = ""; dessiner(); } },
         [poste === "aucun" ? "Sans poste" : (posteDe({ poste: poste }) || {}).nom, el("em", { text: "×" })])]) : null,
-      vue === "base" ? null : ajout, corps, panneau
+      horsListe ? null : ajout, corps, panneau
     ]);
   }
 
@@ -7526,7 +7788,7 @@
     if (m || h.split("?")[0] === "agendas") history.replaceState(null, "", "#" + (S.route === "reglages" ? "reglages/" + S.rubrique : m[1]));
     S.edition = null; S.voirFaites = false;
     if (!activite(S.route)) { S.ouvert = null; S.factureOuverte = null; }
-    if (S.rubrique !== "recrutement") { S.joueurOuvert = null; S.lnvOuvert = null; }
+    if (S.rubrique !== "recrutement") { S.joueurOuvert = null; S.lnvOuvert = null; S.mondeOuvert = null; }
     avecTransition(function () {
       dessiner(); window.scrollTo({ top: 0, behavior: "instant" });
       var cible = (S.factureOuverte && document.getElementById("s-factures")) || (S.ouvert && document.querySelector(".client.ouvert, .ligne-affaire.ouverte"));
@@ -7630,6 +7892,7 @@
     else if (!S.route && ev.key === "ArrowLeft") changerJour(ajouterJours(S.jour, -1));
     else if (!S.route && ev.key === "ArrowRight") changerJour(ajouterJours(S.jour, 1));
     else if (ev.key === "Escape" && S.lnvOuvert && app.querySelector(".lm")) { S.lnvOuvert = null; dessiner(); }
+    else if (ev.key === "Escape" && S.mondeOuvert && app.querySelector(".lm")) { S.mondeOuvert = null; monde.ficheId = null; dessiner(); }
     else if (ev.key === "Escape" && S.joueurOuvert && app.querySelector(".rc-panneau")) { S.joueurOuvert = null; dessiner(); }
     else if (ev.key === "Escape" && S.ouvert && app.querySelector(".panneau-part")) { S.ouvert = null; dessiner(); }
     else if (ev.key === "Escape" && activite(S.route) && S.rubrique) location.hash = S.route;

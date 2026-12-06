@@ -252,6 +252,8 @@ export const LIGUES: Record<string, { nom: string; pays: string }> = {
   PL1: { nom: "Pologne, TAURON Liga", pays: "POL" }, PL2: { nom: "Pologne, TAURON 1. Liga", pays: "POL" },
   US1: { nom: "États-Unis, NCAA Div. I-II", pays: "USA" }, US3: { nom: "États-Unis, NCAA Div. III", pays: "USA" },
   ES1: { nom: "Espagne, Superliga", pays: "ESP" }, ES2: { nom: "Espagne, Superliga 2", pays: "ESP" },
+  PT1: { nom: "Portugal, 1re division", pays: "PRT" }, BE1: { nom: "Belgique, Volley League", pays: "BEL" },
+  SRB1: { nom: "Serbie, Superliga", pays: "SRB" },
 };
 // L'appli ne renvoie pas plus de 1 000 joueurs par appel (plafond de lecture Supabase) : la liste des clubs, toujours
 // complète, donne les ligues, puis une lecture par ligue ({ ligue }) ; une ligue qui touche encore le plafond est signalée.
@@ -331,10 +333,23 @@ async function copierChampionnats(db: any) {
   const nomClub = new Map<number, string>(clubs.map((c: any) => [c.id_lnv, c.nom]));
   const vus = new Map<string, any>();
   for (const j of joueurs) if (j?.id) vus.set(String(j.id), j);
+  // Saisons passées déjà copiées : gardées si l'appli ne les renvoie pas cette fois (jamais effacées par un oubli)
+  const anciennes = new Map<string, any>();
+  for (let p = 0; ; p++) {
+    const { data, error } = await db.from("ligue_joueurs").select("id, saisons:detail->saisons").not("detail->saisons", "is", null).range(p * 1000, p * 1000 + 999);
+    if (error) throw error;
+    for (const x of data ?? []) if (Array.isArray(x.saisons) && x.saisons.length) anciennes.set(x.id, x.saisons);
+    if ((data ?? []).length < 1000) break;
+  }
+  const detailGarde = (j: any) => {
+    const d = detailDe(j), a = anciennes.get(String(j.id));
+    if (!a || (d && Array.isArray(d.saisons) && d.saisons.length)) return d;
+    return { ...(d ?? {}), saisons: a };
+  };
   await lots("ligue_joueurs", [...vus.values()].map((j: any) => ({
     id: String(j.id), id_club: j.id_club_lnv ?? null, club: j.club ?? nomClub.get(j.id_club_lnv) ?? null, ligue: j.ligue,
     numero: j.numero ?? null, prenom: j.prenom ?? null, nom: j.nom ?? null, poste: j.poste ?? null, annee: j.annee_naissance ?? null,
-    nationalite: j.nationalite ?? null, photo: j.photo ?? null, stats: j.stats ?? null, detail: detailDe(j), notes: j.notes ?? null,
+    nationalite: j.nationalite ?? null, photo: j.photo ?? null, stats: j.stats ?? null, detail: detailGarde(j), notes: j.notes ?? null,
     maj_le: j.maj_le ?? null, vu_le: debut, actif: true })), "id");
   const { error, count } = await db.from("ligue_joueurs").update({ actif: false }, { count: "exact" }).eq("actif", true).lt("vu_le", debut);
   if (error) throw error;

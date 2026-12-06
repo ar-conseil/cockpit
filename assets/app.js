@@ -3943,8 +3943,9 @@
   var LIGUES = { A: ["France", "Ligue A"], B: ["France", "Ligue B"], DE1: ["Allemagne", "1. Bundesliga"], IT1: ["Italie", "SuperLega"],
     IT2: ["Italie", "Serie A2"], IT3: ["Italie", "Serie A3"], PL1: ["Pologne", "TAURON Liga"], PL2: ["Pologne", "TAURON 1. Liga"],
     US1: ["États-Unis", "NCAA Div. I-II"], US3: ["États-Unis", "NCAA Div. III"], ES1: ["Espagne", "Superliga"], ES2: ["Espagne", "Superliga 2"],
-    RS1: ["Serbie", "Superliga"], SRB1: ["Serbie", "Superliga"], SR1: ["Serbie", "Superliga"] };
-  var ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "RS1", "SRB1", "SR1", "PL1", "PL2", "US1", "US3"];
+    RS1: ["Serbie", "Superliga"], SRB1: ["Serbie", "Superliga"], SR1: ["Serbie", "Superliga"],
+    PT1: ["Portugal", "1re division"], BE1: ["Belgique", "Volley League"] };
+  var ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "RS1", "SRB1", "SR1", "PL1", "PL2", "US1", "US3"];
   function nomLigue(code) { var x = LIGUES[code]; return x ? x[0] + ", " + x[1] : String(code || ""); }
   // Championnat d'un joueur (6 décembre 2026 : l'appli du club lit aussi la Ligue A et la Bundesliga allemande)
   var NOMS_LIGUES = { lnv: "LNV", vbl: "Bundesliga (Allemagne)", lega: "Italie (Lega Volley)" };

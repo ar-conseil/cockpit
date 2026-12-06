@@ -252,7 +252,7 @@ export const LIGUES: Record<string, { nom: string; pays: string }> = {
   PL1: { nom: "Pologne, TAURON Liga", pays: "POL" }, PL2: { nom: "Pologne, TAURON 1. Liga", pays: "POL" },
   US1: { nom: "États-Unis, NCAA Div. I-II", pays: "USA" }, US3: { nom: "États-Unis, NCAA Div. III", pays: "USA" },
   ES1: { nom: "Espagne, Superliga", pays: "ESP" }, ES2: { nom: "Espagne, Superliga 2", pays: "ESP" },
-  PT1: { nom: "Portugal, Liga Placard", pays: "PRT" }, BE1: { nom: "Belgique, Lotto Volley League", pays: "BEL" },
+  PT1: { nom: "Portugal, 1re division", pays: "PRT" }, BE1: { nom: "Belgique, Volley League", pays: "BEL" },
   SRB1: { nom: "Serbie, Superliga", pays: "SRB" },
 };
 // L'appli ne renvoie pas plus de 1 000 joueurs par appel (plafond de lecture Supabase) : la liste des clubs, toujours

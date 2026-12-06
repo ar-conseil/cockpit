@@ -2890,3 +2890,37 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lm-saisons td { font-family: "Geist Mono", ui-monospace, monospace; }
 .lm-saisons th:nth-child(-n+3), .lm-saisons td:nth-child(-n+3) { text-align: left; font-family: inherit; }
 .lm-saisons tr:last-child td { border-bottom: 0; }
+
+/* Capacités façon Football Manager (6 décembre 2026) */
+.lm-capa { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 6px; }
+.lm-capa-carte { border: 1px solid var(--filet); border-radius: 10px; padding: 10px 12px 8px; background: var(--blanc); }
+.lm-capa-carte.main { background: var(--survol); }
+.lm-capa-carte h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--encre-3); }
+.lm-capa-carte h4 b { font: 700 14px var(--mono); color: var(--encre); }
+.lm-capa-carte h4 small { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.lm-capa-carte ul { list-style: none; margin: 0; padding: 0; }
+.lm-capa-carte li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13.5px; border-top: 1px solid var(--filet); }
+.lm-capa-carte li:first-child { border-top: 0; }
+.lm-capa-carte li > span { flex: 1; min-width: 0; }
+.lm-capa-v { min-width: 30px; text-align: center; font: 700 13px var(--mono); border-radius: 5px; padding: 1px 4px; }
+.lm-capa-v.haut { background: #1f9d6b; color: #fff; }
+.lm-capa-v.bon { background: #cdeedd; color: #126b48; }
+.lm-capa-v.moyen { background: #fbefc9; color: #8a6200; }
+.lm-capa-v.bas { background: #f8d7d3; color: #a3271b; }
+.lm-capa-v.vide { color: var(--encre-3); font-weight: 500; }
+.lm-capa-v.main { font: 500 11.5px var(--sans); color: var(--encre-3); }
+.lm-capa-autre { font: 600 12px var(--mono); color: var(--encre-3); min-width: 22px; text-align: right; }
+.lm-capa-legende { margin: 0 0 8px; font-size: 12.5px; color: var(--encre-3); }
+.rc-capa { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.rc-capa-passe .aide-champ { margin: 10px 0 4px; font-weight: 600; }
+.lm-capa-v { min-width: 44px; }
+.lm-capa-v small { font-size: 9.5px; font-weight: 500; opacity: .7; margin-left: 1px; }
+.lm-capa-perso { font-style: normal; font-size: 11px; color: #2f6fde; }
+.rc-capa-groupe .aide-champ { margin: 10px 0 4px; font-weight: 600; }
+.lm-capa-v.estime { opacity: .75; font-style: italic; outline: 1px dashed currentColor; outline-offset: -1px; }
+.lm-capa-perso.recherche { color: #7a4fd0; }
+.lm-recherche { margin: 12px 0 4px; padding: 12px 14px; border: 1px solid var(--filet); border-radius: 10px; background: var(--blanc); font-size: 13.5px; }
+.lm-recherche h4 { margin: 0 0 6px; font: 600 13px var(--sans); }
+.lm-recherche p { margin: 4px 0; }
+.lm-recherche a { color: #2f6fde; }
+.lm-sources { color: var(--encre-3); font-size: 12.5px; }

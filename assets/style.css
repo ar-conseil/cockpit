@@ -2980,5 +2980,5 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 }
 .rv-haut .rv-note { margin-right: 0; }
 .rv-actions { justify-content: flex-start; }
-.rv-actions > * { flex: none; width: auto; margin: 0; }
+.rv .rv-actions > * { flex: none; width: auto; margin: 0; }
 .rv > .lnv-stats { margin-top: 18px; }

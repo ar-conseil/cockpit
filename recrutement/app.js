@@ -887,6 +887,19 @@
         el("button", { type: "submit", class: "btn-principal", text: "Enregistrer" })
       ])
     ]);
+    // Documents analysés par l'IA (même module que le cockpit : assets/documents-ia.js), en haut de la fiche
+    var CLES_SAISON_IA = { saison: "saison", club: "club", ligue: "ligue", m: "matchs", s: "sets", pts: "points", att_pc: "attaque_pc", ace: "aces", blk: "contres", source: "source" };
+    if (window.DocumentsIA) form.querySelector(".edition-corps").prepend(window.DocumentsIA({
+      db: db, capacites: RC.CAPACITES, invite: !S.proprio, classeBouton: { plein: "btn-principal petit", texte: "btn-lien" },
+      qualite: function (cle) { return champsCapa[cle] || null; }, sourceCapa: sourceCapa,
+      champs: { prenom: f.prenom, nom: f.nom, poste: f.poste, nationalite: f.nationalite, date_naissance: f.naissance, age: f.age, taille: f.taille, main: f.main,
+        hauteur_attaque: f.attaque, hauteur_contre: f.contre, club_actuel: f.equipe, division: f.division, fin_contrat: f.fin_contrat, volleybox: f.volleybox,
+        telephone: f.tel, agent_nom: f.ag_nom, agent_agence: f.ag_agence, agent_telephone: f.ag_tel, agent_email: f.ag_email, agent_commission: f.frais,
+        prix_mensuel: f.prix, nombre_mois: f.mois, avantages: f.avantages },
+      saisons: l ? { editeur: saisonsR, cles: CLES_SAISON_IA } : null,
+      textes: { points_forts: f.forts, points_faibles: f.faibles, faits: l ? faitsR : f.notes },
+      joueur: function () { return { nom: [f.prenom.value, f.nom.value].filter(Boolean).join(" ") || nomJoueur(j), poste: f.poste.value || null, club: f.equipe.value || (l && l.club) || null, annee: l && l.annee || null }; }
+    }));
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       var v = function (i) { var x = i.value.trim(); return x === "" ? null : x; };
@@ -961,7 +974,17 @@
       }).concat([el("button", { type: "button", class: "btn-secondaire petit", text: "+ Ajouter une saison", onclick: function () { lignes.push({}); dessiner(); } })]));
     };
     dessiner();
-    return { bloc: bloc, valeurs: function () {
+    return { bloc: bloc,
+      // Saison proposée par l'analyse de documents : complète la ligne de la même saison (cases vides seulement), sinon en ajoute une
+      fusionner: function (v) {
+        var meme = lignes.filter(function (x) {
+          return String(x.saison || "").trim() === String(v.saison || "").trim() && (!x.club || !v.club || RC.sansAccent(x.club) === RC.sansAccent(v.club));
+        })[0];
+        if (!meme) lignes.push(Object.assign({}, v));
+        else Object.keys(v).forEach(function (k) { if (meme[k] == null || String(meme[k]).trim() === "") meme[k] = v[k]; });
+        dessiner();
+      },
+      valeurs: function () {
       return lignes.map(function (x) {
         var o = {};
         COLS_SAISON.forEach(function (c) { var v = String(x[c[0]] == null ? "" : x[c[0]]).trim(); if (v === "") return; o[c[0]] = /^(m|s|pts|att_pc|ace|blk)$/.test(c[0]) && !isNaN(+v.replace(",", ".")) ? +v.replace(",", ".") : v; });
@@ -1040,6 +1063,18 @@
       ].filter(Boolean)),
       el("footer", { class: "edition-pied" }, [el("span"), el("button", { type: "button", class: "btn-secondaire", text: "Annuler", onclick: fermer }), el("button", { type: "submit", class: "btn-principal", text: "Enregistrer" })])
     ]);
+    // Documents analysés par l'IA (même module que le cockpit), en haut de la fiche (après l'avis aux collaborateurs)
+    if (window.DocumentsIA) {
+      var corpsL = form.querySelector(".edition-corps"), avis = corpsL.querySelector(":scope > p.edit-aide");
+      corpsL.insertBefore(window.DocumentsIA({
+        db: db, capacites: RC.CAPACITES, invite: !S.proprio, classeBouton: { plein: "btn-principal petit", texte: "btn-lien" },
+        qualite: function (cle) { return champsCapa[cle] || null; }, sourceCapa: null,
+        champs: { prenom: f.prenom, nom: f.nom, poste: f.poste, nationalite: f.nationalite, annee_naissance: f.annee, taille: f.taille },
+        saisons: { editeur: saisons, cles: { saison: "saison", club: "club", ligue: "ligue", m: "matchs", s: "sets", pts: "points", att_pc: "attaque_pc", ace: "aces", blk: "contres", source: "source" } },
+        textes: { faits: faits },
+        joueur: function () { return { nom: RC.nomLnv(l), poste: f.poste.value || null, club: RC.equipeLnv(l) || null, annee: f.annee.value || null }; }
+      }), avis ? avis.nextSibling : corpsL.firstChild);
+    }
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       var v = function (i) { var x = i.value.trim(); return x === "" ? null : x; };

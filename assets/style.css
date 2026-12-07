@@ -3171,3 +3171,4 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .av-champs s { color: var(--encre-3); }
 .av-actions { display: flex; gap: 8px; align-items: center; }
 @media (max-width: 760px) { .av-carte { grid-template-columns: 1fr; } }
+

@@ -350,3 +350,12 @@ pour lui, Arnaud et Yannick. club.js n'est plus chargé ni démarré (`demarrerC
 « recrutement » (Roman, Nicolas). Synchro : l'application et la rubrique `#harnes-volley/recrutement` du cockpit lisent et écrivent la
 même table `joueurs` (projet harnes-volley) ; le cockpit l'écoute en temps réel, donc ce que font Roman et Nicolas y apparaît tout seul.
 Cache : changer le ?v= de calcul.js, app.js et style.css dans recrutement/index.html à chaque modification.
+
+## Documents analysés par l'IA dans « Modifier la fiche » (7 décembre 2026)
+Module partagé `assets/documents-ia.js` + `assets/documents-ia.css` (`window.DocumentsIA(o)`), chargé par le cockpit (fenêtre
+`ouvrirCorrection` et formulaire `ficheJoueur`) ET par l'application `recrutement/` (`ouvrirEdition`, `ouvrirEditionLigue` ; `editeurSaisons().fusionner`) : tout changement vaut pour les deux.
+On dépose PDF, images, Word (.docx), Excel, texte ou vidéo (le navigateur en tire 6 à 16 images JPEG ; le film ne part pas).
+Fonction `analyser-joueur` (session ; accès `voit_recrutement()`) : Claude Opus 5.5, sortie structurée (champs, qualités sur 20 avec
+certitude sûr / probable / estimation, saisons, textes, alerte si autre joueur). Elle n'écrit rien et ne garde rien : les valeurs cochées
+remplissent le formulaire, l'enregistrement habituel (et la validation d'Antonin pour un collaborateur) fait le reste.
+Les estimations (images) ne sont jamais cochées d'office. `editeurLignes` a `fusionner(v)` pour les saisons proposées.

@@ -3146,8 +3146,6 @@
   // Rubriques d'un projet : chacune a sa page (#projet/rubrique), la présentation (#projet) y mène par de grands boutons
   function rubriquesDe(a) {
     var r = reglages(a), avecClients = r.champs || (a.etapes || []).length || S.clients.some(function (c) { return c.activite_id === a.id; });
-    // Harnes (choix d'Antonin, 7 décembre 2026) : la page s'ouvre sur l'espace club, qui remplace les anciennes rubriques ; seuls les mails restent à part
-    if (estPartenaires(a)) return [{ id: "club", nom: "Espace club", icone: "clients" }, sourcesMail(a).length || S.invite ? { id: "mails", nom: "Mails", icone: "mails" } : null].filter(Boolean);
     return [
       estPartenaires(a) ? { id: "club", nom: "Espace club", icone: "clients" } : null,
       { id: "taches", nom: "Tâches", icone: "taches" },
@@ -3241,16 +3239,16 @@
   // Espace club : l'application du club (recrutement/) ouverte dans la page Harnes ; même adresse, donc même session et même base
   function vueEspaceClub(a) {
     var f = document.createDocumentFragment();
+    f.appendChild(enteteRubrique(a, "club"));
     f.appendChild(el("section", { class: "section section-club" }, [
       el("div", { class: "club-cadre" }, [el("iframe", { src: "recrutement/#/", title: "Espace club " + a.nom, class: "club-iframe" })]),
-      el("p", { class: "club-lien" }, [
-        rubriquesDe(a).some(function (x) { return x.id === "mails"; }) ? el("a", { href: "#" + a.id + "/mails", text: "Mails du club" }) : null,
-        el("a", { href: "recrutement/", target: "_blank", rel: "noopener", text: "Ouvrir dans une fenêtre à part" })])]));
+      el("p", { class: "club-lien" }, [el("a", { href: "recrutement/", target: "_blank", rel: "noopener", text: "Ouvrir dans une fenêtre à part" })])]));
     return f;
   }
   function vueProjet(a) {
     if (a.id === "evoa-courtage" && !rubriqueActive(a)) return vueEvoalys(a);
-    if (estPartenaires(a) && rubriqueActive(a) !== "mails") return vueEspaceClub(a);
+    // Harnes : la page s'ouvre sur l'espace club, les anciennes rubriques restent dans le menu au-dessus (choix d'Antonin, 7 décembre 2026)
+    if (estPartenaires(a) && (!rubriqueActive(a) || rubriqueActive(a) === "club")) return vueEspaceClub(a);
     var f = document.createDocumentFragment(), n = new Date(), iso = isoJour(n), rub = rubriqueActive(a);
     var ouvertes = trierTaches(S.taches.filter(function (t) { return t.activite_id === a.id && t.statut !== "fait"; }));
     var rdv = prochainRdv(a.id);

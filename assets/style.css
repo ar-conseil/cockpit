@@ -2945,6 +2945,8 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .mo-carte > .mo-manque { margin: 10px 0; }
 .lm-parcours .mo-carriere { border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); padding: 2px 14px; }
 .lm-parcours .mo-carriere li:last-child { border-bottom: 0; }
+.mo-saisons th, .mo-saisons td { padding: 7px 8px; }
+.mo-saisons td:nth-child(2), .mo-saisons td:nth-child(3) { white-space: normal; min-width: 110px; }
 .mo-saisons td:last-child, .mo-saisons th:last-child { text-align: left; font-family: var(--sans); color: var(--encre-3); }
 .lm-note.vide { background: var(--survol); border-color: var(--filet); }
 .lm-note.vide b { color: var(--encre-3); }

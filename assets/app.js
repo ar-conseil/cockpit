@@ -1340,7 +1340,7 @@
   // répondre, répondre à tous, transférer, brouillons, déplacer, suivi, corbeille. Rien ne part sans clic sur Envoyer ;
   // rien n'est effacé définitivement (corbeille, récupérable).
   var B = { boite: lirePref("boite-filtre", "tout"), dossier: "", q: "", mails: [], suites: {}, etat: "", erreurs: {}, boites: [], dossiers: {},
-    cle: 0, ouvert: null, cache: {}, imagesOk: {}, contexte: "", projet: null, coches: {}, filtre: "", dernier: null, glisse: null };
+    cle: 0, ouvert: null, cache: {}, imagesOk: {}, contexte: "", projet: null, coches: {}, filtre: "", dernier: null, glisse: null, deplies: {} };
   var BOITES_DEFAUT = [{ email: "arouzier@gmail.com", nom: "Gmail" }, { email: "camprouziermarechal@gmail.com", nom: "Camp" },
     { email: BOITES.palomano.email, nom: "Palomano" }, { email: BOITES.harnes.email, nom: "Harnes" }];
   var LARGE = matchMedia("(min-width: 1100px)");
@@ -1378,7 +1378,7 @@
   }
   function versMail(x) {
     return { boite: x.nom, de: x.de, a: x.a, objet: x.objet, date: x.date, extrait: x.extrait, lu: x.lu, important: x.important, pieces: x.pieces,
-      brouillon: x.brouillon, dossier: x.dossier, resume: "", source: "boite", ref: { boite: x.boite, id: x.id } };
+      brouillon: x.brouillon, dossier: x.dossier, resume: "", source: "boite", ref: { boite: x.boite, id: x.id }, conversation: x.conversation || null };
   }
   function courriels(t) { return (String(t || "").match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || []).map(function (x) { return x.toLowerCase(); }); }
   function miennes() { return listeBoites().map(function (x) { return x.email.toLowerCase(); }); }
@@ -1492,7 +1492,7 @@
     // Le mail ouvert sort de la liste : on ouvre le suivant (ou le précédent), comme Evoalys
     var suivant = null, ouvert = B.ouvert;
     if (ouvert && sortants.indexOf(ouvert) >= 0) {
-      var vis = mailsVisibles(), io = vis.indexOf(ouvert), reste = function (x) { return sortants.indexOf(x) < 0; };
+      var vis = mailsAffiches(), io = vis.indexOf(ouvert), reste = function (x) { return sortants.indexOf(x) < 0; };
       for (var j = io + 1; j < vis.length && !suivant; j++) if (reste(vis[j])) suivant = vis[j];
       for (j = io - 1; j >= 0 && !suivant; j--) if (reste(vis[j])) suivant = vis[j];
     }
@@ -1622,11 +1622,15 @@
     var envoyes = type === "envoyes" || type === "brouillons";
     if (vis.length) {
       // Regroupés par période, comme Evoalys et Outlook : Aujourd'hui, Hier, Cette semaine, La semaine dernière, puis par mois
-      var lignes = [], avant = null;
-      vis.forEach(function (m) {
-        var g = groupeDate(m.date);
-        if (g !== avant) { lignes.push(el("li", { class: "boite-groupe", "aria-hidden": "true", text: g })); avant = g; }
-        lignes.push(ligneMail(m, envoyes, type));
+      var lignes = [], avant = null, convs = groupesConv(), tetes = {};
+      mailsAffiches().forEach(function (m) {
+        var c = cleConv(m), conv = c && convs[c].length > 1 ? convs[c] : null, tete = conv && !tetes[c];
+        if (conv) tetes[c] = true;
+        if (!conv || tete) {
+          var g = groupeDate(m.date);
+          if (g !== avant) { lignes.push(el("li", { class: "boite-groupe", "aria-hidden": "true", text: g })); avant = g; }
+        }
+        lignes.push(ligneMail(m, envoyes, type, tete ? conv : null, conv && !tete));
       });
       zone.appendChild(el("ol", { class: "boite-mails" + (selection().length ? " avec-selection" : "") }, lignes));
     }
@@ -1675,7 +1679,13 @@
     ]);
   }
   function classeLigne(m) { return (m.lu ? "" : "non-lu") + (m.important ? " important" : "") + (B.ouvert === m ? " ouvert" : "") + (B.coches[cleMail(m)] ? " choisi" : ""); }
-  function ligneMail(m, envoyes, type) {
+  function pastilleConv(m, conv) {
+    var nl = conv.filter(function (x) { return !x.lu; }).length, ouvert = !!B.deplies[cleConv(m)];
+    return el("span", { class: "boite-conv" + (nl ? " non-lus" : ""), role: "button", "aria-expanded": ouvert ? "true" : "false",
+      title: ouvert ? "Replier la conversation" : "Voir chaque message de la conversation" },
+      [(nl ? nl + " non lu" + (nl > 1 ? "s" : "") + " · " : "") + conv.length + " messages", el("i", { "aria-hidden": "true", text: ouvert ? "▴" : "▾" })]);
+  }
+  function ligneMail(m, envoyes, type, conv, fil) {
     var suivi = el("span", { class: "boite-suivi", "aria-label": "Suivi", text: "★" });
     suivi.hidden = !m.important;
     var appui = null, appuiFait = false, point = el("span", { class: "boite-point", "aria-label": m.lu ? null : "Non lu" });
@@ -1690,6 +1700,7 @@
         onpointerup: function () { clearTimeout(appui); }, onpointercancel: function () { clearTimeout(appui); }, onpointermove: function (ev) { if (ev.pointerType === "touch" && Math.abs(ev.movementY) > 3) clearTimeout(appui); },
         onclick: function (ev) {
           if (appuiFait) { appuiFait = false; return; }
+          if (conv && ev.target.closest(".boite-conv")) { var c = cleConv(m); if (B.deplies[c]) delete B.deplies[c]; else B.deplies[c] = true; rendreBoite(); return; }
           if (ev.metaKey || ev.ctrlKey) { basculerCoche(m); return; }
           if (ev.shiftKey && B.dernier) { plageMails(m); return; }
           if (selection().length && !LARGE.matches) { basculerCoche(m); return; }   // téléphone en mode sélection : un appui coche
@@ -1706,8 +1717,10 @@
           B.boite === "tout" || B.q ? el("span", { class: "boite-nom", text: m.boite }) : null]),
         el("time", { text: m.date ? dateCourte(m.date) : "" }),
         el("span", { class: "boite-objet" }, [suivi, m.objet || "(sans objet)"]),
-        m.extrait || m.pieces ? el("span", { class: "boite-extrait" }, [m.pieces ? el("span", { class: "boite-pj", text: "Pièce jointe" }) : null, m.extrait || ""]) : null
+        m.extrait || m.pieces ? el("span", { class: "boite-extrait" }, [m.pieces ? el("span", { class: "boite-pj", text: "Pièce jointe" }) : null, m.extrait || ""]) : null,
+        conv ? pastilleConv(m, conv) : null
       ]);
+    if (fil) bouton.classList.add("boite-fil");
     var actions = actionsMail(m, type);
     var li = el("li", { class: classeLigne(m), draggable: LARGE.matches && !estBrouillon(m) ? "true" : null,
       ondragstart: function (ev) {
@@ -1717,14 +1730,14 @@
         document.body.classList.add("glisse-mail");
       },
       ondragend: function () { B.glisse = null; document.body.classList.remove("glisse-mail"); } }, [bouton, actions, cocher]);
-    li._mail = m; li._suivi = suivi; li._lu = m.lu; li._imp = m.important; li._btn = bouton; li._actions = actions; li._case = cocher; li._point = point;
+    li._mail = m; li._suivi = suivi; li._lu = m.lu; li._imp = m.important; li._btn = bouton; li._actions = actions; li._case = cocher; li._point = point; li._conv = conv;
     return li;
   }
   // Met à jour les lignes affichées (sélection, lu, suivi) sans les recréer
   function majLignes() {
     var zone = document.getElementById("boite-liste"), type = typeActuel();
     if (!zone) return;
-    var lis = Array.prototype.filter.call(zone.querySelectorAll(".boite-mails > li"), function (x) { return x._mail; }), vis = mailsVisibles();
+    var lis = Array.prototype.filter.call(zone.querySelectorAll(".boite-mails > li"), function (x) { return x._mail; }), vis = mailsAffiches();
     if (lis.length !== vis.length || lis.some(function (li, i) { return li._mail !== vis[i]; })) { rendreBoite(); return; }
     majCompte(); rendreRuban();
     var ol = zone.querySelector(".boite-mails"); if (ol) ol.classList.toggle("avec-selection", selection().length > 0);
@@ -1738,6 +1751,7 @@
       li._suivi.hidden = !m.important;
       li._case.checked = !!B.coches[cleMail(m)];
       if (li._lu !== m.lu || li._imp !== m.important) { li._lu = m.lu; li._imp = m.important; var a = actionsMail(m, type); li.replaceChild(a, li._actions); li._actions = a; }
+      if (li._conv) { var vieille = b.querySelector(".boite-conv"); if (vieille) b.replaceChild(pastilleConv(m, li._conv), vieille); }
     });
   }
 
@@ -1750,16 +1764,35 @@
   };
   function cleMail(m) { return m.ref.boite + "|" + m.ref.id; }
   function mailsVisibles() { var f = FILTRES_MAIL[B.filtre] || FILTRES_MAIL[""]; return f.garde ? B.mails.filter(f.garde) : B.mails; }
+  // Conversations (comme Evoalys) : une ligne par conversation, le message le plus récent en tête ; « N messages » la déplie.
+  // Les mails sans numéro de conversation (IONOS, ancienne fonction serveur) restent seuls sur leur ligne.
+  function cleConv(m) { return m.conversation ? m.ref.boite + "|" + m.conversation : null; }
+  function groupesConv() {
+    var g = {};
+    mailsVisibles().forEach(function (m) { var c = cleConv(m); if (c) (g[c] = g[c] || []).push(m); });
+    return g;
+  }
+  function mailsAffiches() {
+    var g = groupesConv(), vus = {}, out = [];
+    mailsVisibles().forEach(function (m) {
+      var c = cleConv(m);
+      if (!c || g[c].length < 2) { out.push(m); return; }
+      if (vus[c]) return;
+      vus[c] = true; out.push(m);
+      if (B.deplies[c]) g[c].slice(1).forEach(function (x) { out.push(x); });
+    });
+    return out;
+  }
   function selection() { return Object.keys(B.coches).filter(function (k) { return B.coches[k]; }); }
   function mailsCoches() { return mailsVisibles().filter(function (m) { return B.coches[cleMail(m)]; }); }
   function basculerCoche(m) { var k = cleMail(m); if (B.coches[k]) delete B.coches[k]; else B.coches[k] = true; B.dernier = k; majLignes(); }
   function plageMails(m) {
-    var vis = mailsVisibles(), cles = vis.map(cleMail), a = cles.indexOf(B.dernier), z = cles.indexOf(cleMail(m));
+    var vis = mailsAffiches(), cles = vis.map(cleMail), a = cles.indexOf(B.dernier), z = cles.indexOf(cleMail(m));
     if (a < 0) a = z;
     cles.slice(Math.min(a, z), Math.max(a, z) + 1).forEach(function (k) { B.coches[k] = true; });
     B.dernier = cleMail(m); majLignes();
   }
-  function toutCocher(oui) { B.coches = {}; if (oui) mailsVisibles().forEach(function (m) { B.coches[cleMail(m)] = true; }); majLignes(); }
+  function toutCocher(oui) { B.coches = {}; if (oui) mailsAffiches().forEach(function (m) { B.coches[cleMail(m)] = true; }); majLignes(); }
   // Cibles d'une action : les mails cochés, sinon le mail ouvert
   function ciblesMail() { var c = mailsCoches(); return c.length ? c : B.ouvert ? [B.ouvert] : []; }
   function choisirFiltre(f) { B.filtre = f; B.coches = {}; rendreBoite(); }
@@ -1767,7 +1800,7 @@
   // Barre du haut, comme Evoalys : agit sur les mails cochés, sinon sur le mail ouvert ; filtres et « tout cocher » en tête de liste
   function rendreRuban() {
     var r = document.getElementById("boite-ruban"), f = document.getElementById("boite-filtres");
-    var vis = mailsVisibles(), coches = mailsCoches(), n = coches.length, sel = ciblesMail(), type = typeActuel();
+    var vis = mailsAffiches(), coches = mailsCoches(), n = coches.length, sel = ciblesMail(), type = typeActuel();
     if (f) {
       var tout = el("input", { type: "checkbox", class: "boite-case-tout", "aria-label": "Tout sélectionner", title: "Tout sélectionner (⌘ A)",
         onchange: function () { toutCocher(tout.checked); } });
@@ -1872,6 +1905,66 @@
     setTimeout(function () { q.focus(); }, 0);
   }
 
+  // Recherche comme Evoalys : dès la frappe, des personnes (carnet d'adresses) et les mails déjà chargés qui correspondent ;
+  // la recherche dans toute la boîte part seule après une courte pause. Clic sur une personne : ses mails.
+  function suggestionsRecherche(champ) {
+    var boite = null, choix = -1, pause = null;
+    var fermer = function () { if (boite) { boite.remove(); boite = null; } choix = -1; champ.setAttribute("aria-expanded", "false"); };
+    var chercher = function (v) { B.q = v; B.ouvert = null; B.coches = {}; rendreLecture(); chargerBoite(); };
+    var montrer = function () {
+      var v = champ.value.trim(); fermer();
+      if (!v) return;
+      var gens = contactsPour(v, []).slice(0, 5), n = normeTexte(v);
+      var mails = [], vus = {};
+      Object.keys(LISTES).forEach(function (k) {
+        ((LISTES[k] && LISTES[k].mails) || []).forEach(function (m) {
+          if (mails.length >= 4 || vus[cleMail(m)]) return;
+          if (normeTexte((m.objet || "") + " " + (m.de || "")).indexOf(n) >= 0) { vus[cleMail(m)] = true; mails.push(m); }
+        });
+      });
+      if (!gens.length && !mails.length) return;
+      boite = el("div", { class: "boite-sugg", role: "listbox", onmousedown: function (ev) { ev.preventDefault(); } });
+      if (gens.length) {
+        boite.appendChild(el("p", { class: "boite-sugg-titre", text: "Personnes" }));
+        gens.forEach(function (g) {
+          boite.appendChild(el("button", { type: "button", class: "boite-sugg-l", role: "option", onclick: function () { champ.value = g.email; fermer(); chercher(g.email); } }, [
+            el("span", { class: "boite-av", "aria-hidden": "true", text: initialesMail(g.nom ? g.nom + " <" + g.email + ">" : g.email) }),
+            el("span", { class: "boite-sugg-t" }, [el("b", { text: g.nom || g.email }), g.nom ? el("small", { text: g.email }) : null])]));
+        });
+      }
+      if (mails.length) {
+        boite.appendChild(el("p", { class: "boite-sugg-titre", text: "Mails" }));
+        mails.forEach(function (m) {
+          boite.appendChild(el("button", { type: "button", class: "boite-sugg-l", role: "option", onclick: function () {
+            fermer();
+            if (B.mails.indexOf(m) >= 0) ouvrirDansBoite(m); else { champ.value = m.objet || v; chercher(champ.value); }
+          } }, [el("span", { class: "boite-sugg-t" }, [el("b", { text: m.objet || "(sans objet)" }), el("small", { text: nomSeul(m.de) + (m.date ? " · " + dateCourte(m.date) : "") })])]));
+        });
+      }
+      champ.parentNode.appendChild(boite);
+      champ.setAttribute("aria-expanded", "true");
+    };
+    champ.setAttribute("autocomplete", "off");
+    champ.addEventListener("focus", function () { carnetAdresses(); });
+    champ.addEventListener("input", function () {
+      montrer();
+      clearTimeout(pause);
+      var v = champ.value.trim();
+      pause = setTimeout(function () { if (v.length >= 3 && v !== B.q && champ.value.trim() === v) chercher(v); else if (!v && B.q) chercher(""); }, 600);
+    });
+    champ.addEventListener("keydown", function (ev) {
+      var l = boite ? boite.querySelectorAll(".boite-sugg-l") : [];
+      if (ev.key === "ArrowDown" && l.length) { ev.preventDefault(); choix = Math.min(l.length - 1, choix + 1); }
+      else if (ev.key === "ArrowUp" && l.length) { ev.preventDefault(); choix = Math.max(-1, choix - 1); }
+      else if (ev.key === "Enter" && choix >= 0 && l[choix]) { ev.preventDefault(); l[choix].click(); return; }
+      else if (ev.key === "Enter") { clearTimeout(pause); fermer(); return; }
+      else if (ev.key === "Escape") { if (boite) { ev.preventDefault(); ev.stopPropagation(); fermer(); } return; }
+      else return;
+      Array.prototype.forEach.call(l, function (b, i) { b.classList.toggle("on", i === choix); });
+    });
+    champ.addEventListener("blur", function () { setTimeout(fermer, 150); });
+  }
+
   // Clavier de la messagerie (mêmes touches qu'Evoalys) : prioritaire sur les raccourcis généraux tant que la page Mails est affichée
   document.addEventListener("keydown", function (ev) {
     var liste = document.getElementById("boite-liste");
@@ -1881,7 +1974,7 @@
     if (ev.key === "Escape" && menuFlottant) { fermerMenuMail(); fait(); return; }
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && (ev.key === "a" || ev.key === "A") && !saisie && mailsVisibles().length) { toutCocher(true); fait(); return; }
     if (saisie || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    var vis = mailsVisibles(), i = vis.indexOf(B.ouvert), cibles = ciblesMail();
+    var vis = mailsAffiches(), i = vis.indexOf(B.ouvert), cibles = ciblesMail();
     var aller = function (m) {
       if (!m) return;
       B.dernier = cleMail(m);
@@ -2349,7 +2442,20 @@
     f.appendChild(el("div", { class: "boite-choix", id: "boite-choix" }));
     f.appendChild(el("div", { class: "boite-ruban", id: "boite-ruban", role: "toolbar", "aria-label": "Actions sur les mails" }));
     var champ = el("input", { type: "search", id: "boite-q", value: B.q, placeholder: "Rechercher (expéditeur, objet, texte)", "aria-label": "Rechercher dans les mails", enterkeyhint: "search" });
-    f.appendChild(el("div", { class: "client" + (B.projet ? " en-projet" + (B.projet.source.dossier ? " sans-dossiers" : "") : "") }, [
+    // Largeur de la liste réglable en tirant son bord droit (gardée sur l'appareil), comme Evoalys
+    var sep = el("div", { class: "boite-sep", role: "separator", "aria-orientation": "vertical", title: "Tirer pour élargir la liste (double-clic : largeur d'origine)",
+      ondblclick: function () { ecrirePref("mails-largeur", ""); sep.parentNode.style.removeProperty("--l"); placerRedaction(); },
+      onpointerdown: function (ev) {
+        var client = sep.parentNode, liste = client.querySelector(".client-liste"); if (!liste) return;
+        ev.preventDefault(); sep.setPointerCapture(ev.pointerId); sep.classList.add("tire");
+        var x0 = ev.clientX, l0 = liste.getBoundingClientRect().width;
+        var bouge = function (e) { client.style.setProperty("--l", Math.round(Math.max(300, Math.min(760, l0 + e.clientX - x0))) + "px"); placerSep(); placerRedaction(); };
+        var fin = function () { sep.classList.remove("tire"); sep.removeEventListener("pointermove", bouge); sep.removeEventListener("pointerup", fin); ecrirePref("mails-largeur", client.style.getPropertyValue("--l")); };
+        sep.addEventListener("pointermove", bouge); sep.addEventListener("pointerup", fin);
+      } });
+    var largeur = lirePref("mails-largeur", "");
+    f.appendChild(el("div", { class: "client" + (B.projet ? " en-projet" + (B.projet.source.dossier ? " sans-dossiers" : "") : ""), style: largeur ? "--l:" + largeur : null }, [
+      sep,
       el("aside", { class: "client-dossiers", id: "boite-dossiers", "aria-label": "Boîtes et dossiers" }),
       el("section", { class: "client-liste", "aria-label": "Mails" }, [
         el("div", { class: "client-liste-tete" }, [
@@ -2363,11 +2469,12 @@
       el("article", { class: "client-lecture", id: "boite-lecture", "aria-label": "Lecture" })
     ]));
     champ.addEventListener("search", function () { if (!champ.value && B.q) { B.q = ""; chargerBoite(); } });
+    suggestionsRecherche(champ);
     setTimeout(function () {
       rendreDossiers(); rendreLecture();
       if (!B.mails.length && B.etat !== "charge") (B.projet ? chargerSource() : chargerBoite()); else rendreBoite();
       if (!B.projet) { listeBoites().forEach(function (b, i) { setTimeout(function () { chargerDossiers(b.email); }, i * 150); }); prechargerReceptions(); }
-      ajusterClient();
+      ajusterClient(); placerSep();
     }, 0);
     return el("div", { class: "page-boite" + (a ? " page-boite-projet" : "") }, [f]);
   }
@@ -2376,6 +2483,12 @@
   // pièces jointes (glisser ou choisir) ; brouillon enregistré dans la boîte ; envoi seulement sur clic.
   var redaction = null;
   function ouvrirRedaction(o) { return ecrireMail(o && o.reponse ? { mode: "repondre", m: o.reponse } : o || {}); }
+  function placerSep() {
+    var sep = document.querySelector(".client > .boite-sep"), liste = document.querySelector(".client > .client-liste");
+    if (!sep || !liste) return;
+    sep.style.left = (liste.offsetLeft + liste.offsetWidth - 3) + "px";
+  }
+  window.addEventListener("resize", function () { placerSep(); });
   // Fenêtre d'écriture posée sur le volet de lecture (non modale : la liste reste utilisable) ; réduite = petite barre en bas
   function placerRedaction() {
     if (!redaction || !redaction.classList.contains("dans-volet")) return;

@@ -5006,7 +5006,7 @@
         el("div", { class: "panneau-puces" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom + (det.poste_estime ? " (estimé)" : "") }) : null,
           taille > 150 ? el("span", { class: "panneau-montant", text: (taille / 100).toFixed(2).replace(".", ",") + " m" }) : null,
           ageLnv(l) ? el("span", { class: "panneau-montant", text: ageLnv(l) + " ans" + (l.annee ? " (" + l.annee + ")" : "") }) : null,
-          l.nationalite ? el("span", { class: "panneau-montant", text: l.nationalite }) : null,
+          l.nationalite ? natPuce(l.nationalite) : null,
           suivi ? puceStatut(suivi) : null, suivi && suivi.note ? etoiles(suivi.note, true) : null]),
         el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.lnvOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
           : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { S.lnvOuvert = null; suivre(l); } })].concat(liens))
@@ -5117,6 +5117,7 @@
         el("p", { class: "lnv-intro", text: "Source : " + champLnv(l) + " (" + SOURCES_STATS[s.source] + "), reprise par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux du même poste de sa ligue, de 50 à 95 ; un taux n'est compté qu'à partir de 15 ballons. « — » : chiffre non publié par la ligue." })
       ])
     ]);
+    teteFixe(boite);
     return el("div", { class: "lm-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), boite]);
   }
 
@@ -5244,7 +5245,7 @@
         onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) { S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); } } }, [
         el("span", { class: "lnv-rang" + (rg && rg <= 3 ? " podium r" + rg : ""), title: rg ? "Rang au poste dans sa ligue, d'après la note" : "Pas classé : pas assez de jeu", text: rg ? String(rg) : "—" }),
         l.photo ? el("img", { class: "lnv-photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
-        el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, l.nationalite, equipeLnv(l),
+        el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, natTexte(l.nationalite), equipeLnv(l),
           champ && champ.indexOf("code:") === 0 ? null : (l.ligue ? nomLigue(l.ligue) : null), aJoue(l) ? null : "pas encore joué cette saison"].filter(Boolean).join(" · ") })]),
         el("span", { class: "rc-col-poste" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : el("span", { class: "rc-poste vide", text: l.poste || "?" })]),
         el("span", { class: "lnv-n", title: c.m == null ? "Sets joués (matchs non publiés)" : "Matchs" }, [el("em", { text: c.m == null ? "S " : "M " }), String(c.m == null ? c.s : c.m)]),
@@ -5292,6 +5293,76 @@
     ]);
   }
 
+  // Nationalité avec drapeau (7 décembre 2026). Les sources mélangent codes ISO (FRA, DEU), codes olympiques (GER, NED, IRI)
+  // et texte libre (« Française ») : tout est ramené à un pays (code ISO à 2 lettres + nom en français).
+  var PAYS_ISO2 = { FRA: "FR|France", ITA: "IT|Italie", POL: "PL|Pologne", ESP: "ES|Espagne", PRT: "PT|Portugal", POR: "PT|Portugal",
+    BEL: "BE|Belgique", DEU: "DE|Allemagne", GER: "DE|Allemagne", DDR: "DE|Allemagne", CHE: "CH|Suisse", SUI: "CH|Suisse", TUR: "TR|Turquie",
+    GRC: "GR|Grèce", GRE: "GR|Grèce", NLD: "NL|Pays-Bas", NED: "NL|Pays-Bas", CZE: "CZ|Tchéquie", CSK: "CZ|Tchécoslovaquie", AUT: "AT|Autriche",
+    SVN: "SI|Slovénie", SLO: "SI|Slovénie", SRB: "RS|Serbie", RUS: "RU|Russie", SUN: "RU|URSS", UKR: "UA|Ukraine", BRA: "BR|Brésil",
+    USA: "US|États-Unis", HRV: "HR|Croatie", CRO: "HR|Croatie", BGR: "BG|Bulgarie", BUL: "BG|Bulgarie", ARG: "AR|Argentine", JPN: "JP|Japon",
+    CHN: "CN|Chine", IRN: "IR|Iran", IRI: "IR|Iran", CAN: "CA|Canada", CUB: "CU|Cuba", SWE: "SE|Suède", ROU: "RO|Roumanie", KOR: "KR|Corée du Sud",
+    PRK: "KP|Corée du Nord", PER: "PE|Pérou", MNE: "ME|Monténégro", FIN: "FI|Finlande", DZA: "DZ|Algérie", ALG: "DZ|Algérie", HUN: "HU|Hongrie",
+    ISR: "IL|Israël", LVA: "LV|Lettonie", LAT: "LV|Lettonie", AUS: "AU|Australie", NGA: "NG|Nigeria", NGR: "NG|Nigeria", THA: "TH|Thaïlande",
+    SVK: "SK|Slovaquie", RWA: "RW|Rwanda", PRI: "PR|Porto Rico", PUR: "PR|Porto Rico", CMR: "CM|Cameroun", KAZ: "KZ|Kazakhstan",
+    DOM: "DO|République dominicaine", MEX: "MX|Mexique", KEN: "KE|Kenya", GBR: "GB|Royaume-Uni", NOR: "NO|Norvège", EST: "EE|Estonie",
+    TUN: "TN|Tunisie", BLR: "BY|Biélorussie", COL: "CO|Colombie", PHL: "PH|Philippines", PHI: "PH|Philippines", VNM: "VN|Viêt Nam",
+    VIE: "VN|Viêt Nam", AZE: "AZ|Azerbaïdjan", IDN: "ID|Indonésie", INA: "ID|Indonésie", IRQ: "IQ|Irak", MKD: "MK|Macédoine du Nord",
+    EGY: "EG|Égypte", VEN: "VE|Venezuela", GMB: "GM|Gambie", GAM: "GM|Gambie", GEO: "GE|Géorgie", IRL: "IE|Irlande", BIH: "BA|Bosnie-Herzégovine",
+    DEN: "DK|Danemark", DNK: "DK|Danemark", KOS: "XK|Kosovo", XKX: "XK|Kosovo", BAH: "BS|Bahamas", BHS: "BS|Bahamas", MLI: "ML|Mali",
+    ALB: "AL|Albanie", LUX: "LU|Luxembourg", MAR: "MA|Maroc", SEN: "SN|Sénégal", CIV: "CI|Côte d'Ivoire", CHI: "CL|Chili",
+    CHL: "CL|Chili", URU: "UY|Uruguay", URY: "UY|Uruguay", ISL: "IS|Islande", LTU: "LT|Lituanie", MDA: "MD|Moldavie", CYP: "CY|Chypre",
+    QAT: "QA|Qatar", IND: "IN|Inde", PAK: "PK|Pakistan", NZL: "NZ|Nouvelle-Zélande", RSA: "ZA|Afrique du Sud", ZAF: "ZA|Afrique du Sud",
+    MRI: "MU|Maurice", MUS: "MU|Maurice", HAI: "HT|Haïti", HTI: "HT|Haïti", GUA: "GT|Guatemala", ECU: "EC|Équateur", COD: "CD|RD Congo",
+    CGO: "CG|Congo", COG: "CG|Congo", GAB: "GA|Gabon", MAD: "MG|Madagascar", MDG: "MG|Madagascar", TPE: "TW|Taïwan", TWN: "TW|Taïwan",
+    MGL: "MN|Mongolie", MNG: "MN|Mongolie", UZB: "UZ|Ouzbékistan", ARM: "AM|Arménie", LBN: "LB|Liban", LIB: "LB|Liban", JOR: "JO|Jordanie",
+    KSA: "SA|Arabie saoudite", SAU: "SA|Arabie saoudite", ANT: "AG|Antigua-et-Barbuda", ESA: "SV|Salvador" };
+  var NATIONALITES = { francais: "FRA", italien: "ITA", polonais: "POL", espagnol: "ESP", portugais: "PRT", belge: "BEL", allemand: "DEU",
+    suisse: "CHE", turc: "TUR", grec: "GRC", neerlandais: "NLD", hollandais: "NLD", tcheque: "CZE", autrichien: "AUT", slovene: "SVN",
+    serbe: "SRB", russe: "RUS", ukrainien: "UKR", bresilien: "BRA", americain: "USA", croate: "HRV", bulgare: "BGR", argentin: "ARG",
+    japonais: "JPN", chinois: "CHN", iranien: "IRN", canadien: "CAN", cubain: "CUB", suedois: "SWE", roumain: "ROU", finlandais: "FIN",
+    algerien: "DZA", hongrois: "HUN", letton: "LVA", australien: "AUS", slovaque: "SVK", camerounais: "CMR", mexicain: "MEX", britannique: "GBR",
+    anglais: "GBR", norvegien: "NOR", estonien: "EST", tunisien: "TUN", bielorusse: "BLR", colombien: "COL", egyptien: "EGY", venezuelien: "VEN",
+    irlandais: "IRL", danois: "DNK", albanais: "ALB", marocain: "MAR", senegalais: "SEN", ivoirien: "CIV", chilien: "CHL", uruguayen: "URY",
+    lituanien: "LTU", montenegrin: "MNE", bosnien: "BIH", macedonien: "MKD", kosovar: "XKX", luxembourgeois: "LUX", islandais: "ISL",
+    peruvien: "PER", portoricain: "PRI", dominicain: "DOM", georgien: "GEO", kazakh: "KAZ", nigerian: "NGA", kenyan: "KEN", malien: "MLI" };
+  // Une valeur -> { nom, iso2, code } ou null. Plusieurs nationalités (« FRA/ITA », « Française, Italienne ») : la première sert au drapeau.
+  function paysDe(v) {
+    if (!v) return null;
+    var t = String(v).trim(), brut = t.split(/\s*[\/,;+]\s*|\s+et\s+/)[0];
+    var code = brut.toUpperCase();
+    if (!PAYS_ISO2[code]) {
+      var mot = sansAccent(brut).toLowerCase().replace(/[^a-z]/g, "").replace(/(e|es|s)$/, "").replace(/(ienn|ienne)$/, "ien");
+      code = NATIONALITES[mot] || NATIONALITES[mot.replace(/e$/, "")] || null;
+      if (!code) for (var k in PAYS_ISO2) { var x = PAYS_ISO2[k].split("|"); if (x[1] && sansAccent(x[1]).toLowerCase() === sansAccent(brut).toLowerCase()) { code = k; break; } }
+    }
+    var p = code && PAYS_ISO2[code] ? PAYS_ISO2[code].split("|") : null;
+    return p ? { iso2: p[0], nom: p[1], code: code, texte: t } : { iso2: null, nom: t, code: null, texte: t };
+  }
+  // Drapeau en caractères Unicode (lettres régionales) : aucune image à charger.
+  function drapeauDe(v) {
+    var p = paysDe(v);
+    if (!p || !p.iso2 || !/^[A-Z]{2}$/.test(p.iso2)) return "";
+    return String.fromCodePoint(0x1F1E6 + p.iso2.charCodeAt(0) - 65, 0x1F1E6 + p.iso2.charCodeAt(1) - 65);
+  }
+  // Texte court pour les lignes de liste : « 🇫🇷 France ».
+  function natTexte(v) { var p = paysDe(v); if (!p) return null; var f = drapeauDe(v); return (f ? f + " " : "") + p.nom; }
+  // Pastille pour les fiches.
+  function natPuce(v, cls) {
+    var p = paysDe(v); if (!p) return null;
+    var f = drapeauDe(v);
+    return el("span", { class: (cls || "panneau-montant") + " nat-puce", title: "Nationalité : " + p.nom + (p.code && p.code !== p.texte ? "" : "") }, [
+      f ? el("span", { class: "drapeau", text: f, "aria-hidden": "true" }) : null, el("span", { text: p.nom })]);
+  }
+
+  // Haut de fiche (photo, nom, poste, note) gardé en haut quand on fait défiler la fiche, en plus petit (7 décembre 2026).
+  function teteFixe(boite) {
+    var maj = function () {
+      var y = boite.scrollTop, r = boite.classList.contains("lm-replie");
+      if (!r && y > 110) boite.classList.add("lm-replie"); else if (r && y < 12) boite.classList.remove("lm-replie");
+    };
+    boite.addEventListener("scroll", maj, { passive: true });
+    requestAnimationFrame(maj);
+  }
   // ---------- Base mondiale des joueurs (6 décembre 2026) ----------
   // Base unifiée (tables volley_*) remplie par la fonction serveur collecte-volley, seulement depuis des sources
   // autorisées : Wikidata (données ouvertes) et la LNV reprise par l'appli du club. Un joueur = une fiche, quelle que
@@ -5409,7 +5480,7 @@
         p.photo ? el("img", { class: "lnv-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=96" : ""), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
           : el("span", { class: "rc-avatar", style: "--p:" + (po ? po.c : "#9a968f"), text: (p.prenom || "?").charAt(0) + (p.nom || "").charAt(0) }),
         el("span", { class: "part-nom" }, [el("b", { text: [p.prenom, p.nom].filter(Boolean).join(" ") + (p.a_verifier ? " ?" : "") }),
-          el("small", { text: [age ? age + " ans" : null, p.nationalite ? (PAYS_NOMS[p.nationalite] || p.nationalite) : null].filter(Boolean).join(" · ") || "Âge et nationalité inconnus" })]),
+          el("small", { text: [age ? age + " ans" : null, natTexte(p.nationalite)].filter(Boolean).join(" · ") || "Âge et nationalité inconnus" })]),
         el("span", { class: "rc-col-poste" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : el("span", { class: "rc-poste vide", text: "Poste inconnu" })]),
         el("span", { class: "lnv-n mo-club", text: p.club || "Club actuel inconnu" }),
         el("span", { class: "lnv-n", title: "Taille" }, [el("em", { text: "T " }), p.taille ? p.taille + " cm" : "—"]),
@@ -5460,7 +5531,7 @@
           el("h2", { text: nom }),
           el("div", { class: "panneau-puces" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : null,
             age ? el("span", { class: "panneau-montant", text: age + " ans" }) : null, p.taille ? el("span", { class: "panneau-montant", text: p.taille + " cm" }) : null,
-            p.nationalite ? el("span", { class: "panneau-montant", text: p.nationalite }) : null, suivi ? puceStatut(suivi) : null,
+            p.nationalite ? natPuce(p.nationalite) : null, suivi ? puceStatut(suivi) : null,
             p.a_verifier ? el("span", { class: "rc-statut st-observe", text: "Homonyme possible : à vérifier" }) : null]),
           el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.mondeOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
             : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { suivre(p); } })].concat(f.ids.filter(function (x) { return lienSur(x.url); }).map(function (x) {
@@ -5486,6 +5557,7 @@
         el("p", { class: "lnv-intro", text: "Sources : " + f.ids.map(function (x) { return nomSource(x.source) + " (vu " + quand(new Date(x.vu_le)) + ")"; }).join(", ") + ". La valeur retenue est celle de la source la plus fiable ; une ligne surlignée = les sources ne sont pas d'accord." })
       ])
     ]);
+    teteFixe(boite);
     return el("div", { class: "lm-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), boite]);
   }
 
@@ -5615,7 +5687,7 @@
   function listeJoueurs(a, js) {
     var lignes = js.map(function (j) {
       var d = j.donnees || {}, age = ageJoueur(j), jr = j.prochaine_action_le ? joursDepuis(lireJour(j.prochaine_action_le)) : null;
-      var sous = [age ? age + " ans" : null, d.nationalite, d.taille ? d.taille + " cm" : null].filter(Boolean).join(" · ");
+      var sous = [age ? age + " ans" : null, natTexte(d.nationalite), d.taille ? d.taille + " cm" : null].filter(Boolean).join(" · ");
       return el("li", { class: "ligne-part rc-ligne" + (S.joueurOuvert === j.id ? " ouverte" : "") + (j.statut === "ecarte" ? " abandon" : ""), "data-id": j.id }, [
         el("button", { type: "button", class: "ligne-part-btn", onclick: function () { S.joueurOuvert = j.id; S.ongletJoueur = "fiche"; dessiner(); } }, [
           avatarJoueur(j),
@@ -5728,7 +5800,7 @@
       info("Poste", p ? p.nom : null), info("Âge", age ? age + " ans" : null), info("Taille", d.taille ? d.taille + " cm" : null),
       info("Main", d.main === "gaucher" ? "Gaucher" : d.main === "droitier" ? "Droitier" : null),
       info("Hauteur d'attaque", d.attaque ? d.attaque + " cm" : null), info("Hauteur au contre", d.contre ? d.contre + " cm" : null),
-      info("Nationalité", d.nationalite || (l && l.nationalite)), info("Formé localement (JFL)", d.jfl === "oui" ? "Oui" : d.jfl === "non" ? "Non" : null),
+      info("Nationalité", natTexte(d.nationalite || (l && l.nationalite))), info("Formé localement (JFL)", d.jfl === "oui" ? "Oui" : d.jfl === "non" ? "Non" : null),
       info("Équipe", d.equipe ? d.equipe + (d.division ? " (" + d.division + ")" : "") : l ? equipeLnv(l) + " (" + champLnv(l) + ")" : null),
       info("Fin de contrat", d.fin_contrat), info("Prix demandé", j.prix ? eurosJ(j.prix) + " net / mois" + (d.mois ? " sur " + d.mois + " mois" : "") : null),
       info("Avantages demandés", d.avantages), info("Repéré par", d.source)

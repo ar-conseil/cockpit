@@ -3147,6 +3147,7 @@
   function rubriquesDe(a) {
     var r = reglages(a), avecClients = r.champs || (a.etapes || []).length || S.clients.some(function (c) { return c.activite_id === a.id; });
     return [
+      estPartenaires(a) ? { id: "club", nom: "Espace club", icone: "clients" } : null,
       { id: "taches", nom: "Tâches", icone: "taches" },
       { id: "agenda", nom: "Agenda", icone: "agendas" },
       sourcesMail(a).length || S.invite ? { id: "mails", nom: "Mails", icone: "mails" } : null,
@@ -3188,6 +3189,7 @@
       return js.length ? js.length + (js.length > 1 ? " joueurs suivis" : " joueur suivi") + (neg ? " · " + neg + " en négociation" : "") : "Les joueurs qui nous intéressent";
     }
     if (id === "compta") { var dl = depensesSaison(S.clients.filter(function (c) { return c.activite_id === a.id && estDepense(c); }), "2026-2027"); return dl.liste.length ? argent(dl.prevu) + " de dépenses prévues en 2026-2027" : "Recettes, dépenses et équilibre de la saison"; }
+    if (id === "club") return "Partenaires, finances, tâches, agenda et recrutement, dans la présentation du club";
     if (id === "notes") return (a.notes || "").split("\n")[0].slice(0, 70) || "Notes libres du projet";
     if (id === "mails") return sourcesMail(a).map(nomSourceMail).join(" · ");
     return "";
@@ -3299,6 +3301,10 @@
     if (rub === "clients") f.appendChild(sectionClients(a));
     if (rub === "compta") f.appendChild(sectionComptaProjet(a));
     if (rub === "recrutement") f.appendChild(sectionRecrutement(a));
+    // Espace club : l'application du club (recrutement/), ouverte dans la page ; même session, même base
+    if (rub === "club") f.appendChild(el("section", { class: "section section-club" }, [
+      el("div", { class: "club-cadre" }, [el("iframe", { src: "recrutement/#/", title: "Espace club Harnes Volley", class: "club-iframe" })]),
+      el("p", { class: "club-lien" }, [el("a", { href: "recrutement/", target: "_blank", rel: "noopener", text: "Ouvrir l'espace club dans une fenêtre à part" })])]));
     if (rub === "recos") f.appendChild(sectionRecommandations(a));
     if (rub === "factures") f.appendChild(sectionFactures(a));
     if (rub === "production") f.appendChild(sectionProduction(a));

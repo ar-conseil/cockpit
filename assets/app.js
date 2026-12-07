@@ -4617,7 +4617,8 @@
     }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
   }
   // Lien Volleybox de chaque joueur (6 décembre 2026) : profil exact quand la base mondiale le connaît (lien repris de
-  // Wikidata, P9823), sinon une recherche à son nom. Ce n'est qu'un lien : rien n'est lu chez Volleybox.
+  // Wikidata, P9823, ou vérifié à la main le 7 décembre 2026), sinon la recherche de Volleybox à son nom (plus de
+  // détour par Google). Ce n'est qu'un lien : le site ne lit rien chez Volleybox.
   var liensVB = {}, vbDemandes = {};
   function chargerLiensVB(refsAppli, personnes) {
     refsAppli = refsAppli.filter(function (x) { return x && !(("a:" + x) in vbDemandes); });
@@ -4640,7 +4641,7 @@
     }).catch(function () {});
   }
   function lienVB(nom, url, classe) {
-    return el("a", { class: classe || "lnv-vb", href: url || "https://www.google.com/search?q=" + encodeURIComponent("site:volleybox.net " + nom),
+    return el("a", { class: classe || "lnv-vb", href: url || "https://volleybox.net/fr/search?q=" + encodeURIComponent(nom),
       target: "_blank", rel: "noopener noreferrer", title: url ? "Profil Volleybox de " + nom : "Chercher " + nom + " sur Volleybox", text: url ? "Volleybox" : "Volleybox ?" });
   }
   function sansAccent(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }

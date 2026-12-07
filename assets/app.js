@@ -4584,6 +4584,16 @@
       el("div", { class: "rangee fin" }, [el("span", { class: "espace" }),
         el("button", { type: "button", class: "btn-texte", text: "Annuler", onclick: function () { dlg.close(); } }), ok])
     ]);
+    // Documents analysés par l'IA, en haut de la fenêtre (on dépose, puis on vérifie les cases en dessous)
+    var champNom = function (k) { return form.querySelector('[name="' + k + '"]'); };
+    form.insertBefore(window.DocumentsIA({ db: db, capacites: CAPACITES, invite: S.invite,
+      form: form, sourceCapa: null,
+      champs: { prenom: champNom("prenom"), nom: champNom("nom"), poste: choixPoste, nationalite: champNom("nationalite"), annee_naissance: champNom("annee"),
+        taille: champNom("taille"), club_actuel: champNom("club"), volleybox: champNom("volleybox") },
+      saisons: { editeur: saisons, cles: { saison: "saison", club: "club", ligue: "ligue", m: "matchs", s: "sets", pts: "points", att_pc: "attaque_pc", ace: "aces", blk: "contres", source: "source" } },
+      textes: { faits: faits },
+      joueur: function () { return { nom: o.nom, poste: choixPoste.value || null, club: v("club") || null, annee: v("annee") || null }; }
+    }), form.querySelector(".corr-grille"));
     dlg.appendChild(form);
     dessinerCapa();
     dlg.addEventListener("close", function () { dlg.remove(); });
@@ -6196,6 +6206,15 @@
     if (!(liste || []).length && vide) ajouter({});
     return {
       bloc: el("div", {}, [corps, el("button", { type: "button", class: "fp-ajout", text: ajoutTexte, onclick: function () { ajouter({}); } })]),
+      // Ligne proposée par l'analyse de documents : complète la ligne de la même saison (cases vides seulement), sinon en ajoute une
+      fusionner: function (v) {
+        var cle0 = colonnes[0].cle, meme = Array.prototype.filter.call(corps.children, function (ligne) {
+          var i = ligne.querySelector('[data-cle="' + cle0 + '"]'), c = ligne.querySelector('[data-cle="club"]');
+          return i && i.value.trim() === String(v[cle0] || "").trim() && (!c || !v.club || !c.value.trim() || sansAccent(c.value) === sansAccent(v.club));
+        })[0];
+        if (!meme) { ajouter(v); return; }
+        Array.prototype.forEach.call(meme.querySelectorAll("input"), function (i) { if (i.value.trim() === "" && v[i.dataset.cle] != null) i.value = v[i.dataset.cle]; });
+      },
       valeur: function () {
         return Array.prototype.map.call(corps.children, function (ligne) {
           var v = {}, plein = false;
@@ -6392,6 +6411,18 @@
         } })
       ])
     ]);
+    // Documents analysés par l'IA, en haut du formulaire (on dépose, puis on vérifie les cases en dessous)
+    form.insertBefore(window.DocumentsIA({ db: db, capacites: CAPACITES, invite: S.invite,
+      form: form, sourceCapa: sourceCapa,
+      champs: { prenom: f.prenom, nom: f.nom, poste: f.poste, nationalite: f.nationalite, date_naissance: f.naissance, age: f.age, taille: f.taille, main: f.main,
+        hauteur_attaque: f.attaque, hauteur_contre: f.contre, club_actuel: f.equipe, division: f.division, fin_contrat: f.fin_contrat, volleybox: f.volleybox,
+        telephone: f.tel, email: f.email, agent_nom: f.ag_nom, agent_agence: f.ag_agence, agent_telephone: f.ag_tel, agent_email: f.ag_email,
+        agent_commission: f.frais, prix_mensuel: f.prix, nombre_mois: f.mois, avantages: f.avantages },
+      saisons: saisonsRech ? { editeur: saisonsRech, cles: { saison: "saison", club: "club", ligue: "ligue", m: "matchs", s: "sets", pts: "points", att_pc: "attaque_pc", ace: "aces", blk: "contres", source: "source" } }
+        : { editeur: stats, cles: { saison: "saison", matchs: "matchs", sets: "sets", points: "points", attaque: "attaque_pc", reception: "reception_pc", aces: "aces", contres: "contres" } },
+      textes: { points_forts: f.forts, points_faibles: f.faibles, faits: faitsRech || f.notes },
+      joueur: function () { var lp = lnvDe(j); return { nom: [f.prenom.value, f.nom.value].filter(Boolean).join(" ") || nomJoueur(j), poste: f.poste.value || null, club: f.equipe.value || (lp && lp.club) || null, annee: lp && lp.annee || null }; }
+    }), form.children[1] || null);
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       var v = function (i) { var x = i.value.trim(); return x === "" ? null : x; };

@@ -4456,7 +4456,7 @@
           photo_id: (/TeamPlayer_\d+_(\d+)/.exec(x.photo || "") || [])[1] || null, nationalite: x.nationalite, stats: x.stats || {},
           notes: x.notes || {}, maj_le: x.maj_le, ligue: x.ligue, club: x.club, detail: x.detail || null };
       }));
-      profilerBaseLnv(baseLnv.joueurs);
+      profilerBaseLnv(baseLnv.joueurs); baseLnv.parNom = null;
       baseLnv.lu = Date.now(); baseLnv.erreur = null;
       chargerRecherche();
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
@@ -4515,7 +4515,7 @@
       baseLnv.joueurs = dedoublonner(r[0].data || []); baseLnv.lu = Date.now(); baseLnv.erreur = null;
       baseLnv.sourceEquipe = {};
       baseLnv.joueurs.forEach(function (l) { var src = sourcePhoto(l.photo); if (src) baseLnv.sourceEquipe[l.equipe] = src; });
-      profilerBaseLnv(baseLnv.joueurs);
+      profilerBaseLnv(baseLnv.joueurs); baseLnv.parNom = null;
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
   }
@@ -5454,6 +5454,19 @@
   }
   function agePersonne(p) { return p.naissance ? ageJoueur({ donnees: { naissance: p.naissance } }) : p.annee ? new Date().getFullYear() - p.annee : null; }
 
+  // Joueur de la base mondiale retrouvé dans les championnats de l'appli du club (même prénom et nom, même année si connue) :
+  // c'est là que sont ses notes et capacités.
+  function lnvDePersonne(p) {
+    if (!baseLnv.joueurs || !p.nom) return null;
+    if (!baseLnv.parNom) {
+      baseLnv.parNom = {};
+      baseLnv.joueurs.forEach(function (l) { var k = sansAccent((l.prenom || "") + " " + (l.nom || "")); (baseLnv.parNom[k] = baseLnv.parNom[k] || []).push(l); });
+    }
+    var t = baseLnv.parNom[sansAccent((p.prenom || "") + " " + p.nom)] || [];
+    if (p.annee) t = t.filter(function (l) { return !l.annee || Math.abs(l.annee - p.annee) <= 1; });
+    return t.length === 1 ? t[0] : null;
+  }
+  function noteLnv(l) { var lv = notesAvecSuivi(l, null); return lv && lv.notes && lv.notes.gen ? lv.notes.gen : null; }
   function vueMonde(a, suivis) {
     chargerSourcesMonde(false); chargerMonde();
     if (monde.manque) return el("div", { class: "lnv-vide" }, [el("p", { text: "La base mondiale n'est pas encore installée (mise à jour de la base à appliquer)." })]);
@@ -5490,8 +5503,10 @@
         .select().single().then(verifier).then(function (res) { S.mondeOuvert = null; S.joueurs.push(res.data); S.joueurOuvert = res.data.id; S.ongletJoueur = "fiche"; dessiner(); signaler("Ajouté à tes joueurs suivis"); });
     };
     var liste = monde.liste;
+    chargerBaseLnv(false);
     var lignes = (liste || []).map(function (p) {
       var po = POSTES.filter(function (x) { return x.id === p.poste; })[0], deja = suiviDe[p.id], age = agePersonne(p);
+      var lc = lnvDePersonne(p), notec = lc ? noteLnv(lc) : null;
       var ouvrir = function () { S.mondeOuvert = p.id; dessiner(); };
       return el("li", { class: "lnv-ligne mo-ligne", tabindex: "0", title: "Voir la fiche de " + [p.prenom, p.nom].filter(Boolean).join(" "),
         onclick: function (ev) { if (ev.target.closest("button, a")) return; ouvrir(); }, onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) ouvrir(); } }, [
@@ -5502,6 +5517,8 @@
         el("span", { class: "rc-col-poste" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : el("span", { class: "rc-poste vide", text: "Poste inconnu" })]),
         el("span", { class: "lnv-n mo-club", text: p.club || "Club actuel inconnu" }),
         el("span", { class: "lnv-n", title: "Taille" }, [el("em", { text: "T " }), p.taille ? p.taille + " cm" : "—"]),
+        lc ? el("button", { type: "button", class: "lnv-note mo-note", title: "Note générale (50 à 95) dans son championnat : ouvrir la fiche complète (radar, capacités)", text: notec ? String(notec) : "—",
+          onclick: function () { S.lnvOuvert = cleLnv(lc); dessiner(); } }) : el("span", { class: "lnv-note mo-note vide", title: "Pas dans les championnats lus : pas encore de note", text: "—" }),
         el("span", { class: "lnv-actions" }, [lienVB([p.prenom, p.nom].filter(Boolean).join(" "), liensVB["p:" + p.id]),
           deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
             : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(p); } })])

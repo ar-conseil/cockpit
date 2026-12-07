@@ -2918,7 +2918,10 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 @media (max-width: 720px) { .lm-profil { grid-template-columns: 1fr; } .radar-zone { padding: 30px; } }
 
 /* Base mondiale et sources (6 décembre 2026) */
-.mo-liste .lnv-ligne { grid-template-columns: 40px minmax(0, 1.6fr) 170px minmax(0, 1.2fr) 80px 210px; }
+.mo-liste .lnv-ligne { grid-template-columns: 40px minmax(0, 1.6fr) 170px minmax(0, 1.2fr) 80px 48px 210px; }
+.mo-note { justify-self: center; border: 0; cursor: pointer; font: inherit; }
+.mo-note.vide { cursor: default; opacity: .45; background: transparent; }
+.mo-note:not(.vide):hover { filter: brightness(.94); }
 .mo-club { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mo-pages { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; font-size: 13px; color: var(--encre-2); }
 .mo-faits, .mo-stats { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -3118,3 +3121,5 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 /* Nationalité avec drapeau */
 .nat-puce { display: inline-flex; align-items: center; gap: 6px; font-family: var(--sans); }
 .nat-puce .drapeau { font-size: 15px; line-height: 1; }
+
+@media (max-width: 720px) { .mo-liste .lnv-ligne .mo-note { display: none; } }

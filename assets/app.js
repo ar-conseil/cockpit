@@ -5398,7 +5398,7 @@
         onclick: function (ev) { if (ev.target.closest("button, a")) return; ouvrirL(); },
         onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) ouvrirL(); } }, [
         el("span", { class: "lnv-rang" + (rg && rg <= 3 ? " podium r" + rg : ""), title: rg ? "Rang au poste dans sa ligue, d'après la note" : "Pas classé : pas assez de jeu", text: rg ? String(rg) : "—" }),
-        l.photo ? el("img", { class: "lnv-photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
+        (deja && (deja.donnees || {}).photo) || l.photo ? el("img", { class: "lnv-photo", src: (deja && (deja.donnees || {}).photo) || l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
         el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, natTexte(l.nationalite), equipeLnv(l),
           champ && champ.indexOf("code:") === 0 ? null : (l.ligue ? nomLigue(l.ligue) : null), aJoue(l) ? null : "pas encore joué cette saison"].filter(Boolean).join(" · ") })]),
         el("span", { class: "rc-col-poste" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : el("span", { class: "rc-poste vide", text: l.poste || "?" })]),
@@ -5771,13 +5771,22 @@
       var p = corrigerPersonne(p0);
       var po = POSTES.filter(function (x) { return x.id === p.poste; })[0], deja = suiviDe[p.id], age = agePersonne(p);
       var lc = lnvDePersonne(p), notec = lc ? noteLnv(lc) : null;
+      // La liste reprend ce que sait la fiche (7 décembre 2026) : photo, poste, âge et nationalité du joueur suivi ou de son championnat
+      var ld = deja ? lnvDe(deja) : null, dd = deja ? deja.donnees || {} : {};
+      var photoFiche = dd.photo || (ld && ld.photo) || (lc && lc.photo) || null;
+      if (!po && deja) po = posteDe(deja);
+      if (!po && (lc || ld)) po = POSTES.filter(function (x) { return x.id === posteIdLnv((lc || ld).poste); })[0];
+      if (!age && deja) age = ageJoueur(deja);
+      if (!age && (lc || ld)) age = ageLnv(lc || ld);
+      var natL = p.nationalite || dd.nationalite || ((lc || ld) && (lc || ld).nationalite) || null;
       var ouvrir = function () { if (deja) { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; } else S.mondeOuvert = p.id; dessiner(); };
       return el("li", { class: "lnv-ligne mo-ligne", tabindex: "0", title: "Voir la fiche de " + [p.prenom, p.nom].filter(Boolean).join(" "),
         onclick: function (ev) { if (ev.target.closest("button, a")) return; ouvrir(); }, onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) ouvrir(); } }, [
-        p.photo ? el("img", { class: "lnv-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=96" : ""), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+        photoFiche ? el("img", { class: "lnv-photo", src: photoFiche, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+          : p.photo ? el("img", { class: "lnv-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=96" : ""), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
           : el("span", { class: "rc-avatar", style: "--p:" + (po ? po.c : "#9a968f"), text: (p.prenom || "?").charAt(0) + (p.nom || "").charAt(0) }),
         el("span", { class: "part-nom" }, [el("b", { text: [p.prenom, p.nom].filter(Boolean).join(" ") + (p.a_verifier ? " ?" : "") }),
-          el("small", { text: [age ? age + " ans" : null, natTexte(p.nationalite)].filter(Boolean).join(" · ") || "Âge et nationalité inconnus" })]),
+          el("small", { text: [age ? age + " ans" : null, natTexte(natL)].filter(Boolean).join(" · ") || "Âge et nationalité inconnus" })]),
         el("span", { class: "rc-col-poste" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : el("span", { class: "rc-poste vide", text: "Poste inconnu" })]),
         el("span", { class: "lnv-n mo-club", text: p.club || "Club actuel inconnu" }),
         el("span", { class: "lnv-n", title: "Taille" }, [el("em", { text: "T " }), p.taille ? p.taille + " cm" : "—"]),

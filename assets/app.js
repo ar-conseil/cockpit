@@ -4516,10 +4516,28 @@
     var choixPoste = el("select", { name: "poste", "aria-label": "Poste" }, [el("option", { value: "", text: "—" })].concat(POSTES.map(function (p) {
       return el("option", { value: p.id, text: p.nom, selected: (c.poste || o.valeurs.poste) === p.id });
     })));
-    var clesCapa = (o.profil === "passeur" ? MAIN_PASSEUR : []).concat(MAIN_COMMUN);
-    var grille = el("div", { class: "corr-capa" }, clesCapa.map(function (k) {
-      return champ("capa_" + k, CAPACITES[k][0] + " (sur 20)", "number", capa[k], { min: "1", max: "20", step: "1" });
-    }));
+    // Toutes les qualités, une par une (7 décembre 2026, demande d'Antonin) : celles du radar de son poste, famille par famille,
+    // puis les qualités observées. Case vide = valeur calculée sur ses statistiques (affichée en gris).
+    var clesCapa = [], grille = el("div", { class: "corr-capa-groupes" });
+    var dessinerCapa = function () {
+      clesCapa.forEach(function (k) { var i = grille.querySelector('[name="capa_' + k + '"]'); if (i) { if (i.value !== "") capa[k] = i.value; else delete capa[k]; } });
+      var profil = choixPoste.value === "receptionneur-attaquant" || PROFILS_LNV[choixPoste.value] ? choixPoste.value : o.profil;
+      var prof = PROFILS_LNV[profil] || PROFILS_LNV.attaquant;
+      var groupes = prof.map(function (fam) { return [fam.nom, fam.m.map(function (x) { return x[0]; }).concat(fam.cle === "pro" ? [] : fam.main)]; }).concat([["Qualités observées", MAIN_COMMUN]]);
+      clesCapa = [];
+      grille.replaceChildren.apply(grille, groupes.map(function (g) {
+        return el("fieldset", { class: "corr-capa-groupe" }, [el("legend", { text: g[0] }), el("div", { class: "corr-capa" }, g[1].map(function (k) {
+          clesCapa.push(k);
+          var calc = o.l && o.l.capa && o.l.capa[k] != null ? o.l.capa[k] : null;
+          return champ("capa_" + k, CAPACITES[k][0], "number", capa[k], { min: "1", max: "20", step: "1", placeholder: calc != null ? calc + " (calculé)" : "sur 20", title: CAPACITES[k][1] });
+        }))]);
+      }));
+    };
+    choixPoste.addEventListener("change", dessinerCapa);
+    // Saisons dans ses anciens clubs (capacites_recherche.saisons) : une ligne par saison, ajout et retrait libres
+    var saisons = editeurLignes(ligne.saisons, [{ cle: "saison", nom: "Saison", ph: "2024-25" }, { cle: "club", nom: "Club", ph: "Club" }, { cle: "ligue", nom: "Ligue", ph: "Ex. Ligue A" },
+      { cle: "m", nom: "Matchs", type: "number" }, { cle: "s", nom: "Sets", type: "number" }, { cle: "pts", nom: "Points", type: "number" },
+      { cle: "att_pc", nom: "Attaque %", ph: "Ex. 48" }, { cle: "ace", nom: "Aces", type: "number" }, { cle: "blk", nom: "Contres", type: "number" }, { cle: "source", nom: "Source (lien)", ph: "https://…" }], false, "+ Ajouter une saison");
     var faits = el("textarea", { name: "faits", rows: "4", "aria-label": "Faits et sources" }); faits.value = ligne.faits || "";
     var info = el("p", { class: "conge-aide", text: S.invite ? "Ta modification part chez Antonin : elle s'appliquera quand il l'aura validée." : "Ce que tu changes passe devant les sources. Un champ vidé reprend la valeur des sources." });
     var ok = el("button", { type: "submit", class: "btn-plein", text: S.invite ? "Envoyer à Antonin" : "Enregistrer" });
@@ -4534,7 +4552,8 @@
       });
       clesCapa.forEach(function (k) { var val = String(fd.get("capa_" + k) || "").trim(); if (val) ncapa[k] = Math.max(1, Math.min(20, Math.round(+val))); else delete ncapa[k]; });
       ok.disabled = true; info.textContent = "Enregistrement…";
-      var maj = { joueur_id: o.cle, nom: o.nom, corrections: nc, capacites: Object.keys(ncapa).length ? ncapa : null, faits: faits.value.trim() || null };
+      var ns = saisons.valeur();
+      var maj = { joueur_id: o.cle, nom: o.nom, corrections: nc, capacites: ncapa, faits: faits.value.trim() || null, saisons: ns.length ? ns : null };
       db.from("capacites_recherche").upsert(maj, { onConflict: "joueur_id" }).then(function (r) {
         if (r.error) { ok.disabled = false; info.textContent = "Non enregistré : " + r.error.message; return; }
         dlg.close();
@@ -4555,13 +4574,18 @@
         champ("club", "Club actuel", "text", v("club")),
         champ("volleybox", "Lien Volleybox", "url", c.volleybox || "", { placeholder: "https://volleybox.net/…" })
       ]),
-      el("h3", { class: "fp-titre", text: "Qualités observées" }), grille,
-      el("label", { class: "champ" }, [el("span", { text: "Faits et sources" }), faits]),
+      el("h3", { class: "fp-titre", text: "Qualités (notes sur 20)" }),
+      el("p", { class: "conge-aide", text: "20 = exceptionnel, 10 = dans la moyenne du niveau. Une case vide garde la valeur calculée sur ses statistiques (en gris) ; ta note la remplace dans le radar." }),
+      grille,
+      el("h3", { class: "fp-titre", text: "Saisons dans ses anciens clubs" }), saisons.bloc,
+      el("h3", { class: "fp-titre", text: "Faits, sélections et sources" }),
+      el("label", { class: "champ" }, [el("span", { text: "Ce qu'on sait de lui (palmarès, sélections, blessures publiées), avec les sources" }), faits]),
       info,
       el("div", { class: "rangee fin" }, [el("span", { class: "espace" }),
         el("button", { type: "button", class: "btn-texte", text: "Annuler", onclick: function () { dlg.close(); } }), ok])
     ]);
     dlg.appendChild(form);
+    dessinerCapa();
     dlg.addEventListener("close", function () { dlg.remove(); });
     document.body.appendChild(dlg);
     dlg.showModal();
@@ -5153,9 +5177,10 @@
       el("a", { class: "btn-contour petit", href: "https://www.youtube.com/results?search_query=" + recherche, target: "_blank", rel: "noopener noreferrer", text: "▶ Vidéos" }),
       lienVB(nom, lienVBCorrige(l.id, liensVB["a:" + l.id]), "btn-contour petit"),
       l.id && !opts.sansModifier ? el("button", { type: "button", class: "btn-contour petit", text: "Modifier la fiche", onclick: function () {
+        if (suivi) { S.lnvOuvert = null; S.mondeOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "modifier"; dessiner(); return; }   // une seule fiche
         var org = l._orig || {};
         var club0 = (function () { var e = baseLnv.equipes[l.equipe]; return (e && (e.nom || e.nom_appli)) || l.club || ""; })();
-        ouvrirCorrection({ cle: l.id, nom: nom, profil: profilIdLnv(l), surtitre: champLnv(l),
+        ouvrirCorrection({ cle: l.id, nom: nom, profil: profilIdLnv(l), surtitre: champLnv(l), l: l,
           valeurs: { prenom: "prenom" in org ? org.prenom : l.prenom, nom: "nom" in org ? org.nom : l.nom, poste: posteIdLnv("poste" in org ? org.poste : l.poste),
             nationalite: ("nationalite" in org ? org.nationalite : l.nationalite) || opts.nat || (mNat ? mNat[1].trim() : null), annee: "annee" in org ? org.annee : l.annee, taille: "taille" in org ? org.taille : taille || null, club: club0 },
           apres: function (rangee) { l.recherche = rangee; corrigerLnv(l); } });
@@ -5357,9 +5382,11 @@
     var lignes = js.slice(0, nbVus).map(function (l) {
       var rg = rangDe[l.equipe + "-" + l.numero];
       var c = chiffresLnv(l), deja = suiviDe[l.equipe + "-" + l.numero], p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
+      // Joueur déjà suivi : une seule fiche, celle de suivi (7 décembre 2026)
+      var ouvrirL = function () { if (deja) { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; } else S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); };
       return el("li", { class: "lnv-ligne", tabindex: "0", title: "Voir la fiche de " + nomLnv(l),
-        onclick: function (ev) { if (ev.target.closest("button, a")) return; S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); },
-        onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) { S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); } } }, [
+        onclick: function (ev) { if (ev.target.closest("button, a")) return; ouvrirL(); },
+        onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) ouvrirL(); } }, [
         el("span", { class: "lnv-rang" + (rg && rg <= 3 ? " podium r" + rg : ""), title: rg ? "Rang au poste dans sa ligue, d'après la note" : "Pas classé : pas assez de jeu", text: rg ? String(rg) : "—" }),
         l.photo ? el("img", { class: "lnv-photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
         el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, natTexte(l.nationalite), equipeLnv(l),
@@ -5734,7 +5761,7 @@
       var p = corrigerPersonne(p0);
       var po = POSTES.filter(function (x) { return x.id === p.poste; })[0], deja = suiviDe[p.id], age = agePersonne(p);
       var lc = lnvDePersonne(p), notec = lc ? noteLnv(lc) : null;
-      var ouvrir = function () { S.mondeOuvert = p.id; dessiner(); };
+      var ouvrir = function () { if (deja) { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; } else S.mondeOuvert = p.id; dessiner(); };
       return el("li", { class: "lnv-ligne mo-ligne", tabindex: "0", title: "Voir la fiche de " + [p.prenom, p.nom].filter(Boolean).join(" "),
         onclick: function (ev) { if (ev.target.closest("button, a")) return; ouvrir(); }, onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) ouvrir(); } }, [
         p.photo ? el("img", { class: "lnv-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=96" : ""), alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
@@ -5851,6 +5878,7 @@
             el("a", { class: "btn-contour petit", href: "https://www.youtube.com/results?search_query=" + recherche, target: "_blank", rel: "noopener noreferrer", text: "▶ Vidéos" }),
             lienVB(nom, lienVBCorrige("monde:" + p.id, liensVB["p:" + p.id]), "btn-contour petit"),
             el("button", { type: "button", class: "btn-contour petit", text: "Modifier la fiche", onclick: function () {
+              if (suivi) { S.mondeOuvert = null; monde.ficheId = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "modifier"; dessiner(); return; }   // une seule fiche
               ouvrirCorrection({ cle: "monde:" + p.id, nom: nom, profil: p0.poste, surtitre: "Base mondiale",
                 valeurs: { prenom: p0.prenom, nom: p0.nom, poste: p0.poste, nationalite: p0.nationalite, annee: p0.annee || (p0.naissance ? +String(p0.naissance).slice(0, 4) : null), taille: p0.taille, club: p0.club } });
             } })].concat(liensSources))
@@ -6204,7 +6232,7 @@
       photo ? el("img", { class: "rv-photo", src: photo, alt: "Photo de " + nomJoueur(j), referrerpolicy: "no-referrer" }) : el("span", { class: "rv-photo vide", style: "--p:" + (p ? p.c : "#9a968f"), text: init }),
       el("div", { class: "rv-infos" }, [infos.length ? el("dl", { class: "rv-dl" }, infos) : el("p", { class: "lnv-intro", text: "Fiche encore vide : clique sur « Modifier la fiche » pour la remplir." }),
         el("div", { class: "rv-actions" }, [el("button", { type: "button", class: "btn-plein petit", text: "Modifier la fiche", onclick: modifier }),
-          l ? el("button", { type: "button", class: "btn-contour petit", text: "Fiche de championnat", onclick: function () { S.joueurOuvert = null; S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); } }) : null])]),
+          lienVB(nomJoueur(j), lienSur(d.volleybox) || (l ? lienVBCorrige(l.id, liensVB["a:" + l.id]) : null), "btn-contour petit")])]),
       lv && lv.notes && lv.notes.gen ? el("div", { class: "lm-note rv-note", title: "Note générale de 50 à 95" + (lv.avecSuivi ? ", avec tes notes" : "") }, [el("b", { text: String(lv.notes.gen) }), el("span", { text: lv.avecSuivi ? "avec tes notes" : lv.avecRecherche ? "avec la recherche" : "note" })]) : null
     ]);
     var parties = [haut];
@@ -6301,7 +6329,7 @@
       blocCapa.replaceChildren.apply(blocCapa, groupes.map(function (g) {
         return el("div", { class: "rc-capa-groupe" }, [el("p", { class: "aide-champ", text: g[0] }), el("div", { class: "fp-grille rc-capa" }, g[1].map(function (cle) {
           var c = CAPACITES[cle], calc = !c[2] && lieLnv && lieLnv.capa ? lieLnv.capa[cle] : null;
-          champsCapa[cle] = el("input", { type: "number", min: "1", max: "20", step: "1", inputmode: "numeric", value: capa[cle] == null ? "" : capa[cle],
+          champsCapa[cle] = el("input", { type: "number", name: "capa_" + cle, min: "1", max: "20", step: "1", inputmode: "numeric", value: capa[cle] == null ? "" : capa[cle],
             placeholder: calc != null ? calc + " (calculé)" : "sur 20", title: c[1] });
           return champFiche(c[0] + " /20", champsCapa[cle]);
         }))]);
@@ -6312,6 +6340,14 @@
     var stats = editeurLignes(d.stats, [{ cle: "saison", nom: "Saison", ph: "2025-26" }, { cle: "matchs", nom: "Matchs", type: "number" }, { cle: "sets", nom: "Sets", type: "number" },
       { cle: "points", nom: "Points", type: "number" }, { cle: "attaque", nom: "Attaque %", type: "number" }, { cle: "reception", nom: "Récep. %", type: "number" },
       { cle: "aces", nom: "Aces", type: "number" }, { cle: "contres", nom: "Contres", type: "number" }], false, "+ Ajouter une saison");
+    // Une seule fiche (7 décembre 2026, demande d'Antonin) : ce que la recherche a trouvé sur le joueur de championnat
+    // (saisons dans ses anciens clubs, faits, sélections, sources) se modifie ici aussi, plus dans une seconde fiche.
+    var rech = lieLnv && lieLnv.id ? (rechercheParId[lieLnv.id] || { joueur_id: lieLnv.id }) : null;
+    var saisonsRech = rech ? editeurLignes(rech.saisons, [{ cle: "saison", nom: "Saison", ph: "2024-25" }, { cle: "club", nom: "Club", ph: "Club" }, { cle: "ligue", nom: "Ligue", ph: "Ex. Ligue A" },
+      { cle: "m", nom: "Matchs", type: "number" }, { cle: "s", nom: "Sets", type: "number" }, { cle: "pts", nom: "Points", type: "number" },
+      { cle: "att_pc", nom: "Attaque %", ph: "Ex. 48" }, { cle: "ace", nom: "Aces", type: "number" }, { cle: "blk", nom: "Contres", type: "number" }, { cle: "source", nom: "Source (lien)", ph: "https://…" }], false, "+ Ajouter une saison") : null;
+    var faitsRech = rech ? el("textarea", { name: "faits", rows: "4", placeholder: "Palmarès, sélections A, blessures publiées… avec la source" }) : null;
+    if (faitsRech) faitsRech.value = rech.faits || "";
     var form = el("form", { class: "fiche fiche-part rc-fiche" }, [
       el("datalist", { id: "rc-divisions" }, DIVISIONS.map(function (x) { return el("option", { value: x }); })),
       sectionFiche("Joueur", [blocPhoto, el("div", { class: "fp-grille" }, [champFiche("Prénom", f.prenom), champFiche("Nom", f.nom),
@@ -6329,7 +6365,9 @@
       sectionFiche("Capacités (notes sur 20)", [el("p", { class: "aide-champ", text: "20 = exceptionnel, 10 = dans la moyenne du niveau. Une case vide garde la note calculée sur ses statistiques (en gris) ; ta note la remplace dans sa fiche de championnat." }),
         blocCapa, champFiche("D'où viennent ces notes", sourceCapa, "large")]),
       sectionFiche("Vidéos", [videos.bloc]),
-      sectionFiche("Statistiques", [stats.bloc]),
+      rech ? sectionFiche("Saisons dans ses anciens clubs", [el("p", { class: "aide-champ", text: "Trouvées par la recherche (sources publiques) : corrige, ajoute ou retire une saison." }), saisonsRech.bloc]) : null,
+      rech ? sectionFiche("Faits, sélections et sources", [champFiche("Ce qu'on sait de lui", faitsRech, "large")]) : null,
+      sectionFiche("Statistiques notées à la main", [stats.bloc]),
       sectionFiche("Conditions demandées", [el("div", { class: "fp-grille" }, [champFiche("Prix demandé (€ net / mois)", f.prix), champFiche("Nombre de mois", f.mois),
         champFiche("Avantages demandés", f.avantages, "large")]), (function () {
           var total = el("p", { class: "aide-champ" });
@@ -6375,6 +6413,19 @@
       var maj = { prenom: v(f.prenom), nom: v(f.nom) || j.nom, poste: v(f.poste), statut: f.statut.value || "repere", prix: n(f.prix), note: note || null,
         prochaine_action: v(f.action), prochaine_action_le: v(f.actionLe), donnees: donnees };
       enregistrerJoueur(j, maj).then(function () { signaler("Fiche enregistrée"); });
+      if (rech) {
+        var ns = saisonsRech.valeur(), nf = v(faitsRech);
+        var avant = JSON.stringify([rech.saisons || null, rech.faits || null]), apres = JSON.stringify([ns.length ? ns : null, nf]);
+        if (avant !== apres) {
+          var mr = { joueur_id: rech.joueur_id, nom: nomJoueur(j), saisons: ns.length ? ns : null, faits: nf };
+          if (!rech.capacites) mr.capacites = {};
+          if (!rech.sources) mr.sources = [];
+          db.from("capacites_recherche").upsert(mr, { onConflict: "joueur_id" }).then(verifier).then(function () {
+            if (S.invite) return;
+            rechercheParId[rech.joueur_id] = Object.assign({}, rech, mr); if (lieLnv) lieLnv.recherche = rechercheParId[rech.joueur_id]; dessiner();
+          });
+        }
+      }
       S.ongletJoueur = "fiche"; dessiner();
     });
     return form;

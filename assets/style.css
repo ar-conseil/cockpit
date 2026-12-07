@@ -3137,3 +3137,28 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 
 @media (max-width: 720px) { .mo-liste .lnv-ligne .mo-note { display: none; } }
 
+
+/* Modifier une fiche de championnat ou de la base mondiale (7 décembre 2026) */
+.dialogue-correction { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; }
+.corr-grille, .corr-capa { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.corr-capa { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.dialogue-correction input, .dialogue-correction select, .dialogue-correction textarea { width: 100%; }
+@media (max-width: 560px) { .corr-grille { grid-template-columns: 1fr; } }
+
+/* À valider : changements des collaborateurs sur les fiches de joueurs */
+.av-compte { margin-left: 6px; background: #d4473b; color: #fff; border-radius: 999px; padding: 0 7px; font-style: normal; font-size: 11px; font-weight: 700; }
+.av { display: grid; gap: 14px; }
+.av-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.av-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.av-carte { display: grid; grid-template-columns: minmax(180px, 240px) 1fr auto; gap: 16px; align-items: start; padding: 14px 16px; border: 1px solid var(--ligne, #e7e4de); border-left: 4px solid #3b7dd8; border-radius: 10px; background: var(--papier); }
+.av-carte.av-ajout { border-left-color: #2f9e5f; }
+.av-carte.av-suppression { border-left-color: #d4473b; }
+.av-qui { display: grid; gap: 2px; }
+.av-qui b { font-size: 15px; }
+.av-type { font-size: 12px; font-weight: 600; color: var(--encre-2); }
+.av-qui small { font-size: 12px; color: var(--encre-3); }
+.av-champs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.av-champs b { font-weight: 600; }
+.av-champs s { color: var(--encre-3); }
+.av-actions { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 760px) { .av-carte { grid-template-columns: 1fr; } }

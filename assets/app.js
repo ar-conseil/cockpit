@@ -3891,7 +3891,12 @@
     var vus = {}, clubs = carr.filter(function (c) { return !c.selection; }).sort(function (x, y) { return (y.debut || 0) - (x.debut || 0); })
       .filter(function (c) { var k = sansAccent(c.club) + "|" + (c.debut || ""); if (vus[k]) return false; vus[k] = 1; return true; });
     var actuel = equipeLnv(l);
-    if (actuel && !clubs.some(function (c) { return sansAccent(c.club) === sansAccent(actuel); })) clubs.unshift({ club: actuel, debut: null, fin: null, actuel: true });
+    // Club actuel : celui de son championnat ; une ligne de Wikidata au nom proche (« Grand Nancy » / « Grand Nancy Volley-Ball ») est fondue dedans
+    var proche = function (x, y) { x = sansAccent(x).replace(/[^a-z0-9 ]/g, " ").trim(); y = sansAccent(y).replace(/[^a-z0-9 ]/g, " ").trim(); return !!x && !!y && (x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0); };
+    if (actuel) {
+      clubs = clubs.filter(function (c) { return !(proche(c.club, actuel) && (!c.fin || c.fin >= new Date().getFullYear() - 1)); });
+      clubs.unshift({ club: actuel, debut: null, fin: null, actuel: true });
+    }
     var selA = carr.filter(function (c) { return c.selection && !JEUNES.test(c.club); });
     var selJ = carr.filter(function (c) { return c.selection && JEUNES.test(c.club); });
     // La recherche écrit « Allemagne A : … » pour une sélection en équipe A, et parfois le nombre de sélections
@@ -5248,7 +5253,7 @@
       section("Profil de jeu", [el("div", { class: "lm-profil rv-profil" }, [radarLnv(lv, null), jauges])]);
       section("Capacités", [grilleCapacites(lv, j, null)]);
       if (l.id) section("Parcours et équipe nationale", [blocParcours(l)]);
-      section("Saison en cours", [blocStatsLnv(l)]);
+      parties.push(blocStatsLnv(l));
     } else {
       var capa = d.capacites || {}, cles = Object.keys(capa).filter(function (k) { return k in CAPACITES; });
       section("Capacités", cles.length ? [el("ul", { class: "rv-capa" }, cles.map(function (k) { return el("li", {}, [el("span", { text: CAPACITES[k][0] }), el("b", { text: capa[k] + "/20" })]); })),

@@ -2939,6 +2939,19 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .mo-stats td { font-family: var(--mono); font-size: 12.5px; }
 .mo-histo summary { cursor: pointer; font-size: 13px; color: var(--encre-2); }
 .mo-histo ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--encre-2); }
+/* Fiche de la Base mondiale au même dessin que la fiche de championnat (7 décembre 2026) */
+.mo-carte { border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); padding: 2px 14px; overflow-x: auto; }
+.mo-carte .mo-faits tbody tr:last-child > *, .mo-carte .mo-carriere li:last-child { border-bottom: 0; }
+.mo-carte > .mo-manque { margin: 10px 0; }
+.lm-parcours .mo-carriere { border: 1px solid var(--filet); border-radius: 12px; background: var(--blanc); padding: 2px 14px; }
+.lm-parcours .mo-carriere li:last-child { border-bottom: 0; }
+.mo-saisons th, .mo-saisons td { padding: 7px 8px; }
+.mo-saisons td:nth-child(2), .mo-saisons td:nth-child(3) { white-space: normal; min-width: 110px; }
+.mo-saisons td:last-child, .mo-saisons th:last-child { text-align: left; font-family: var(--sans); color: var(--encre-3); }
+.lm-note.vide { background: var(--survol); border-color: var(--filet); }
+.lm-note.vide b { color: var(--encre-3); }
+.lm-vide-profil { margin: 0; padding: 14px 16px; border: 1px dashed var(--filet); border-radius: 12px; font-size: 13.5px; color: var(--encre-2); line-height: 1.5; }
+.lm-vide-profil b { color: var(--encre); }
 .pj-source-tete { display: grid; grid-template-columns: minmax(0, 1.6fr) 150px 150px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; }
 .pj-etat { justify-self: start; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--survol); color: var(--encre-2); }
 .pj-etat.e-autorisee { background: rgba(16, 185, 129, .14); color: #0e8a62; }

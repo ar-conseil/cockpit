@@ -940,6 +940,8 @@
           var v = x[c[0]];
           if (c[0] === "source") { var u = lienSur(v); return el("td", {}, [u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: "Voir" }) : v ? String(v) : "—"]); }
           if (c[0] === "ligue" && v) v = RC.ligueCourte(v) || v;
+          if (c[0] === "att_pc" && v != null && v !== "" && Math.abs(+v) < 1) v = Math.round(+v * 1000) / 10;   // efficacité américaine notée .108
+          if (typeof v === "number") v = v.toLocaleString("fr-FR");
           return el("td", { text: v == null || v === "" ? "—" : String(v) + (c[0] === "att_pc" ? " %" : "") });
         }));
       }))])]);

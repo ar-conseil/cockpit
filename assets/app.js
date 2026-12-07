@@ -4294,7 +4294,16 @@
   ];
   var DIVISIONS = ["Ligue A", "Ligue B", "Élite", "Nationale 1", "Nationale 2", "Nationale 3", "Pré-nationale", "Régionale", "Universitaire", "Étranger"];
   var TYPES_ECHANGE = { appel: "Appel", message: "Message", rdv: "Rencontre", match: "Vu en match", video: "Vidéo regardée", note: "Note" };
-  function posteDe(j) { return POSTES.filter(function (p) { return p.id === j.poste; })[0] || null; }
+  // Poste d'un joueur suivi : celui de sa fiche, sinon celui de son championnat (corrections comprises) ou de la base
+  // mondiale (7 décembre 2026 : un joueur suivi sans poste saisi tombait dans « Sans poste » alors que sa fiche disait Passeur).
+  function posteDe(j) {
+    var id = j.poste;
+    if (!id && j.donnees) {
+      var l = lnvDe(j); if (l) id = posteIdLnv(l.poste);
+      if (!id && j.donnees.personne) { var c = ((rechercheParId["monde:" + j.donnees.personne] || {}).corrections) || {}; id = c.poste || null; }
+    }
+    return POSTES.filter(function (p) { return p.id === id; })[0] || null;
+  }
   function statutDe(j) { return STATUTS_JOUEUR.filter(function (s) { return s.id === j.statut; })[0] || STATUTS_JOUEUR[0]; }
   function joueurActif(j) { return j.statut !== "signe" && j.statut !== "ecarte"; }
   function nomJoueur(j) { return [j.prenom, j.nom].filter(Boolean).join(" ") || "Sans nom"; }
@@ -5681,7 +5690,7 @@
       var lc = lnvDePersonne(p); p._lc = lc;
       return dansTrancheNote(S.trancheMonde || "", lc && aJoue(lc) ? noteLnv(lc) : null);
     });
-    var val = function (p) { return p._lc && aJoue(p._lc) ? cle(p._lc) : -Infinity; };
+    var val = function (p) { return p._lc && aJoue(p._lc) ? (tri === "note" ? noteLnv(p._lc) || 0 : cle(p._lc)) : -Infinity; };   // même note que celle affichée
     t.sort(function (x, y) { return val(y) - val(x) || String(x.nom || "").localeCompare(String(y.nom || "")); });
     return t;
   }
@@ -5986,7 +5995,7 @@
     };
     var base = tous.filter(function (j) { return etat === "tous" ? true : etat === "en-cours" ? joueurActif(j) : j.statut === etat; }).filter(cherche)
       .filter(function (j) { return !S.filtreSuiviJ || (S.filtreSuiviJ === "personne" ? !suiviPar(j) : suiviPar(j) === S.filtreSuiviJ); });
-    var liste = base.filter(function (j) { return !poste || (poste === "aucun" ? !j.poste : j.poste === poste); });
+    var liste = base.filter(function (j) { var pj = posteDe(j); return !poste || (poste === "aucun" ? !pj : !!pj && pj.id === poste); });
     var ordreStatut = ["offre", "negociation", "contacte", "observe", "repere", "signe", "ecarte"];
     liste.sort(function (x, y) {
       if (tri === "note") return (+y.note || 0) - (+x.note || 0) || nomJoueur(x).localeCompare(nomJoueur(y));
@@ -6041,7 +6050,7 @@
     chargerAValider();
     // Effectif visé : un bloc par poste (nombre de joueurs suivis, signés), qui filtre la liste
     var postesBloc = el("div", { class: "rc-postes" }, POSTES.map(function (p) {
-      var js = base.filter(function (j) { return j.poste === p.id; }), signes = tous.filter(function (j) { return j.poste === p.id && j.statut === "signe"; }).length;
+      var js = base.filter(function (j) { return (posteDe(j) || {}).id === p.id; }), signes = tous.filter(function (j) { return (posteDe(j) || {}).id === p.id && j.statut === "signe"; }).length;
       var actif = poste === p.id;
       return el("button", { type: "button", class: "rc-poste-carte" + (actif ? " actif" : ""), style: "--p:" + p.c, "aria-pressed": actif ? "true" : "false",
         onclick: function () { S.filtrePoste = actif ? "" : p.id; dessiner(); } }, [
@@ -6098,8 +6107,8 @@
   // Par poste : une colonne par poste, une carte par joueur (pour voir d'un coup d'œil l'effectif en construction)
   function tableauPostes(a, js) {
     var colonnes = POSTES.concat(js.some(function (j) { return !posteDe(j); }) ? [{ id: "", nom: "Sans poste", c: "#9a968f" }] : []);
-    return el("div", { class: "rc-colonnes" }, colonnes.map(function (p) {
-      var cs = js.filter(function (j) { return p.id ? j.poste === p.id : !posteDe(j); });
+    return el("div", { class: "rc-colonnes", style: "--n:" + colonnes.length }, colonnes.map(function (p) {
+      var cs = js.filter(function (j) { var pj = posteDe(j); return p.id ? !!pj && pj.id === p.id : !pj; });
       return el("div", { class: "rc-colonne", style: "--p:" + p.c }, [
         el("div", { class: "rc-colonne-tete" }, [el("b", { text: p.nom }), el("em", { text: String(cs.length) })]),
         el("div", { class: "rc-cartes" }, cs.length ? cs.map(function (j) {

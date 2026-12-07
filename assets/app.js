@@ -3879,7 +3879,7 @@
     db.from("volley_identites").select("personne_id").eq("source", "appli-club").eq("ref", String(l.id)).limit(1).then(function (r) {
       var pid = r.data && r.data[0] && r.data[0].personne_id;
       if (!pid) return [];
-      return db.from("volley_carrieres").select("club, pays, debut, fin, selection, source").eq("personne_id", pid).then(function (r2) { return r2.data || []; });
+      return db.from("volley_carrieres").select("*").eq("personne_id", pid).then(function (r2) { return r2.data || []; });
     }).then(function (liste) { parcoursLnv[l.id] = liste || []; }, function () { parcoursLnv[l.id] = []; })
       .then(function () { if ((S.lnvOuvert || S.joueurOuvert) && !enSaisie()) dessiner(); });
   }
@@ -3902,13 +3902,18 @@
     // La recherche écrit « Allemagne A : … » pour une sélection en équipe A, et parfois le nombre de sélections
     var mA = /(^|[;:.] |^)([A-ZÉ][\wÀ-ÿ'-]+(?: [A-Z][\wÀ-ÿ'-]+)?) A\b/.exec(rch.faits || "");
     var mNb = /(\d+) sélections?\b/.exec(rch.faits || "");
-    var nb = rch.selection && rch.selection.nb ? rch.selection.nb : mNb ? +mNb[1] : null;
+    // Sélections : la recherche d'abord (chiffre publié et daté), sinon Wikidata (matchs joués avec l'équipe nationale A)
+    var nbWd = selA.reduce(function (t, c) { return t + (c.matchs || 0); }, 0);
+    var nb = rch.selection && rch.selection.nb ? rch.selection.nb : mNb ? +mNb[1] : nbWd || null;
+    var srcNb = rch.selection && rch.selection.nb ? (rch.selection.source || "recherche") : mNb ? "recherche" : nbWd ? "Wikidata" : null;
     var inter = selA.length || mA || (rch.selection && rch.selection.pays);
     var pays = rch.selection && rch.selection.pays ? rch.selection.pays : mA ? mA[2] : selA.length ? selA[0].club : null;
+    if (pays && rch.selection && rch.selection.depuis && !selA.length) pays += " · depuis " + rch.selection.depuis;
     var ligneNat = el("div", { class: "lm-nat" + (inter ? " oui" : "") }, [
       el("b", { text: inter ? "International" : "Pas international connu" }),
       el("span", { text: inter ? (pays || "") + (selA.length && selA[0].debut ? " · depuis " + selA[0].debut : "") : selJ.length ? "Sélections jeunes seulement" : "Aucune sélection A trouvée dans nos sources" }),
-      el("em", { text: nb ? nb + " sélection" + (nb > 1 ? "s" : "") : inter ? "Nombre de sélections non publié" : "" })
+      el("em", { title: srcNb ? "Source : " + srcNb : null, text: nb ? nb + " sélection" + (nb > 1 ? "s" : "") : inter ? "Nombre de sélections non publié" : "" }),
+      rch.selection && rch.selection.url ? el("a", { class: "lm-nat-src", href: rch.selection.url, target: "_blank", rel: "noopener noreferrer", text: "source" }) : null
     ]);
     return el("div", { class: "lm-parcours" }, [ligneNat,
       clubs.length ? el("ul", { class: "mo-carriere" }, clubs.map(function (c) {
@@ -4846,7 +4851,7 @@
       db.from("volley_personnes").select("*").eq("id", id).single(),
       db.from("volley_faits").select("champ, source, valeur, vu_le").eq("personne_id", id),
       db.from("volley_identites").select("source, ref, url, nom_source, vu_le").eq("personne_id", id),
-      db.from("volley_carrieres").select("club, pays, debut, fin, selection, source").eq("personne_id", id),
+      db.from("volley_carrieres").select("*").eq("personne_id", id),
       db.from("volley_stats").select("competition, saison, match_ref, equipe, stats, source, maj_le").eq("personne_id", id).order("saison", { ascending: false }),
       db.from("volley_historique").select("champ, avant, apres, le").eq("personne_id", id).order("le", { ascending: false }).limit(30)
     ]).then(function (r) {

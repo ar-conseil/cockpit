@@ -2937,7 +2937,7 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .rc-photo { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; background: var(--survol); color: var(--encre-2); font: 700 20px var(--sans); }
 .rc-photo-bloc .aide-champ { margin: 0; }
 .lm-parcours { margin: 0 0 16px; }
-.lm-nat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 9px 12px; margin: 0 0 8px; border-radius: 10px; background: var(--survol); font-size: 14px; }
+.lm-nat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; gap: 10px; padding: 9px 12px; margin: 0 0 8px; border-radius: 10px; background: var(--survol); font-size: 14px; }
 .lm-nat b { font-weight: 700; }
 .lm-nat span { color: var(--encre-2); }
 .lm-nat em { font: 600 12.5px var(--mono); font-style: normal; color: var(--encre-2); }
@@ -2982,3 +2982,4 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .rv-actions { justify-content: flex-start; }
 .rv .rv-actions > * { flex: none; width: auto; margin: 0; }
 .rv > .lnv-stats { margin-top: 18px; }
+.lm-nat-src { font-size: 12px; color: var(--encre-3); }

@@ -8813,17 +8813,19 @@
         return d;
       });
     };
-    var montrerLien = function (nom, lien) {
+    var montrerLien = function (nom, lien, recrutement) {
       // Lien vers le cockpit lui-même (?bienvenue=<jeton>) plutôt que le lien Supabase à usage unique, que les aperçus
-      // de lien des messageries consomment avant la personne.
-      try { var t = new URL(lien).searchParams.get("token"); if (t) lien = location.origin + location.pathname + "?bienvenue=" + encodeURIComponent(t); } catch (e) { /* lien gardé tel quel */ }
+      // de lien des messageries consomment avant la personne. Invité « recrutement » : lien vers l'application Recrutement.
+      try { var t = new URL(lien).searchParams.get("token"); if (t) lien = location.origin + location.pathname + (recrutement ? "recrutement/" : "") + "?bienvenue=" + encodeURIComponent(t); } catch (e) { /* lien gardé tel quel */ }
       S.lienPartage = { nom: nom, lien: lien }; dessiner();
     };
+    var seulRecrutement = function (m) { return !(m.activites || []).length && (m.espaces || []).indexOf("recrutement") >= 0; };
     var lignes = invites.map(function (m) {
-      var projets = (m.activites || []).map(function (id) { var a = activite(id); return a ? a.nom : id; }).join(", ");
+      var projets = (m.activites || []).map(function (id) { var a = activite(id); return a ? a.nom : id; })
+        .concat((m.espaces || []).indexOf("recrutement") >= 0 ? ["application Recrutement"] : []).join(", ");
       return ligneReglage(m.nom || "Membre", "Accès : " + (projets || "aucun projet"), el("div", { class: "rangee" }, [
         el("button", { type: "button", class: "btn-contour", text: "Nouveau lien", onclick: function () {
-          appel({ action: "lien", user_id: m.user_id }).then(function (d) { montrerLien(m.nom, d.lien); }).catch(function (e) { signaler("Lien impossible : " + e.message); });
+          appel({ action: "lien", user_id: m.user_id }).then(function (d) { montrerLien(m.nom, d.lien, seulRecrutement(m)); }).catch(function (e) { signaler("Lien impossible : " + e.message); });
         } }),
         el("button", { type: "button", class: "btn-texte danger", text: "Retirer l'accès", onclick: function () {
           if (!confirm("Retirer l'accès de " + (m.nom || "ce membre") + " ? Son compte sera supprimé ; ses tâches restent.")) return;
@@ -8836,14 +8838,18 @@
     var cases = S.activites.map(function (a) {
       return el("label", { class: "case-projet" }, [el("input", { type: "checkbox", value: a.id }), " " + a.nom]);
     });
+    // Application Recrutement seule (7 décembre 2026) : tout le recrutement de Harnes, rien d'autre
+    var caseRecrutement = el("label", { class: "case-projet" }, [el("input", { type: "checkbox", value: "recrutement" }), " Application Recrutement seulement"]);
+    cases.push(caseRecrutement);
     var form = el("form", { class: "fiche invitation" }, [el("div", { class: "rangee" }, [nom, email]), el("div", { class: "cases-projets" }, cases),
       el("button", { type: "submit", class: "btn-plein", text: "Créer l'accès" })]);
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      var activites = cases.map(function (c) { return c.querySelector("input"); }).filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
-      if (!activites.length) { signaler("Choisis au moins un projet"); return; }
-      appel({ action: "inviter", nom: nom.value.trim(), email: email.value.trim(), activites: activites })
-        .then(function (d) { return chargerMembres().then(function () { montrerLien(nom.value.trim(), d.lien); }); })
+      var activites = cases.map(function (c) { return c.querySelector("input"); }).filter(function (i) { return i.checked && i.value !== "recrutement"; }).map(function (i) { return i.value; });
+      var recrut = caseRecrutement.querySelector("input").checked;
+      if (!activites.length && !recrut) { signaler("Choisis au moins un projet"); return; }
+      appel({ action: "inviter", nom: nom.value.trim(), email: email.value.trim(), activites: activites, espaces: recrut ? ["recrutement"] : [] })
+        .then(function (d) { return chargerMembres().then(function () { montrerLien(nom.value.trim(), d.lien, recrut && !activites.length); }); })
         .catch(function (e) { signaler("Accès impossible : " + e.message); });
     });
     var lien = S.lienPartage;
@@ -8857,7 +8863,7 @@
       el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Personnes invitées" })]),
         lignes.length ? el("ul", { class: "liste-reglages" }, lignes) : el("p", { class: "vide", text: "Personne pour l'instant." })]),
       el("section", { class: "section" }, [el("div", { class: "entete" }, [el("h2", { text: "Donner un accès" })]),
-        el("p", { class: "aside", text: "La personne ne verra que les projets cochés : leurs tâches, rendez-vous, partenaires ou clients, chiffres et notes. Jamais tes mails, tes autres projets ni Victor." }),
+        el("p", { class: "aside", text: "La personne ne verra que les projets cochés : leurs tâches, rendez-vous, partenaires ou clients, chiffres et notes. Jamais tes mails, tes autres projets ni Victor. « Application Recrutement seulement » : tout le recrutement de Harnes (joueurs suivis, salaires et agents compris, championnats, base mondiale) dans une application à part, et rien d'autre. Les membres de Harnes Volley y ont accès aussi." }),
         form])
     ]);
   }
@@ -9358,10 +9364,13 @@
   // Membres du cockpit : le propriétaire voit tout ; un invité (ex. Yannick pour Harnes) ne voit que ses projets.
   // Les règles de la base font la vraie séparation ; ici on retire seulement ce qu'un invité ne peut pas utiliser.
   function chargerMembres() {
-    return Promise.all([db.rpc("est_proprietaire"), db.from("membres").select("user_id, nom, role, activites, cree_le"), db.auth.getSession()]).then(function (r) {
+    return Promise.all([db.rpc("est_proprietaire"), db.from("membres").select("*"), db.auth.getSession()]).then(function (r) {
       S.invite = r[0].data === false;
       S.membres = r[1].data || [];
       S.moi = r[2].data && r[2].data.session ? r[2].data.session.user.id : null;
+      // Invité « recrutement » seulement (7 décembre 2026) : il n'a que l'application Recrutement
+      var moi = S.membres.filter(function (m) { return m.user_id === S.moi; })[0];
+      if (S.invite && moi && !(moi.activites || []).length && (moi.espaces || []).indexOf("recrutement") >= 0) { location.replace("recrutement/"); return new Promise(function () {}); }
       document.documentElement.classList.toggle("mode-invite", S.invite);
       var nomEspace = document.querySelector(".espace-nom small");
       if (nomEspace && S.invite) nomEspace.textContent = nomMembre(S.moi) || "Invité";

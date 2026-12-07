@@ -334,3 +334,15 @@ lecture (`dialog.redaction.dans-volet`, non modale, `placerRedaction`, `poserRed
 (écouteur en capture) : flèches/j/k, Suppr, e, u, s, r, Maj+r, f, n, /, Entrée, Échap, ⌘A. Ne pas appeler une classe `coche` (déjà prise).
 Réponse et réponse à tous (7 décembre 2026, comme Evoalys) : sous le texte, « Messages précédents, repris sous ton texte » montre le mail
 d'origine (avec la conversation qu'il cite) tel qu'il partira (`apercuTransfert(d, m, mode)`) ; la citation est ajoutée par `messagerie` à l'envoi.
+
+## Application Recrutement pour les invités (7 décembre 2026)
+`recrutement/` : application à part (https://ar-conseil.github.io/cockpit/recrutement/, icône HVB, thème sombre aux couleurs du club,
+Barlow Condensed pour les noms, Geist Mono pour les chiffres) : Accueil (effectif en construction, prochaines actions, pépites),
+Joueurs suivis (cartes ou liste), Championnats (ligue_joueurs), fiche (radar, capacités, saison, parcours, contrat, échanges),
+Comparer (#/comparer/<id>/<id>), édition complète d'une fiche, recherche (touche /). Calculs (stats, capacités, radar, note) recopiés
+du cockpit dans `recrutement/calcul.js` : si la méthode change dans app.js, la reporter là.
+Droits : `membres.espaces` contient 'recrutement' = invité « recrutement » : tout le recrutement de Harnes (salaires et agents compris,
+choix d'Antonin), rien d'autre ; SQL `voit_recrutement()` (propriétaire, membres de harnes-volley, invités recrutement) sur joueurs,
+capacites_recherche, ligue_*, volley_*, sources_joueurs. Réglages › Partage : case « Application Recrutement seulement » (lien de
+première connexion vers recrutement/?bienvenue=). Un tel invité qui ouvre le cockpit est renvoyé vers recrutement/.
+Cache : changer le ?v= de calcul.js, app.js et style.css dans recrutement/index.html à chaque modification.

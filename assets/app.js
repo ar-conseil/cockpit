@@ -4558,7 +4558,7 @@
         if (r.error) { ok.disabled = false; info.textContent = "Non enregistré : " + r.error.message; return; }
         dlg.close();
         if (S.invite) { signaler(MSG_VALIDATION); return; }
-        rechercheParId[o.cle] = Object.assign({}, ligne, maj);
+        rechercheParId[o.cle] = Object.assign({}, ligne, maj); S.versionRech = (S.versionRech || 0) + 1;   // notes de la fiche à recalculer
         if (o.apres) o.apres(rechercheParId[o.cle]);
         signaler("Fiche modifiée"); dessiner();
       });
@@ -4621,6 +4621,7 @@
         var r = l.recherche;
         l.photo = r && r.photo && (r.photo_credit === PHOTO_MAIN || !l.photoAppli) ? r.photo : l.photoAppli;
       });
+      S.versionRech = (S.versionRech || 0) + 1;   // notes de la fiche à recalculer
       if (lignes.length && S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }).catch(function () { /* table absente : rien à afficher */ });
   }
@@ -5737,17 +5738,27 @@
   }
   // Note de la fiche partout (7 décembre 2026, demande d'Antonin : cockpit et application identiques) : la note générale
   // tient compte des qualités notées (recherche, fiche de suivi), comme sur la fiche ; listes, tris, filtres et rangs aussi.
-  var cacheSuivisLnv = { cle: "", par: {} };
-  function suiviPourLnv(l) {
+  // Mémoire : la clé (suivis, leurs notes, recherche) n'est recalculée qu'une fois par passage ; les notes sont gardées tant
+  // qu'elle ne change pas.
+  var cacheSuivisLnv = { cle: "", par: {} }, memoNotesLnv = new Map(), cleLnvVerifiee = false;
+  function verifierCleLnv() {
+    if (cleLnvVerifiee) return;
+    cleLnvVerifiee = true; Promise.resolve().then(function () { cleLnvVerifiee = false; });
     var js = (S.joueurs || []).filter(function (j) { return j.activite_id === "harnes-volley"; });
-    var cle = js.map(function (j) { return j.id + ":" + JSON.stringify(j.donnees && j.donnees.capacites || {}) + JSON.stringify(j.donnees && j.donnees.lnv || {}); }).join(",") + "|" + (baseLnv.joueurs ? baseLnv.joueurs.length : 0) + "|" + baseLnv.lu;
-    if (cacheSuivisLnv.cle !== cle) { cacheSuivisLnv = { cle: cle, par: {} }; js.forEach(function (j) { var x = lnvDe(j); if (x) cacheSuivisLnv.par[x.equipe + "-" + x.numero] = j; }); }
-    return cacheSuivisLnv.par[l.equipe + "-" + l.numero] || null;
+    var cle = js.map(function (j) { return j.id + ":" + JSON.stringify(j.donnees && j.donnees.capacites || {}) + JSON.stringify(j.donnees && j.donnees.lnv || {}); }).join(",")
+      + "|" + (baseLnv.joueurs ? baseLnv.joueurs.length : 0) + "|" + baseLnv.lu + "|" + Object.keys(rechercheParId).length + "|" + (S.versionRech || 0);
+    if (cacheSuivisLnv.cle !== cle || cacheSuivisLnv.de !== baseLnv.joueurs) {
+      cacheSuivisLnv = { cle: cle, de: baseLnv.joueurs, par: {} }; memoNotesLnv = new Map();
+      js.forEach(function (j) { var x = lnvDe(j); if (x) cacheSuivisLnv.par[x.equipe + "-" + x.numero] = j; });
+    }
   }
+  function suiviPourLnv(l) { verifierCleLnv(); return cacheSuivisLnv.par[l.equipe + "-" + l.numero] || null; }
   function noteLnv(l) {
     if (!l || !aJoue(l)) return null;
-    var lv = notesAvecSuivi(l, suiviPourLnv(l));
-    return lv && lv.notes && lv.notes.gen ? lv.notes.gen : null;
+    verifierCleLnv();
+    if (memoNotesLnv.has(l)) return memoNotesLnv.get(l);
+    var lv = notesAvecSuivi(l, cacheSuivisLnv.par[l.equipe + "-" + l.numero] || null), n = lv && lv.notes && lv.notes.gen ? lv.notes.gen : null;
+    memoNotesLnv.set(l, n); return n;
   }
   function vueMonde(a, suivis) {
     chargerSourcesMonde(false); chargerMonde();
@@ -6481,7 +6492,7 @@
           if (!rech.sources) mr.sources = [];
           db.from("capacites_recherche").upsert(mr, { onConflict: "joueur_id" }).then(verifier).then(function () {
             if (S.invite) return;
-            rechercheParId[rech.joueur_id] = Object.assign({}, rech, mr); if (lieLnv) lieLnv.recherche = rechercheParId[rech.joueur_id]; dessiner();
+            rechercheParId[rech.joueur_id] = Object.assign({}, rech, mr); S.versionRech = (S.versionRech || 0) + 1; if (lieLnv) lieLnv.recherche = rechercheParId[rech.joueur_id]; dessiner();
           });
         }
       }

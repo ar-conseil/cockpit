@@ -79,23 +79,32 @@
   }
   // Note de la fiche partout (7 décembre 2026, demande d'Antonin : cockpit et application identiques) : la note générale
   // tient compte des qualités notées (recherche, fiche de suivi), comme sur la fiche ; listes, tris, filtres et rangs aussi.
-  var cacheSuivis = { cle: "", par: {} };
-  function suiviDeVite(l) {
-    var cle = S.joueurs.length + "|" + S.joueurs.map(function (j) { return j.id + ":" + JSON.stringify(j.donnees && j.donnees.capacites || {}) + JSON.stringify(j.donnees && j.donnees.lnv || {}); }).join(",") + "|" + (S.ligue ? S.ligue.length : 0);
-    if (cacheSuivis.cle !== cle) { cacheSuivis = { cle: cle, par: {} }; S.joueurs.forEach(function (j) { var x = lnvDe(j); if (x) cacheSuivis.par[RC.cle(x)] = j; }); }
-    return cacheSuivis.par[RC.cle(l)] || null;
+  // Mémoire : la clé (suivis et leurs notes) n'est recalculée qu'une fois par passage ; les notes sont gardées tant qu'elle ne change pas
+  var cacheSuivis = { cle: "", par: {} }, memoNotes = new Map(), cleVerifiee = false;
+  function verifierCle() {
+    if (cleVerifiee) return;
+    cleVerifiee = true; Promise.resolve().then(function () { cleVerifiee = false; });
+    var cle = S.joueurs.map(function (j) { return j.id + ":" + JSON.stringify(j.donnees && j.donnees.capacites || {}) + JSON.stringify(j.donnees && j.donnees.lnv || {}); }).join(",")
+      + "|" + (S.ligue ? S.ligue.length : 0) + "|" + (S.versionRech || 0);
+    if (cacheSuivis.cle !== cle || cacheSuivis.de !== S.ligue) {
+      cacheSuivis = { cle: cle, de: S.ligue, par: {} }; memoNotes = new Map();
+      S.joueurs.forEach(function (j) { var x = lnvDe(j); if (x) cacheSuivis.par[RC.cle(x)] = j; });
+    }
   }
+  function suiviDeVite(l) { verifierCle(); return cacheSuivis.par[RC.cle(l)] || null; }
   function noteFiche(l) {
     if (!l || !RC.aJoue(l)) return null;
-    var lv = RC.notesAvecSuivi(l, suiviDeVite(l));
-    return lv && lv.notes && lv.notes.gen ? lv.notes.gen : null;
+    verifierCle();
+    if (memoNotes.has(l)) return memoNotes.get(l);
+    var lv = RC.notesAvecSuivi(l, cacheSuivis.par[RC.cle(l)] || null), n = lv && lv.notes && lv.notes.gen ? lv.notes.gen : null;
+    memoNotes.set(l, n); return n;
   }
   // Rang au poste dans sa ligue, d'après la note de la fiche
   var rangs = { cle: "", par: new Map() };
   function rangDe(l) {
     if (!S.ligue) return null;
-    suiviDeVite(S.ligue[0] || {});
-    var cle = cacheSuivis.cle + "|" + (S.versionRech || 0);
+    verifierCle();
+    var cle = cacheSuivis.cle;
     if (rangs.cle !== cle || rangs.de !== S.ligue) {
       rangs = { cle: cle, de: S.ligue, par: new Map() };
       var g = {};

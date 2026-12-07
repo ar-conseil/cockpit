@@ -4684,8 +4684,11 @@
     }).catch(function () {});
   }
   function lienVB(nom, url, classe) {
-    return el("a", { class: classe || "lnv-vb", href: url || "https://volleybox.net/fr/search?q=" + encodeURIComponent(nom),
-      target: "_blank", rel: "noopener noreferrer", title: url ? "Profil Volleybox de " + nom : "Chercher " + nom + " sur Volleybox", text: url ? "Volleybox" : "Volleybox ?" });
+    // Sur une fiche (bouton) : libellé clair et même gabarit que « Modifier la fiche » (7 décembre 2026) ; dans les listes : court
+    var bouton = !!classe;
+    return el("a", { class: bouton ? classe + " btn-vb" : "lnv-vb", href: url || "https://volleybox.net/fr/search?q=" + encodeURIComponent(nom),
+      target: "_blank", rel: "noopener noreferrer", title: url ? "Profil Volleybox de " + nom : "Chercher " + nom + " sur Volleybox",
+      text: bouton ? (url ? "Voir sur Volleybox" : "Chercher sur Volleybox") : url ? "Volleybox" : "Volleybox ?" });
   }
   function sansAccent(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
   function posteIdLnv(p) {

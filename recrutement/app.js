@@ -417,7 +417,7 @@
     var stat = function (lib, v) { return el("span", { class: "stat" }, [el("b", { text: v == null ? "—" : String(v) }), el("small", { text: lib })]); };
     return el("li", {}, [el("a", { href: "#/l/" + encodeURIComponent(l.id), style: "--p:" + (p ? p.c : "#6b6b75") }, [
       el("span", { class: "base-rang mono", text: S.filtres.poste && l.rang && RC.aJoue(l) ? "#" + l.rang : "", title: "Rang au poste dans sa ligue" }),
-      avatar(l.photo, initiales(l.prenom, l.nom), p, "moyen"),
+      avatar((suivi && photoJ(suivi)) || l.photo, initiales(l.prenom, l.nom), p, "moyen"),
       el("span", { class: "base-nom" }, [el("b", {}, [RC.nomLnv(l), suivi ? el("span", { class: "marque-suivi", title: "Déjà suivi", text: "Suivi" }) : null]),
         el("small", {}, [drapeau(l.nationalite), " ", [RC.ageLnv(l) ? RC.ageLnv(l) + " ans" : null, (p || {}).nom || l.poste].filter(Boolean).join(" · ")])]),
       el("span", { class: "base-club" }, [logoClub(l), el("span", {}, [el("b", { text: RC.equipeLnv(l) }), el("small", { text: RC.ligueCourte(l.ligue) })])]),

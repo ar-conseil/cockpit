@@ -39,7 +39,7 @@
   // Ligues dont la source ne publie pas les statistiques de la saison (Tchéquie : effectifs seulement) : jamais classées (comme le cockpit)
   var LIGUES_SANS_STATS = RC.LIGUES_SANS_STATS = { CZ1: true };
   RC.statsNonPubliees = function (l) { return !!(l && LIGUES_SANS_STATS[l.ligue]); };
-  RC.ligueCourte = function (code) { var x = LIGUES[code]; return x ? x[1] : String(code || ""); };
+  RC.ligueCourte = function (code) { if (code === "CZ1") return "Extraliga (CZE)"; var x = LIGUES[code]; return x ? x[1] : String(code || ""); };
   var champLnv = RC.champLnv = function (l) { return l.ligue ? RC.nomLigue(l.ligue) : "Autre"; };
   RC.ageLnv = function (l) { return l.annee ? new Date().getFullYear() - l.annee : null; };
   RC.aJoue = function (l) { return !!(statsLnv(l).s > 0 && l.notes && l.notes.gen); };

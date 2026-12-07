@@ -460,7 +460,7 @@
       avatar((suivi && photoJ(suivi)) || l.photo, initiales(l.prenom, l.nom), p, "moyen"),
       el("span", { class: "base-nom" }, [el("b", {}, [RC.nomLnv(l), suivi ? el("span", { class: "marque-suivi", title: "Déjà suivi", text: "Suivi" }) : null]),
         el("small", {}, [drapeau(l.nationalite), " ", [RC.ageLnv(l) ? RC.ageLnv(l) + " ans" : null, (p || {}).nom || l.poste].filter(Boolean).join(" · ")])]),
-      el("span", { class: "base-club" }, [logoClub(l), el("span", {}, [el("b", { text: RC.equipeLnv(l) }), el("small", { text: RC.ligueCourte(l.ligue) })])]),
+      el("span", { class: "base-club" }, [logoClub(l), el("span", {}, [el("b", { text: RC.equipeLnv(l) }), el("small", { text: RC.ligueCourte(l.ligue) + (!c.s && RC.statsNonPubliees(l) ? " · statistiques non publiées" : "") })])]),
       el("span", { class: "base-stats" }, [stat("sets", c.s || null), stat("pts/set", c.pps), stat("att.", c.att == null ? null : c.att + "%"), stat("réc.", c.rec == null ? null : c.rec + "%"), stat("aces", c.ace)]),
       noteAnneau(noteFiche(l), true)
     ])]);

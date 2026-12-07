@@ -2393,6 +2393,7 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .panneau-voile { position: absolute; inset: 0; background: rgb(15 15 15 / .28); animation: fondu .2s ease; }
 .panneau-part { position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); display: flex; flex-direction: column; background: var(--papier);
   border-left: 1px solid var(--filet); box-shadow: -24px 0 60px rgb(0 0 0 / .14); animation: glisse-panneau .25s var(--doux); }
+.deja-ouvert > .panneau-voile, .deja-ouvert > .panneau-part, .deja-ouvert > .lm { animation: none; }
 @keyframes glisse-panneau { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fondu { from { opacity: 0; } }
 .panneau-tete { display: flex; justify-content: space-between; gap: 12px; padding: calc(18px + env(safe-area-inset-top, 0px)) 22px 12px;

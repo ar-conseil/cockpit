@@ -1875,7 +1875,7 @@
   // Clavier de la messagerie (mêmes touches qu'Evoalys) : prioritaire sur les raccourcis généraux tant que la page Mails est affichée
   document.addEventListener("keydown", function (ev) {
     var liste = document.getElementById("boite-liste");
-    if (!liste || !liste.isConnected || document.querySelector("dialog[open]")) return;
+    if (!liste || !liste.isConnected || document.querySelector("dialog[open]:not(.reduite)")) return;
     var t = ev.target, saisie = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
     var fait = function () { ev.preventDefault(); ev.stopImmediatePropagation(); };
     if (ev.key === "Escape" && menuFlottant) { fermerMenuMail(); fait(); return; }
@@ -1906,11 +1906,12 @@
   // Un brouillon s'ouvre directement dans la fenêtre d'écriture (clic ou double-clic), comme dans Gmail, Outlook et Evoalys
   var brouillonEnCours = null;
   function reprendreBrouillon(m) {
-    if (brouillonEnCours === m || (redaction && redaction.open)) return;
+    if (brouillonEnCours === m) return;
+    if (redaction && redaction.open) { ecrireMail({ mode: "brouillon", m: m }); return; }   // remontre le message en cours
     brouillonEnCours = m;
     B.ouvert = m; majLignes();
     if (LARGE.matches) rendreLecture();
-    var ouvrir = function (d) { brouillonEnCours = null; if (redaction && redaction.open) return; ecrireMail({ mode: "brouillon", m: m, d: d }); };
+    var ouvrir = function (d) { brouillonEnCours = null; ecrireMail({ mode: "brouillon", m: m, d: d }); };
     var deja = B.cache[m.ref.boite + "|" + m.ref.id];
     if (deja) { ouvrir(deja); return; }
     signaler("Ouverture du brouillon…");
@@ -1921,6 +1922,7 @@
   function fermerLecteurBoite() { if (lecteurBoite && lecteurBoite.open) lecteurBoite.close(); }
   function ouvrirDansBoite(m, discret) {
     B.ouvert = m;
+    if (!discret && redaction && redaction.open && redaction.classList.contains("dans-volet") && !redaction.classList.contains("reduite")) poserReduit(true);   // comme Evoalys : le message en cours se range en bas
     majLignes();
     if (m.lu === false && !discret) rangerDepuisAppli(m, "lu");   // affiché tout seul (premier mail, suivant après rangement) : reste non lu
     if (LARGE.matches) { rendreLecture(); return; }
@@ -2374,12 +2376,36 @@
   // pièces jointes (glisser ou choisir) ; brouillon enregistré dans la boîte ; envoi seulement sur clic.
   var redaction = null;
   function ouvrirRedaction(o) { return ecrireMail(o && o.reponse ? { mode: "repondre", m: o.reponse } : o || {}); }
+  // Fenêtre d'écriture posée sur le volet de lecture (non modale : la liste reste utilisable) ; réduite = petite barre en bas
+  function placerRedaction() {
+    if (!redaction || !redaction.classList.contains("dans-volet")) return;
+    var v = document.getElementById("boite-lecture");
+    if (!v || !v.offsetParent) { redaction.classList.add("reduite"); return; }
+    var r = (redaction.classList.contains("plein") ? (v.closest(".client") || v) : v).getBoundingClientRect();
+    var haut = Math.max(8, r.top), bas = Math.min(innerHeight - 8, r.bottom);
+    redaction.style.setProperty("--rx", r.left + "px"); redaction.style.setProperty("--ry", haut + "px");
+    redaction.style.setProperty("--rw", r.width + "px"); redaction.style.setProperty("--rh", Math.max(320, bas - haut) + "px");
+  }
+  function poserReduit(oui) {
+    if (!redaction || !redaction.open || !redaction.classList.contains("dans-volet")) return;
+    redaction.classList.toggle("reduite", oui);
+    var b = redaction.querySelector(".redaction-reduire"); if (b) b.textContent = oui ? "Rouvrir" : "Réduire";
+    if (!oui) placerRedaction();
+  }
+  window.addEventListener("resize", placerRedaction);
+  window.addEventListener("hashchange", function () { setTimeout(placerRedaction, 80); });
+  window.addEventListener("scroll", placerRedaction, { passive: true });
   function ecrireMail(o) {
     if (!redaction) {
       redaction = el("dialog", { class: "redaction", "aria-label": "Message" });
       redaction.addEventListener("cancel", function (ev) { if (redaction.quitter) { ev.preventDefault(); redaction.quitter(); } });
       document.body.appendChild(redaction);
     }
+    // Un message déjà en cours (même réduit) : on le remontre plutôt que de le perdre
+    if (redaction.open) { poserReduit(false); signaler("Un message est déjà en cours : envoie-le ou ferme-le d'abord."); return; }
+    // Comme Evoalys : sur grand écran, la page Mails ouverte, on écrit dans le volet de lecture (Réduire, Plein écran)
+    var volet = document.getElementById("boite-lecture");
+    var surVolet = !!(LARGE.matches && volet && volet.offsetParent);
     var mode = o.mode || "nouveau", m = o.m || null, d = o.d || {}, boites = listeBoites(), moi = miennes();
     var de = el("select", { "aria-label": "Envoyer depuis" }, boites.map(function (x) { return el("option", { value: x.email, text: x.nom + " · " + x.email }); }));
     de.value = m ? m.ref.boite : o.de || (B.boite !== "tout" ? B.boite : boites[0].email);
@@ -2490,8 +2516,11 @@
         if (["brouillons", "envoyes"].indexOf(typeActuel()) >= 0) chargerBoite();
       }).catch(function (e) { occupe(false); envoyer.textContent = "Envoyer"; majInfo("Non envoyé : " + e.message); });
     } }, [
-      el("header", { class: "redaction-haut" }, [
-        el("b", { text: { nouveau: "Nouveau message", repondre: "Répondre", repondre_tous: "Répondre à tous", transferer: "Transférer", brouillon: "Brouillon" }[mode] }),
+      el("header", { class: "redaction-haut", onclick: function (ev) { if (redaction.classList.contains("reduite") && !ev.target.closest("button")) poserReduit(false); } }, [
+        el("b", { class: "redaction-titre", text: { nouveau: "Nouveau message", repondre: "Répondre", repondre_tous: "Répondre à tous", transferer: "Transférer", brouillon: "Brouillon" }[mode] }),
+        el("span", { class: "redaction-espace" }),
+        surVolet ? el("button", { type: "button", class: "btn-texte redaction-reduire", title: "Réduire : le message reste en bas, tu peux lire d'autres mails", onclick: function () { poserReduit(!redaction.classList.contains("reduite")); } }, ["Réduire"]) : null,
+        surVolet ? el("button", { type: "button", class: "btn-texte redaction-plein", title: "Plein écran", onclick: function (ev) { var oui = !redaction.classList.contains("plein"); redaction.classList.toggle("plein", oui); poserReduit(false); ev.currentTarget.textContent = oui ? "Taille normale" : "Plein écran"; placerRedaction(); } }, ["Plein écran"]) : null,
         el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Fermer", text: "×", onclick: function () { redaction.quitter(); } })]),
       el("label", { class: "redaction-champ" }, [el("span", { text: "De" }), de]),
       el("div", { class: "redaction-champ avec-cc" }, [el("span", { text: "À" }), a.bloc,
@@ -2510,10 +2539,13 @@
     form.addEventListener("dragover", function (ev) { ev.preventDefault(); form.classList.add("depot"); });
     form.addEventListener("dragleave", function () { form.classList.remove("depot"); });
     form.addEventListener("drop", function (ev) { ev.preventDefault(); form.classList.remove("depot"); ajouterFichiers(ev.dataTransfer && ev.dataTransfer.files); });
+    form.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && surVolet) { ev.preventDefault(); ev.stopPropagation(); redaction.quitter(); } });
     redaction.textContent = "";
     redaction.appendChild(form);
     fermerLecteurBoite();
-    redaction.showModal();
+    redaction.classList.toggle("dans-volet", surVolet);
+    redaction.classList.remove("reduite", "plein");
+    if (surVolet) { redaction.show(); placerRedaction(); } else redaction.showModal();
     (mode === "nouveau" || mode === "transferer" ? a : texte).focus();
     if (mode !== "nouveau" && mode !== "brouillon") texte.setSelectionRange(0, 0);
   }

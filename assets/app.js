@@ -2162,7 +2162,8 @@
     var html = String(d.html || "").replace(/cid:([^"'\s)>]+)/gi, function (t, c) {
       var k = c; try { k = decodeURIComponent(c); } catch (e) { /* tel quel */ }
       return (d.images && (d.images[k] || d.images[c])) || t;
-    });
+    // Liens « target=_self » (Stripe…) : ils s'ouvraient dans le cadre, sans JavaScript (« You need to enable JavaScript ») -> nouvel onglet
+    }).replace(/(<(?:a|area|form)\b[^>]*?)\s(?:target|formtarget)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "$1");
     var ext = images ? " https: http:" : "";
     var tete = '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'' + ext + '; img-src data:' + ext +
       '; font-src data:' + ext + '"><base target="_blank"><style>html{background:#fff;color:#1d1c19}body{margin:0;padding:18px 20px;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere;overflow-x:auto}' +

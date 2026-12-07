@@ -5592,6 +5592,7 @@
     q = q.not("club", "is", null).or("annee.is.null,annee.gte." + (an - 42));
     var tri = S.triMonde || "taille";
     q = tri === "jeunes" || tri === "age" ? q.order("annee", { ascending: false, nullsFirst: false }) : tri === "nom" ? q.order("cle") : q.order("taille", { ascending: false, nullsFirst: false });
+    q = q.order("id");   // à égalité, toujours le même ordre (le même que l'application Recrutement)
     var page = S.pageMonde || 0;
     q.range(page * 100, page * 100 + 99).then(function (r) {
       monde.enCours = false;

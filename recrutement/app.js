@@ -519,6 +519,7 @@
     q = q.not("club", "is", null).or("annee.is.null,annee.gte." + (an - 42));
     var tri = f.tri || "taille";
     q = tri === "jeunes" ? q.order("annee", { ascending: false, nullsFirst: false }) : tri === "nom" ? q.order("cle") : q.order("taille", { ascending: false, nullsFirst: false });
+    q = q.order("id");   // à égalité, toujours le même ordre (le même que le cockpit)
     q.range(0, (S.nbMonde || 60) - 1).then(function (r) {
       M.enCours = false;
       if (r.error) M.erreur = r.error.message; else { M.liste = r.data || []; M.total = r.count || 0; M.erreur = null; }

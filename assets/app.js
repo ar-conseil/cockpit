@@ -5406,10 +5406,42 @@
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     });
   }
-  function cleMonde() { return JSON.stringify([S.chercheMonde || "", S.posteMonde || "", S.natMonde || "", S.tailleMonde || "", S.triMonde || "taille", S.pageMonde || 0, S.actifsMonde || "actifs"]); }
+  function cleMonde() { return JSON.stringify([S.chercheMonde || "", S.posteMonde || "", S.natMonde || "", S.tailleMonde || "", S.triMonde || "taille", S.pageMonde || 0, S.actifsMonde || "actifs", S.champMonde || ""]); }
+  // Championnat choisi (même liste que la vue Championnats : pays, puis ligue) -> clubs de ce championnat
+  // dans les championnats lus ; la base mondiale garde le club actuel de chaque joueur.
+  function clubsDuChamp(champ) {
+    if (!champ || !baseLnv.joueurs) return null;
+    var vus = {};
+    baseLnv.joueurs.forEach(function (l) {
+      var ok = champ.indexOf("pays:") === 0 ? !!(l.ligue && LIGUES[l.ligue] && LIGUES[l.ligue][0] === champ.slice(5))
+        : champ.indexOf("code:") === 0 ? l.ligue === champ.slice(5) : champLnv(l) === champ;
+      if (ok && l.club) vus[l.club] = 1;
+    });
+    return Object.keys(vus);
+  }
+  // Liste des championnats, regroupés par pays, comme dans la vue Championnats
+  function choixChampionnat(valeur, changer) {
+    if (!baseLnv.joueurs) return null;
+    var codes = {};
+    baseLnv.joueurs.forEach(function (l) { if (l.ligue) codes[l.ligue] = (codes[l.ligue] || 0) + 1; });
+    if (!Object.keys(codes).length) return null;
+    var pays = [];
+    ORDRE_LIGUES.concat(Object.keys(codes).filter(function (c) { return ORDRE_LIGUES.indexOf(c) < 0; })).forEach(function (c) {
+      if (!codes[c]) return; var py = (LIGUES[c] || [c])[0]; if (pays.indexOf(py) < 0) pays.push(py);
+    });
+    var sel = el("select", { class: "rc-tri", "aria-label": "Pays et ligue" }, [el("option", { value: "", text: "Toutes les ligues" })].concat(pays.map(function (py) {
+      var leurs = ORDRE_LIGUES.concat(Object.keys(codes)).filter(function (c, i, t) { return t.indexOf(c) === i && codes[c] && (LIGUES[c] || [c])[0] === py; });
+      return el("optgroup", { label: py }, [el("option", { value: "pays:" + py, selected: valeur === "pays:" + py, text: py + " (toutes ligues)" })].concat(leurs.map(function (c) {
+        return el("option", { value: "code:" + c, selected: valeur === "code:" + c, text: nomLigue(c) + " (" + codes[c] + ")" });
+      })));
+    })));
+    sel.addEventListener("change", function () { changer(sel.value); });
+    return sel;
+  }
   function chargerMonde() {
     var cle = cleMonde();
     if (monde.manque || monde.enCours || monde.cle === cle) return;
+    if (S.champMonde && !baseLnv.joueurs) { chargerBaseLnv(false); return; }   // les clubs du championnat viennent des championnats lus
     monde.enCours = true; monde.cle = cle;
     var q = db.from("volley_personnes").select("id, prenom, nom, naissance, annee, genre, nationalite, taille, poste, main, photo, club, a_verifier", { count: "exact" });
     var mots = sansAccent(S.chercheMonde || "");
@@ -5418,6 +5450,8 @@
     if (S.posteMonde) q = q.eq("poste", S.posteMonde);
     if (S.natMonde) q = q.eq("nationalite", S.natMonde);
     if (S.tailleMonde) q = q.gte("taille", +S.tailleMonde);
+    var clubs = clubsDuChamp(S.champMonde);
+    if (clubs) q = q.in("club", clubs.length ? clubs : ["-"]);
     // En activité (choix par défaut) : un club actuel connu (LNV de la saison, ou club Wikidata commencé il y a 2 ans
     // au plus et sans date de fin) et pas né il y a plus de 42 ans.
     if ((S.actifsMonde || "actifs") === "actifs") q = q.not("club", "is", null).or("annee.is.null,annee.gte." + (new Date().getFullYear() - 42));
@@ -5502,6 +5536,7 @@
           onclick: function () { S.posteMonde = x[0]; S.pageMonde = 0; dessiner(); } });
       })),
       recherche,
+      choixChampionnat(S.champMonde || "", function (v) { S.champMonde = v; S.pageMonde = 0; dessiner(); }),
       choix("actifsMonde", [["actifs", "Joueurs en activité"], ["tous", "Tous, anciens compris"]], "Activité"),
       choix("natMonde", [["", "Toutes nationalités"]].concat(Object.keys(PAYS_NOMS).sort(function (x, y) { return PAYS_NOMS[x].localeCompare(PAYS_NOMS[y]); }).map(function (k) { return [k, PAYS_NOMS[k]]; })), "Nationalité"),
       choix("tailleMonde", [["", "Toutes tailles"], ["190", "1,90 m et plus"], ["195", "1,95 m et plus"], ["200", "2 m et plus"], ["205", "2,05 m et plus"]], "Taille"),

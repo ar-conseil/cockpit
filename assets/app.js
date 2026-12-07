@@ -5322,7 +5322,7 @@
         tableRecherche ? el("h3", { class: "fp-titre" }, ["Saisons dans ses anciens clubs", el("small", { text: " trouvées par recherche, avec la source" })]) : null, tableRecherche,
         detailSource
       ].concat(opts.sections || [], [
-        el("p", { class: "lnv-intro", text: "Source : " + champLnv(l) + " (" + SOURCES_STATS[s.source] + "), reprise par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux du même poste de sa ligue, de 50 à 95 ; un taux n'est compté qu'à partir de 15 ballons. « — » : chiffre non publié par la ligue." })
+        el("p", { class: "lnv-intro", text: "Source : " + champLnv(l) + " (" + (statsNonPubliees(l) ? "effectifs du site de la fédération tchèque" : SOURCES_STATS[s.source]) + "), reprise par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux du même poste de sa ligue, de 50 à 95 ; un taux n'est compté qu'à partir de 15 ballons. « — » : chiffre non publié par la ligue." })
       ]))
     ]);
     teteFixe(boite);

@@ -236,13 +236,16 @@
       return c.d;
     } catch (e) { return null; }
   }
+  function titreAnnule(t) { return /^\s*(annul(é|e|ée|ee)|cancell?ed)\s*:/i.test(t || ""); }
   function appliquerDonnees(d) {
     var r = d.map(function (x) { return { data: x }; });
       S.activites = r[0].data; S.agendas = r[1].data;
       // Un même rendez-vous présent dans deux agendas (invitation partagée) n'apparaît qu'une fois ;
       // on garde la copie modifiable, puis celle d'un agenda sans projet imposé.
       var vus = {};
-      S.tousEvenements = r[2].data.filter(function (e) { return !e.annule; }); // toutes les copies, pour les supprimer ensemble
+      // Annulés (titre « Annulé : … » des invitations Outlook) et effacés du cockpit (masque) : écartés partout
+      S.rdvEffaces = r[2].data.filter(function (e) { return e.masque; });
+      S.tousEvenements = r[2].data.filter(function (e) { return !e.annule && !e.masque && !titreAnnule(e.titre); }); // toutes les copies, pour les supprimer ensemble
       S.evenements = S.tousEvenements.slice()
         .sort(function (x, y) {
           var imposeX = (S.agendas.filter(function (g) { return g.id === x.agenda_id; })[0] || {}).activite_id ? 1 : 0;
@@ -6869,7 +6872,8 @@
     [el("option", { value: "", text: e ? "Automatique (" + nomActivite(e.activite_id) + ")" : "Automatique" })].concat(optionsActivites(e ? e.activite_forcee : S.route || null)).forEach(function (o) { selP.appendChild(o); });
     if (e && !e.activite_forcee) selP.value = "";
     ["rdv-titre", "rdv-jour", "rdv-debut", "rdv-fin", "rdv-journee", "rdv-lieu", "rdv-visio-lien"].forEach(function (id) { $(id).disabled = !modifiable; });
-    $("rdv-supprimer").hidden = !(e && modifiable);
+    $("rdv-supprimer").hidden = !e || (!modifiable && !!S.invite);
+    $("rdv-supprimer").textContent = modifiable ? "Supprimer" : "Effacer du cockpit";
     $("rdv-ok").disabled = !e && !modifiable;
     $("rdv-info").textContent = !e && !modifiable ? "Pour créer un rendez-vous, connectez d'abord un compte Google ou Outlook (page Agendas)."
       : e && !modifiable ? "Agenda en lecture seule (adresse iCal) : seul le projet se change ici. Connectez ce compte dans la page Agendas pour tout modifier."
@@ -7349,13 +7353,15 @@
     var e = rdvCourant;
     if (!e) return;
     var cle = function (x) { return (x.titre || "") + "|" + x.debut + "|" + x.fin; };
-    var copies = (S.tousEvenements || [e]).filter(function (x) {
-      var g = S.agendas.filter(function (a) { return a.id === x.agenda_id; })[0];
-      return x.id === e.id || (cle(x) === cle(e) && x.modifiable && g && g.ecriture);
-    });
+    var ecrit = function (x) { var g = S.agendas.filter(function (a) { return a.id === x.agenda_id; })[0]; return !!(x.modifiable && g && g.ecriture && g.compte_id); };
+    if (!ecrit(e)) { dlgRdv.close(); effacerDuCockpit(e); return; }
+    var copies = (S.tousEvenements || [e]).filter(function (x) { return x.id === e.id || (cle(x) === cle(e) && ecrit(x)); });
+    // Copies du même rendez-vous dans un agenda en lecture seule (abonnement) : effacées du cockpit en même temps
+    var lecture = (S.tousEvenements || []).filter(function (x) { return cle(x) === cle(e) && !ecrit(x); }).map(function (x) { return x.id; });
     var noms = copies.map(function (x) { var g = S.agendas.filter(function (a) { return a.id === x.agenda_id; })[0]; return g ? g.nom : "agenda"; });
     if (!confirm("Supprimer « " + (e.titre || "ce rendez-vous") + " » " + (copies.length > 1 ? "de vos " + copies.length + " agendas (" + noms.join(", ") + ")" : "de votre agenda (" + noms[0] + ")") + " ?")) return;
-    var ids = copies.map(function (x) { return x.id; });
+    var ids = copies.map(function (x) { return x.id; }).concat(lecture);
+    if (lecture.length) db.from("evenements").update({ masque: true }).in("id", lecture).then(function () {});
     S.evenements = S.evenements.filter(function (x) { return ids.indexOf(x.id) < 0; });
     S.tousEvenements = (S.tousEvenements || []).filter(function (x) { return ids.indexOf(x.id) < 0; });
     dlgRdv.close(); dessiner();
@@ -7366,6 +7372,24 @@
       });
     });
   });
+
+  // Rendez-vous d'un agenda en lecture seule (abonnement iCal…) : impossible de l'effacer à la source, on l'efface du cockpit
+  // (colonne masque, gardée d'une synchro à l'autre) : il disparaît sur tous les appareils, pour Victor et la journée organisée.
+  function effacerDuCockpit(e) {
+    var cle = function (x) { return (x.titre || "") + "|" + x.debut + "|" + x.fin; };
+    var ids = (S.tousEvenements || [e]).filter(function (x) { return x.id === e.id || cle(x) === cle(e); }).map(function (x) { return x.id; });
+    var avantE = S.evenements, avantT = S.tousEvenements;
+    S.evenements = S.evenements.filter(function (x) { return ids.indexOf(x.id) < 0; });
+    S.tousEvenements = (S.tousEvenements || []).filter(function (x) { return ids.indexOf(x.id) < 0; });
+    dessiner();
+    db.from("evenements").update({ masque: true }).in("id", ids).then(function (r) {
+      if (r.error) { S.evenements = avantE; S.tousEvenements = avantT; dessiner(); signaler("Effacement impossible : " + r.error.message); return; }
+      signalerAnnulable("« " + (e.titre || "Rendez-vous") + " » effacé du cockpit", function () { reafficherRdv(ids); });
+    });
+  }
+  function reafficherRdv(ids) {
+    db.from("evenements").update({ masque: false }).in("id", ids).then(verifier).then(function () { chargerTout().then(dessiner); signaler("Rendez-vous réaffiché"); });
+  }
 
   // ---------- Page Agendas : comptes connectés et agendas suivis ----------
   function connecter(fournisseur, usage) {
@@ -7409,7 +7433,7 @@
   // à venir), grande zone à droite en Jour / Semaine / Mois / Planning. Chaque agenda a sa couleur. Clic sur un rendez-vous :
   // fiche rapide (rejoindre, modifier, supprimer). Grille : clic ou glisser sur un créneau libre = nouveau rendez-vous ;
   // à la souris, glisser un rendez-vous le déplace et tirer son bas change la fin. Agendas iCal : lecture seule.
-  var AG_HEURE = 52; // pixels par heure dans les vues Jour et Semaine
+  var AG_HEURE = 64; // pixels par heure dans les vues Jour et Semaine (une heure = titre sur 2 lignes + heure, lisibles)
   var VUES_AGENDA = [["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"], ["planning", "Planning"]];
   var PALETTE_AGENDAS = ["#2f6fdb", "#0f9d76", "#e0782b", "#8b5cf6", "#d6455d", "#0e8fa8", "#b8860b", "#5b6b84", "#c0569e", "#4d7c0f"];
   function telephone() { return matchMedia("(max-width: 700px)").matches; }
@@ -7499,7 +7523,9 @@
         el("button", { type: "button", class: "btn-plein petit", text: "Modifier", onclick: function () { fermerFicheRdv(); ouvrirRdv(e); } }),
         el("button", { type: "button", class: "btn-contour petit agx-suppr", text: "Supprimer", onclick: function () { fermerFicheRdv(); rdvCourant = e; document.getElementById("rdv-supprimer").click(); } })
       ] : [
-        el("p", { class: "agx-lecture", text: "Lecture seule : ce rendez-vous se modifie dans son agenda d'origine." }),
+        el("p", { class: "agx-lecture", text: S.invite ? "Lecture seule : ce rendez-vous se modifie dans son agenda d'origine."
+          : "Agenda en lecture seule (" + (g && !g.compte_id ? "abonnement" : "sans droit d'écriture") + ") : « Effacer » le retire du cockpit, de Victor et de la journée organisée, sur tous tes appareils ; il reste dans " + (g ? g.nom : "son agenda d'origine") + "." }),
+        S.invite ? null : el("button", { type: "button", class: "btn-contour petit agx-suppr", text: "Effacer", onclick: function () { fermerFicheRdv(); effacerDuCockpit(e); } }),
         S.invite ? null : el("button", { type: "button", class: "btn-contour petit", text: "Changer de projet", onclick: function () { fermerFicheRdv(); ouvrirRdv(e); } })
       ])
     ]);
@@ -7645,8 +7671,13 @@
           var etat = b < n ? " passe" : a <= n ? " en-cours" : "", taille = haut < 34 ? " court" : haut >= 70 ? " grand" : "";
           if (serre) taille += " serre";
           var lien = visioDe(e);
-          var bt = el("button", { type: "button", class: "agx-rdv" + etat + taille + (mobile ? " mobile" : ""), "aria-label": (e.titre || "Rendez-vous") + ", " + plage(e),
-            style: "top:" + y(x.s) + "px;height:" + haut + "px;left:calc((100% - 6px) * " + x.col / c.length + ");width:calc((100% - 6px) * " + x.span / c.length + " - 2px);z-index:" + (1 + x.col) + ";--c:" + couleurRdv(e) }, [
+          // Nombre de lignes du titre selon la hauteur du bloc : tout ce qui tient s'affiche, sans ligne coupée à moitié
+          var petit = serre || (nb > 1 && telephone()), lignes = taille.indexOf("court") >= 0 ? 1
+            : Math.max(1, Math.floor((haut - (petit ? 6 : 8) - (petit ? 0 : 14)) / (petit ? 13.2 : 15)));
+          if (!petit && lignes > 2 && taille.indexOf("grand") >= 0 && (e.lieu || lien)) lignes--; // place pour le lieu
+          var infobulle = (e.titre || "(sans titre)") + "\n" + plage(e) + (e.lieu ? "\n" + e.lieu.split("\n")[0] : "");
+          var bt = el("button", { type: "button", class: "agx-rdv" + etat + taille + (mobile ? " mobile" : "") + (taille.indexOf("court") >= 0 ? " coupe" : ""), "aria-label": (e.titre || "Rendez-vous") + ", " + plage(e), title: infobulle,
+            style: "top:" + y(x.s) + "px;height:" + haut + "px;--h:" + haut + "px;left:calc((100% - 6px) * " + x.col / c.length + ");width:calc((100% - 6px) * " + x.span / c.length + " - 2px);z-index:" + (1 + x.col) + ";--c:" + couleurRdv(e) + ";--l:" + lignes }, [
             el("b", { text: e.titre || "(sans titre)" }),
             el("span", { class: "agx-heure", text: hm(a) + " – " + hm(b) }),
             e.lieu && !(lien && e.lieu === lien) ? el("span", { class: "agx-lieu", text: e.lieu.split("\n")[0] }) : lien ? el("span", { class: "agx-lieu visio", text: nomVisio(lien) }) : null,
@@ -8745,6 +8776,21 @@
         el("tbody", {}, lignes)])]) : el("p", { class: "vide", text: "Aucun agenda : connecte un compte ci-dessus." })
     ]);
   }
+  function sectionRdvEffaces() {
+    var effaces = (S.rdvEffaces || []).slice().sort(function (x, y) { return new Date(x.debut) - new Date(y.debut); });
+    if (!effaces.length) return null;
+    return el("section", { class: "section" }, [
+      el("div", { class: "entete" }, [el("h2", { text: "Rendez-vous effacés du cockpit" }), el("p", { class: "aside", text: "ils restent dans leur agenda d'origine ; « Réafficher » les remet partout" })]),
+      el("ul", { class: "agenda" }, effaces.map(function (e) {
+        var g = agendaDe(e);
+        return el("li", { class: "compte" }, [
+          el("span", { class: "fournisseur", style: "background:" + couleurAgenda(g), text: String(new Date(e.debut).getDate()) }),
+          el("div", {}, [el("b", { text: e.titre || "(sans titre)" }), el("span", { text: fmt(new Date(e.debut), { weekday: "long", day: "numeric", month: "long" }) + " · " + plage(e) + (g ? " · " + g.nom : "") })]),
+          el("button", { type: "button", class: "btn-texte", text: "Réafficher", onclick: function () { reafficherRdv([e.id]); } })
+        ]);
+      }))
+    ]);
+  }
   function sectionVictor() {
     return el("section", { class: "section" }, [
       el("div", { class: "entete" }, [el("h2", { text: "Chaque jour" })]),
@@ -8772,7 +8818,7 @@
     if (S.message) f.appendChild(el("p", { class: "bandeau", role: "status", text: S.message }));
     if (o.id === "general") f.appendChild(sectionGeneral());
     else if (o.id === "projets") f.appendChild(sectionProjets());
-    else if (o.id === "agendas") { f.appendChild(sectionComptesAgenda()); f.appendChild(sectionAgendasSuivis()); }
+    else if (o.id === "agendas") { f.appendChild(sectionComptesAgenda()); f.appendChild(sectionAgendasSuivis()); var se = sectionRdvEffaces(); if (se) f.appendChild(se); }
     else if (o.id === "boites") f.appendChild(sectionBoitesMail());
     else if (o.id === "signatures") f.appendChild(sectionSignatures());
     else if (o.id === "victor") { f.appendChild(sectionVictor()); f.appendChild(sectionWispr()); }

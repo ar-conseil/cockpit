@@ -5540,7 +5540,7 @@
         el("button", { type: "button", class: "btn-contour petit", disabled: page <= 0, text: "← Précédents", onclick: function () { S.pageMonde = page - 1; dessiner(); } }),
         el("span", { text: "Page " + (page + 1) + " sur " + fmtN.format(pages) }),
         el("button", { type: "button", class: "btn-contour petit", disabled: page >= pages - 1, text: "Suivants →", onclick: function () { S.pageMonde = page + 1; dessiner(); } })]) : null,
-      S.mondeOuvert ? modaleMonde(S.mondeOuvert, suiviDe[S.mondeOuvert], suivre) : null
+      S.mondeOuvert ? modaleMonde(S.mondeOuvert, suiviDe[S.mondeOuvert], suivre, a) : null
     ]);
   }
 

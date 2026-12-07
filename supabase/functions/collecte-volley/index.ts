@@ -241,7 +241,8 @@ export function lienVolleybox(id: string | null, nom: string) {
 // ---------- Appli du club : 10 championnats (fonction cockpit-joueurs de l'appli, 6 décembre 2026) ----------
 // POST {HVB_COCKPIT_URL où cockpit-partenaires devient cockpit-joueurs}, en-tête x-cle-cockpit = HVB_COCKPIT_CLE.
 // Réponse : { mis_a_jour, clubs: [{ id_lnv, nom, nom_court, ligue, logo }], joueurs: [{ id, club, id_club_lnv, ligue,
-// numero, prenom, nom, poste, annee_naissance, nationalite, photo, stats, stats_vbl|stats_lega|stats_ncaa|stats_pls, notes, maj_le }] }.
+// numero, prenom, nom, poste, annee_naissance, nationalite, photo, stats, stats_vbl|stats_lega|stats_ncaa|stats_pls|stats_cvf, notes, maj_le }] }.
+// stats_cvf (Tchéquie, CZ1) : { taille, clubs_cvf: [clubs tchèques avec dates d’arrivée et de départ, pret] }, sans statistiques de la saison.
 // Lecture seule, aucune donnée de contact. Copie locale : ligue_clubs et ligue_joueurs (lues par le site).
 const CHAMP_URL = Deno.env.get("HVB_JOUEURS_URL")
   ?? (Deno.env.get("HVB_COCKPIT_URL") ?? "").replace(/cockpit-partenaires\/?$/, "cockpit-joueurs");
@@ -258,6 +259,7 @@ export const LIGUES: Record<string, { nom: string; pays: string }> = {
   ES1: { nom: "Espagne, Superliga", pays: "ESP" }, ES2: { nom: "Espagne, Superliga 2", pays: "ESP" },
   PT1: { nom: "Portugal, 1re division", pays: "PRT" }, BE1: { nom: "Belgique, Volley League", pays: "BEL" },
   SRB1: { nom: "Serbie, Superliga", pays: "SRB" },
+  CZ1: { nom: "Extraliga (CZE)", pays: "CZE" },   // 7 décembre 2026 : effectifs seulement, statistiques de la saison non publiées
 };
 // L'appli ne renvoie pas plus de 1 000 joueurs par appel (plafond de lecture Supabase) : la liste des clubs, toujours
 // complète, donne les ligues, puis une lecture par ligue ({ ligue }) ; une ligue qui touche encore le plafond est signalée.
@@ -302,9 +304,9 @@ async function lireChampionnats(complet = true): Promise<{ clubs: any[]; joueurs
 // Les qualités détaillées (§ 4 quater, environ 1 ko par joueur et par saison) vont dans leurs colonnes (qualites,
 // saisons_detail) ; le détail garde les saisons passées allégées (notes et stats), lues par les listes.
 const CHAMPS_CONNUS = new Set(["id", "club", "id_club_lnv", "ligue", "numero", "prenom", "nom", "poste", "annee_naissance", "nationalite", "photo",
-  "stats", "stats_vbl", "stats_lega", "stats_ncaa", "stats_pls", "notes", "maj_le", "qualites"]);
+  "stats", "stats_vbl", "stats_lega", "stats_ncaa", "stats_pls", "stats_cvf", "notes", "maj_le", "qualites"]);
 const detailDe = (j: any) => {
-  const d: any = { ...(j.stats_vbl ?? j.stats_lega ?? j.stats_ncaa ?? j.stats_pls ?? {}) };
+  const d: any = { ...(j.stats_vbl ?? j.stats_lega ?? j.stats_ncaa ?? j.stats_pls ?? j.stats_cvf ?? {}) };
   for (const k of Object.keys(j ?? {})) if (!CHAMPS_CONNUS.has(k) && j[k] != null && !(k in d)) d[k] = j[k];
   if (Array.isArray(d.saisons)) d.saisons = d.saisons.map((x: any) => { if (!x || typeof x !== "object") return x; const { qualites: _q, ...reste } = x; return reste; });
   return Object.keys(d).length ? d : null;

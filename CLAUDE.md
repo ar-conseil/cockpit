@@ -341,6 +341,9 @@ Barlow Condensed pour les noms, Geist Mono pour les chiffres) : Accueil (effecti
 Joueurs suivis (cartes ou liste), Championnats (ligue_joueurs), fiche (radar, capacités, saison, parcours, contrat, échanges),
 Comparer (#/comparer/<id>/<id>), édition complète d'une fiche, recherche (touche /). Calculs (stats, capacités, radar, note) recopiés
 du cockpit dans `recrutement/calcul.js` : si la méthode change dans app.js, la reporter là.
+Tchéquie (`CZ1`, 7 décembre 2026) : effectifs seulement, affichée « Extraliga (CZE) » (`NOM_LIGUE_FIXE`) ; `LIGUES_SANS_STATS` = jamais classée,
+« statistiques non publiées », radar de la dernière saison connue de `detail.saisons` (avec sa saison) ; `detail` = `stats_cvf`
+(taille, `clubs_cvf` : club, arrivee, depart, pret), affiché « Clubs en Tchéquie » dans la fiche.
 Droits : `membres.espaces` contient 'recrutement' = invité « recrutement » : tout le recrutement de Harnes (salaires et agents compris,
 choix d'Antonin), rien d'autre ; SQL `voit_recrutement()` (propriétaire, membres de harnes-volley, invités recrutement) sur joueurs,
 capacites_recherche, ligue_*, volley_*, sources_joueurs. Réglages › Partage : case « Application Recrutement seulement » (lien de

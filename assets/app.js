@@ -4702,9 +4702,14 @@
     IT2: ["Italie", "Serie A2"], IT3: ["Italie", "Serie A3"], PL1: ["Pologne", "TAURON Liga"], PL2: ["Pologne", "TAURON 1. Liga"],
     US1: ["États-Unis", "NCAA Div. I-II"], US3: ["États-Unis", "NCAA Div. III"], ES1: ["Espagne", "Superliga"], ES2: ["Espagne", "Superliga 2"],
     RS1: ["Serbie", "Superliga"], SRB1: ["Serbie", "Superliga"], SR1: ["Serbie", "Superliga"],
-    PT1: ["Portugal", "1re division"], BE1: ["Belgique", "Volley League"] };
-  var ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "RS1", "SRB1", "SR1", "PL1", "PL2", "US1", "US3"];
-  function nomLigue(code) { var x = LIGUES[code]; return x ? x[0] + ", " + x[1] : String(code || ""); }
+    PT1: ["Portugal", "1re division"], BE1: ["Belgique", "Volley League"], CZ1: ["Tchéquie", "Extraliga"] };
+  var ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "CZ1", "RS1", "SRB1", "SR1", "PL1", "PL2", "US1", "US3"];
+  // Tchéquie (7 décembre 2026) : affichée « Extraliga (CZE) », y compris dans les saisons passées des autres joueurs
+  var NOM_LIGUE_FIXE = { CZ1: "Extraliga (CZE)" };
+  function nomLigue(code) { if (NOM_LIGUE_FIXE[code]) return NOM_LIGUE_FIXE[code]; var x = LIGUES[code]; return x ? x[0] + ", " + x[1] : String(code || ""); }
+  // Ligues dont la source ne publie pas les statistiques de la saison (Tchéquie : effectifs seulement) : jamais classées
+  var LIGUES_SANS_STATS = { CZ1: true };
+  function statsNonPubliees(l) { return !!(l && LIGUES_SANS_STATS[l.ligue]); }
   // Championnat d'un joueur (6 décembre 2026 : l'appli du club lit aussi la Ligue A et la Bundesliga allemande)
   var NOMS_LIGUES = { lnv: "LNV", vbl: "Bundesliga (Allemagne)", lega: "Italie (Lega Volley)" };
   function sourcePhoto(u) { var m = /dataproject\.com\/([a-z]+)\//.exec(u || ""); return m ? m[1] : /legavolley\.it/.test(u || "") ? "lega" : null; }
@@ -4959,6 +4964,7 @@
         return (gestes >= 2 || (peu && gestes >= 1)) && p ? t / p : null;
       });
       g.forEach(function (l) { if (gen.has(l)) l.notes.gen = Math.round(50 + 45 * gen.get(l)); });
+      g.forEach(function (l) { if (statsNonPubliees(l)) { l.notes = { gen: null }; axes.forEach(function (ax) { l.notes[ax.cle] = null; }); l.capa = {}; } });
     });
   }
   function chiffresLnv(l) {
@@ -4992,7 +4998,8 @@
   // ses vraies statistiques LNV) face à la moyenne des joueurs du même poste ; une note absente (pas assez de jeu) reste vide.
   function radarLnv(l, autre) {
     var poste = posteIdLnv(l.poste), AX = axesLnv(l).map(function (x) { return [x.cle, x.nom, x.aide]; });
-    var pairs = (baseLnv.joueurs || []).filter(function (x) { return profilIdLnv(x) === profilIdLnv(l) && champLnv(x) === champLnv(l) && x.notes && x.notes.gen; });
+    var sr = l.saisonRadar;   // radar d'une saison passée : pas de moyenne de la ligue actuelle (autre saison, parfois autre ligue)
+    var pairs = sr ? [] : (baseLnv.joueurs || []).filter(function (x) { return profilIdLnv(x) === profilIdLnv(l) && champLnv(x) === champLnv(l) && x.notes && x.notes.gen; });
     var moy = {};
     AX.forEach(function (n) {
       var v = pairs.map(function (x) { return x.notes[n[0]]; }).filter(function (v) { return v != null; });
@@ -5029,8 +5036,8 @@
     return el("div", { class: "radar-cadre" }, [el("div", { class: "radar-zone" }, [racine, etiquettes]),
       el("p", { class: "radar-legende" }, [el("span", { class: "rj-l", text: nomLnv(l) }),
         autre ? el("span", { class: "ra-l", text: nomLnv(autre) + " (" + equipeLnv(autre) + ")" })
-          : el("span", { class: "rm-l", text: "Moyenne des " + (p ? p.nom.toLowerCase() + "s" : "joueurs") + " de sa ligue (" + pairs.length + ")" })]),
-      el("p", { class: "radar-note", text: "Notes de 50 à 95 comparées aux joueurs de sa ligue (" + champLnv(l) + ") : 95 = le meilleur de la ligue. Ne pas comparer deux ligues sur cette échelle." +
+          : sr ? null : el("span", { class: "rm-l", text: "Moyenne des " + (p ? p.nom.toLowerCase() + "s" : "joueurs") + " de sa ligue (" + pairs.length + ")" })]),
+      el("p", { class: "radar-note", text: sr ? "Saison " + sr.saison + (sr.ligue ? " (" + nomLigue(sr.ligue) + ")" : "") + ", sa dernière saison connue : " + (statsNonPubliees(l) ? "les statistiques de cette saison ne sont pas publiées" : "pas encore joué cette saison") + ". Notes de 50 à 95 comparées aux joueurs de sa ligue cette saison-là (calcul de l'appli du club) : 95 = le meilleur. Ne pas comparer deux ligues sur cette échelle." : "Notes de 50 à 95 comparées aux joueurs de sa ligue (" + champLnv(l) + ") : 95 = le meilleur de la ligue. Ne pas comparer deux ligues sur cette échelle." +
         (src === "ncaa" ? " La NCAA ne publie ni la réception ni les matchs joués ; un joueur absent d'un classement NCAA n'y est pas mesuré." : "") +
         (src === "vbl" ? " La Bundesliga ne publie que les meilleurs de chaque geste : un geste absent n'est pas mesuré." : "") +
         (src === "base" && (profilIdLnv(l) === "passeur") ? " La passe n'est pas publiée par cette ligue : le passeur est jugé sur le service, le contre et le temps de jeu." : "") +
@@ -5168,6 +5175,15 @@
   function modaleLnv(a, l, suivi, suivre, opts) {
     opts = opts || {};
     var lv = notesAvecSuivi(l, suivi);
+    // Sans statistiques cette saison (Tchéquie : non publiées) : radar de la dernière saison connue, avec sa saison
+    // (notes de l'appli : att, ser, rec, con ; pre = temps de jeu, l'axe « Profil » du cockpit)
+    var sRadar = !aJoue(l) && !lv.avecSuivi && !lv.avecRecherche ? saisonsLnv(l).filter(function (x) { return x.notes && x.notes.gen; })[0] : null;
+    var lr = lv;
+    if (sRadar) {
+      var ns = sRadar.notes; lr = Object.create(lv);
+      lr.notes = { gen: ns.gen, att: ns.att, ser: ns.ser, rec: ns.rec, con: ns.con, pro: ns.pre, def: null, pas: null, sur: null, charge: null, rel: null };
+      lr.saisonRadar = { saison: String(sRadar.saison || sRadar.season).replace("/", "-"), ligue: sRadar.ligue || null };
+    }
     var s = statsLnv(l), c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
     var fermer = opts.fermer || function () { S.lnvOuvert = null; S.lnvCompare = null; dessiner(); };
     var photoL = l.photo || opts.photo || null;
@@ -5218,14 +5234,22 @@
         el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.lnvOuvert = null; S.mondeOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
           : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { S.lnvOuvert = null; suivre(l); } })].concat(liens, opts.liens || []))
       ]),
-      el("div", { class: "lm-note", title: lv.avecSuivi || lv.avecRecherche ? "Note avec " + (lv.avecSuivi ? "tes notes de la fiche de suivi" : "les notes trouvées par recherche") + " (50 à 95) ; sur les seules statistiques : " + (c.note || "—") : "Note de la carte (50 à 95)" }, [el("b", { text: lv.notes && lv.notes.gen ? String(lv.notes.gen) : "—" }), el("span", { text: lv.avecSuivi ? "avec tes notes" : lv.avecRecherche ? "avec la recherche" : "note" }),
+      el("div", { class: "lm-note", title: lv.avecSuivi || lv.avecRecherche ? "Note avec " + (lv.avecSuivi ? "tes notes de la fiche de suivi" : "les notes trouvées par recherche") + " (50 à 95) ; sur les seules statistiques : " + (c.note || "—") : "Note de la carte (50 à 95)" }, [el("b", { text: lr.notes && lr.notes.gen ? String(lr.notes.gen) : "—" }), el("span", { text: lr.saisonRadar ? "en " + lr.saisonRadar.saison : lv.avecSuivi ? "avec tes notes" : lv.avecRecherche ? "avec la recherche" : "note" }),
         valeurLnv(l, a) ? el("em", { class: "lm-valeur", text: "≈ " + fmtN.format(valeurLnv(l, a)) + " € net / mois" }) : null,
         rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
       el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
     ]);
     var autre = joueurCompare(l);
+    // Clubs tchèques (stats_cvf.clubs_cvf, 7 décembre 2026) : arrivée, départ, prêt
+    var dateCvf = function (x) { var d = x ? new Date(x) : null; return d && !isNaN(d) ? fmt(d, { day: "numeric", month: "short", year: "numeric" }) : "—"; };
+    var listeCvf = Array.isArray(det.clubs_cvf) ? det.clubs_cvf.filter(function (x) { return x && x.club; }) : [];
+    var clubsCvf = listeCvf.length ? el("div", { class: "lm-saisons" }, [el("table", {}, [
+      el("thead", {}, [el("tr", {}, ["Club", "Arrivée", "Départ", ""].map(function (t) { return el("th", { text: t }); }))]),
+      el("tbody", {}, listeCvf.map(function (x) {
+        return el("tr", {}, [x.club, dateCvf(x.arrivee), x.depart ? dateCvf(x.depart) : "en cours", x.pret ? "prêt" : ""].map(function (v) { return el("td", { text: v }); }));
+      }))])]) : null;
     var notes = el("div", { class: "lm-notes" }, axesLnv(l).map(function (ax) {
-      var v = lv.notes && lv.notes[ax.cle];
+      var v = lr.notes && lr.notes[ax.cle];
       return el("div", { class: "lm-jauge", title: ax.aide }, [el("span", { text: ax.nom }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
     }));
     var capacites = grilleCapacites(lv, suivi, autre);
@@ -5290,9 +5314,10 @@
     var boite = el("div", { class: "lm", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [tete,
       el("div", { class: "lm-corps" }, [
         el("h3", { class: "fp-titre", text: "Parcours et équipe nationale" }), l.id ? blocParcours(l) : null,
-        el("h3", { class: "fp-titre", text: "Profil de jeu" }), comparer, el("div", { class: "lm-profil" }, [radarLnv(lv, autre), notes]),
+        el("h3", { class: "fp-titre" }, ["Profil de jeu", lr.saisonRadar ? el("small", { text: " saison " + lr.saisonRadar.saison + (lr.saisonRadar.ligue ? ", " + nomLigue(lr.saisonRadar.ligue) : "") + " (dernière saison connue)" }) : null]), comparer, el("div", { class: "lm-profil" }, [radarLnv(lr, autre), notes]),
+        clubsCvf ? el("h3", { class: "fp-titre" }, ["Clubs en Tchéquie", el("small", { text: " selon la fédération tchèque" })]) : null, clubsCvf,
         el("h3", { class: "fp-titre" }, ["Capacités", el("small", { text: " de 1 à 20, parmi les joueurs du même poste de sa ligue" })]), capacites,
-        el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), s.s ? stats : el("p", { class: "lnv-intro", text: "Pas encore joué cette saison." }),
+        el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), s.s ? stats : el("p", { class: "lnv-intro", text: statsNonPubliees(l) ? "Statistiques non publiées : la fédération tchèque ne permet pas de les lire cette saison." : "Pas encore joué cette saison." }),
         opts.saisons ? el("h3", { class: "fp-titre" }, ["Toutes les saisons", el("small", { text: " avec la source de chaque ligne" })]) : tableSaisons ? el("h3", { class: "fp-titre", text: "Saisons précédentes" }) : null, opts.saisons || tableSaisons,
         tableRecherche ? el("h3", { class: "fp-titre" }, ["Saisons dans ses anciens clubs", el("small", { text: " trouvées par recherche, avec la source" })]) : null, tableRecherche,
         detailSource
@@ -5405,7 +5430,7 @@
         el("span", { class: "lnv-rang" + (rg && rg <= 3 ? " podium r" + rg : ""), title: rg ? "Rang au poste dans sa ligue, d'après la note" : "Pas classé : pas assez de jeu", text: rg ? String(rg) : "—" }),
         (deja && (deja.donnees || {}).photo) || l.photo ? el("img", { class: "lnv-photo", src: (deja && (deja.donnees || {}).photo) || l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
         el("span", { class: "part-nom" }, [el("b", { text: nomLnv(l) }), el("small", { text: [ageLnv(l) ? ageLnv(l) + " ans" : null, natTexte(l.nationalite), equipeLnv(l),
-          champ && champ.indexOf("code:") === 0 ? null : (l.ligue ? nomLigue(l.ligue) : null), aJoue(l) ? null : "pas encore joué cette saison"].filter(Boolean).join(" · ") })]),
+          champ && champ.indexOf("code:") === 0 ? null : (l.ligue ? nomLigue(l.ligue) : null), aJoue(l) ? null : statsNonPubliees(l) ? "statistiques non publiées" : "pas encore joué cette saison"].filter(Boolean).join(" · ") })]),
         el("span", { class: "rc-col-poste" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom }) : el("span", { class: "rc-poste vide", text: l.poste || "?" })]),
         el("span", { class: "lnv-n", title: c.m == null ? "Sets joués (matchs non publiés)" : "Matchs" }, [el("em", { text: c.m == null ? "S " : "M " }), String(c.m == null ? c.s : c.m)]),
         el("span", { class: "lnv-n lnv-pts", title: "Points" }, [el("em", { text: "Pts " }), c.pts == null ? "—" : String(Math.round(c.pts))]),

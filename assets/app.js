@@ -9081,6 +9081,9 @@
     dessinerSynchro();
     var y = window.scrollY, defileAvant = document.getElementById("cal-defile");
     S.calScroll = defileAvant ? defileAvant.scrollTop : null;
+    // Fiche ouverte sur le côté (joueur, partenaire…) : redessinée quand ses données arrivent (parcours, liens, photos).
+    // Elle ne doit pas rejouer son entrée (voile qui s'éclaircit puis fiche qui glisse) : c'était le scintillement à l'ouverture.
+    var panAvant = app.querySelector(".panneau-part-cadre, .lm-cadre"), clePanAvant = panAvant ? panAvant.className.split(" ")[0] : null;
     app.textContent = "";
     // Mails d'un projet : même largeur que les autres rubriques, pour que rien ne bouge en passant de l'une à l'autre.
     app.classList.toggle("large", S.route === "boite" || S.route === "agenda"); app.classList.toggle("page-agenda", S.route === "agenda");
@@ -9091,6 +9094,8 @@
     app.dataset.projet = a ? a.id : "";
     app.style.setProperty("--marque", a ? a.couleur : "var(--encre)");
     app.style.setProperty("--bouton-marque", chA && chA.bouton || (a ? a.couleur : "var(--encre)"));
+    var panApres = clePanAvant && app.querySelector("." + clePanAvant);
+    if (panApres) panApres.classList.add("deja-ouvert");
     window.scrollTo({ top: y, behavior: "instant" });
     restaurerDefilements(defilements);
     if (cote) cote.scrollTop = coteScroll;

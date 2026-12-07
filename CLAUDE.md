@@ -353,7 +353,7 @@ Cache : changer le ?v= de calcul.js, app.js et style.css dans recrutement/index.
 
 ## Documents analysés par l'IA dans « Modifier la fiche » (7 décembre 2026)
 Module partagé `assets/documents-ia.js` + `assets/documents-ia.css` (`window.DocumentsIA(o)`), chargé par le cockpit (fenêtre
-`ouvrirCorrection` et formulaire `ficheJoueur`) ET par l'application `recrutement/` (`ouvrirEdition`) : tout changement vaut pour les deux.
+`ouvrirCorrection` et formulaire `ficheJoueur`) ET par l'application `recrutement/` (`ouvrirEdition`, `ouvrirEditionLigue` ; `editeurSaisons().fusionner`) : tout changement vaut pour les deux.
 On dépose PDF, images, Word (.docx), Excel, texte ou vidéo (le navigateur en tire 6 à 16 images JPEG ; le film ne part pas).
 Fonction `analyser-joueur` (session ; accès `voit_recrutement()`) : Claude Opus 5.5, sortie structurée (champs, qualités sur 20 avec
 certitude sûr / probable / estimation, saisons, textes, alerte si autre joueur). Elle n'écrit rien et ne garde rien : les valeurs cochées

@@ -5127,7 +5127,7 @@
         el("h3", { class: "fp-titre", text: "Profil de jeu" }), comparer, el("div", { class: "lm-profil" }, [radarLnv(lv, autre), notes]),
         el("h3", { class: "fp-titre" }, ["Capacités", el("small", { text: " de 1 à 20, parmi les joueurs du même poste de sa ligue" })]), capacites,
         el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), s.s ? stats : el("p", { class: "lnv-intro", text: "Pas encore joué cette saison." }),
-        tableSaisons ? el("h3", { class: "fp-titre", text: "Saisons précédentes" }) : null, tableSaisons,
+        opts.saisons ? el("h3", { class: "fp-titre" }, ["Toutes les saisons", el("small", { text: " avec la source de chaque ligne" })]) : tableSaisons ? el("h3", { class: "fp-titre", text: "Saisons précédentes" }) : null, opts.saisons || tableSaisons,
         detailSource
       ].concat(opts.sections || [], [
         el("p", { class: "lnv-intro", text: "Source : " + champLnv(l) + " (" + SOURCES_STATS[s.source] + "), reprise par l'appli du club" + (l.maj_le ? " (dernière mise à jour " + quand(new Date(l.maj_le)) + ")" : "") + ". Notes : rang du joueur parmi ceux du même poste de sa ligue, de 50 à 95 ; un taux n'est compté qu'à partir de 15 ballons. « — » : chiffre non publié par la ligue." })
@@ -5598,8 +5598,7 @@
     var titre = function (t, petit) { return el("h3", { class: "fp-titre" }, [t, petit ? el("small", { text: " " + petit }) : null]); };
 
     if (lnv && a) {
-      return modaleLnv(a, lnv, suivi, function () { suivre(p); }, { fermer: fermer, photo: photoM, liens: liensSources, sections: [
-        titre("Statistiques, toutes saisons et toutes sources"), tableStats,
+      return modaleLnv(a, lnv, suivi, function () { suivre(p); }, { fermer: fermer, photo: photoM, liens: liensSources, saisons: s.length ? tableStats : null, sections: [
         titre("Informations et sources"), carteInfos,
         titre("Carrière" + (carr.length ? " (" + carr.length + ")" : ""), "toutes sources"), el("div", { class: "mo-carte" }, [listeCarriere]),
         histo, noteSources] });
@@ -5637,7 +5636,7 @@
         titre("Parcours et équipe nationale"), parcours,
         titre("Profil de jeu"),
         el("p", { class: "lm-vide-profil" }, [el("b", { text: "Pas de radar ni de capacités pour l'instant. " }), "Ils se calculent à partir des statistiques d'un championnat lu par l'appli du club (France, Pologne, Italie, Allemagne…), et ce joueur n'y est pas cette saison."]),
-        titre("Statistiques, toutes saisons et toutes sources"), tableStats,
+        titre("Toutes les saisons", "avec la source de chaque ligne"), tableStats,
         titre("Informations et sources"), carteInfos,
         histo, noteSources
       ])

@@ -36,7 +36,10 @@
     PT1: ["Portugal", "1re division"], BE1: ["Belgique", "Volley League"], CZ1: ["Tchéquie", "Extraliga"] };
   RC.ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "CZ1", "RS1", "SRB1", "SR1", "PL1", "PL2", "US1", "US3"];
   RC.nomLigue = function (code) { if (code === "CZ1") return "Extraliga (CZE)"; var x = LIGUES[code]; return x ? x[0] + ", " + x[1] : String(code || ""); };
-  RC.ligueCourte = function (code) { var x = LIGUES[code]; return x ? x[1] : String(code || ""); };
+  // Ligues dont la source ne publie pas les statistiques de la saison (Tchéquie : effectifs seulement) : jamais classées (comme le cockpit)
+  var LIGUES_SANS_STATS = RC.LIGUES_SANS_STATS = { CZ1: true };
+  RC.statsNonPubliees = function (l) { return !!(l && LIGUES_SANS_STATS[l.ligue]); };
+  RC.ligueCourte = function (code) { if (code === "CZ1") return "Extraliga (CZE)"; var x = LIGUES[code]; return x ? x[1] : String(code || ""); };
   var champLnv = RC.champLnv = function (l) { return l.ligue ? RC.nomLigue(l.ligue) : "Autre"; };
   RC.ageLnv = function (l) { return l.annee ? new Date().getFullYear() - l.annee : null; };
   RC.aJoue = function (l) { return !!(statsLnv(l).s > 0 && l.notes && l.notes.gen); };
@@ -245,6 +248,7 @@
         return (gestes >= 2 || (peu && gestes >= 1)) && p ? t / p : null;
       });
       g.forEach(function (l) { if (gen.has(l)) l.notes.gen = Math.round(50 + 45 * gen.get(l)); });
+      g.forEach(function (l) { if (RC.statsNonPubliees(l)) { l.notes = { gen: null }; axes.forEach(function (ax) { l.notes[ax.cle] = null; }); l.capa = {}; } });
     });
     // Rang dans sa ligue, au poste
     var parGroupe = {};

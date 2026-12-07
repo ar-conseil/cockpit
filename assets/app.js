@@ -165,6 +165,17 @@
     setTimeout(function () { t.classList.add("sort"); }, 2800);
     setTimeout(function () { t.remove(); }, 3300);
   }
+  // Bandeau avec « Annuler » (8 s), comme Evoalys ; un seul à la fois
+  var toastAnnuler = null;
+  function signalerAnnulable(texte, annuler) {
+    if (toastAnnuler) toastAnnuler.remove();
+    var t = el("div", { class: "toast toast-annuler", role: "status" }, [el("span", { text: texte })]);
+    var fin = function () { if (toastAnnuler === t) toastAnnuler = null; t.classList.add("sort"); setTimeout(function () { t.remove(); }, 400); };
+    var minuterie = setTimeout(fin, 8000);
+    t.appendChild(el("button", { type: "button", text: "Annuler", onclick: function () { clearTimeout(minuterie); fin(); annuler(); } }));
+    document.body.appendChild(t);
+    toastAnnuler = t;
+  }
   function verifier(res) { if (res && res.error) { signaler("Erreur : " + res.error.message); throw res.error; } return res; }
 
   // ---------- Données ----------
@@ -1329,7 +1340,7 @@
   // répondre, répondre à tous, transférer, brouillons, déplacer, suivi, corbeille. Rien ne part sans clic sur Envoyer ;
   // rien n'est effacé définitivement (corbeille, récupérable).
   var B = { boite: lirePref("boite-filtre", "tout"), dossier: "", q: "", mails: [], suites: {}, etat: "", erreurs: {}, boites: [], dossiers: {},
-    cle: 0, ouvert: null, cache: {}, imagesOk: {}, contexte: "", projet: null };
+    cle: 0, ouvert: null, cache: {}, imagesOk: {}, contexte: "", projet: null, coches: {}, filtre: "", dernier: null, glisse: null, deplies: {} };
   var BOITES_DEFAUT = [{ email: "arouzier@gmail.com", nom: "Gmail" }, { email: "camprouziermarechal@gmail.com", nom: "Camp" },
     { email: BOITES.palomano.email, nom: "Palomano" }, { email: BOITES.harnes.email, nom: "Harnes" }];
   var LARGE = matchMedia("(min-width: 1100px)");
@@ -1367,7 +1378,7 @@
   }
   function versMail(x) {
     return { boite: x.nom, de: x.de, a: x.a, objet: x.objet, date: x.date, extrait: x.extrait, lu: x.lu, important: x.important, pieces: x.pieces,
-      brouillon: x.brouillon, dossier: x.dossier, resume: "", source: "boite", ref: { boite: x.boite, id: x.id } };
+      brouillon: x.brouillon, dossier: x.dossier, resume: "", source: "boite", ref: { boite: x.boite, id: x.id }, conversation: x.conversation || null };
   }
   function courriels(t) { return (String(t || "").match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || []).map(function (x) { return x.toLowerCase(); }); }
   function miennes() { return listeBoites().map(function (x) { return x.email.toLowerCase(); }); }
@@ -1397,7 +1408,7 @@
     if (S.messagerieNonLus !== n) { S.messagerieNonLus = n; dessinerNav(); }
   }
   function choisir(email, dossier) {
-    B.boite = email; B.dossier = dossier || ""; B.q = ""; B.ouvert = null; if (!B.projet) ecrirePref("boite-filtre", email);
+    B.boite = email; B.dossier = dossier || ""; B.q = ""; B.ouvert = null; B.coches = {}; if (!B.projet) ecrirePref("boite-filtre", email);
     var champ = document.getElementById("boite-q"); if (champ) champ.value = "";
     rendreDossiers(); rendreLecture(); chargerBoite();
     if (email !== "tout") chargerDossiers(email);
@@ -1462,29 +1473,74 @@
   }
 
   // Ranger : lu, non lu, suivi, archiver, corbeille, remettre en réception, déplacer
-  function rangerDepuisAppli(m, quoi, vers, nomVers) {
-    var sort = quoi === "archiver" || quoi === "corbeille" || quoi === "deplacer" || (quoi === "reception" && (m.source !== "boite" || typeActuel() !== "reception"));
-    var i = B.mails.indexOf(m);
-    if (quoi === "lu" || quoi === "non_lu") { if (m.lu !== (quoi === "lu")) compter(m, quoi === "lu" ? -1 : 1); m.lu = quoi === "lu"; }
-    if (quoi === "drapeau" || quoi === "sans_drapeau") m.important = quoi === "drapeau";
-    if (sort && i >= 0) {
-      if (!m.lu) compter(m, -1);
-      B.mails.splice(i, 1);
-      if (B.ouvert === m) {
-        var suivant = B.mails[i] || B.mails[i - 1] || null;
-        B.ouvert = null;
-        if (LARGE.matches && suivant) ouvrirDansBoite(suivant, true); else { fermerLecteurBoite(); rendreLecture(); }
-      }
+  // Ranger un ou plusieurs mails, comme Evoalys : l'écran change tout de suite, les demandes partent ensuite (4 à la fois),
+  // et un bandeau « Annuler » reste 8 s après archiver, corbeille, déplacer ou remettre en réception (7 décembre 2026).
+  function rangerDepuisAppli(m, quoi, vers, nomVers) { return rangerLot([m], quoi, vers, nomVers); }
+  function sortDe(m, quoi) { return quoi === "archiver" || quoi === "corbeille" || quoi === "deplacer" || (quoi === "reception" && (m.source !== "boite" || typeActuel() !== "reception")); }
+  function enFile(liste, fn, n) {
+    var i = 0, erreurs = [];
+    var suite = function () { if (i >= liste.length) return Promise.resolve(); var x = liste[i++]; return Promise.resolve().then(function () { return fn(x); }).catch(function (e) { erreurs.push(e); }).then(suite); };
+    var p = []; for (var k = 0; k < Math.min(n, liste.length); k++) p.push(suite());
+    return Promise.all(p).then(function () { return erreurs; });
+  }
+  function typeOrigine(m) { var d = dossierDuMail(m); return d ? d.type : /^inbox$/i.test(m.dossier || "") || (m.source === "boite" && B.boite === "tout") ? "reception" : m.source === "boite" ? typeActuel() : "reception"; }
+  function rangerLot(liste, quoi, vers, nomVers) {
+    liste = (liste || []).filter(Boolean);
+    if (!liste.length) return Promise.resolve();
+    var sortants = liste.filter(function (m) { return sortDe(m, quoi); }), tableau = B.mails;
+    var origines = sortants.map(function (m) { return { m: m, dossier: m.dossier, type: typeOrigine(m) }; });
+    // Le mail ouvert sort de la liste : on ouvre le suivant (ou le précédent), comme Evoalys
+    var suivant = null, ouvert = B.ouvert;
+    if (ouvert && sortants.indexOf(ouvert) >= 0) {
+      var vis = mailsAffiches(), io = vis.indexOf(ouvert), reste = function (x) { return sortants.indexOf(x) < 0; };
+      for (var j = io + 1; j < vis.length && !suivant; j++) if (reste(vis[j])) suivant = vis[j];
+      for (j = io - 1; j >= 0 && !suivant; j--) if (reste(vis[j])) suivant = vis[j];
     }
-    if (sort) rendreBoite(); else majLignes();
-    var corps = quoi === "deplacer" ? { action: "deplacer", boite: m.ref.boite, id: m.ref.id, vers: vers, dossier: m.dossier }
-      : { action: "ranger", boite: m.ref.boite, id: m.ref.id, quoi: quoi, dossier: m.dossier };
-    var dit = { archiver: "Archivé", corbeille: "Mis à la corbeille (récupérable)", reception: "Remis dans la réception", non_lu: "Marqué comme non lu",
-      drapeau: "Suivi ajouté", sans_drapeau: "Suivi retiré", deplacer: "Déplacé dans « " + (nomVers || "") + " »" }[quoi];
-    return appelMessagerie(corps).then(function () {
-      if (dit) signaler(dit);
-      if (sort && vers) { var cible = dossiersDe(m.ref.boite).filter(function (d) { return d.id === vers; })[0]; if (cible) cible.total = (cible.total || 0) + 1; }
-    }).catch(function (e) { signaler("Non fait : " + e.message); chargerBoite(); });
+    liste.forEach(function (m) {
+      if (quoi === "lu" || quoi === "non_lu") { if (m.lu !== (quoi === "lu")) compter(m, quoi === "lu" ? -1 : 1); m.lu = quoi === "lu"; }
+      if (quoi === "drapeau" || quoi === "sans_drapeau") m.important = quoi === "drapeau";
+    });
+    sortants.forEach(function (m) { var i = B.mails.indexOf(m); if (i >= 0) { if (!m.lu) compter(m, -1); B.mails.splice(i, 1); } delete B.coches[cleMail(m)]; });
+    if (ouvert && sortants.indexOf(ouvert) >= 0) {
+      B.ouvert = null;
+      if (LARGE.matches && suivant) ouvrirDansBoite(suivant, true); else { fermerLecteurBoite(); rendreLecture(); }
+    }
+    if (sortants.length) rendreBoite(); else majLignes();
+    var corps = function (m) {
+      return quoi === "deplacer" ? { action: "deplacer", boite: m.ref.boite, id: m.ref.id, vers: vers, dossier: m.dossier }
+        : { action: "ranger", boite: m.ref.boite, id: m.ref.id, quoi: quoi, dossier: m.dossier };
+    };
+    var n = liste.length, pl = n > 1;
+    var dit = { archiver: pl ? n + " mails archivés" : "Archivé", corbeille: (pl ? n + " mails mis" : "Mis") + " à la corbeille (récupérable)",
+      reception: (pl ? n + " mails remis" : "Remis") + " dans la réception", non_lu: pl ? n + " mails marqués non lus" : "Marqué comme non lu",
+      lu: pl ? n + " mails marqués lus" : null, drapeau: pl ? n + " mails suivis" : "Suivi ajouté", sans_drapeau: "Suivi retiré",
+      deplacer: (pl ? n + " mails déplacés" : "Déplacé") + " dans « " + String(nomVers || "").split(/\s›\s|\//).pop() + " »" }[quoi];
+    var fini = enFile(liste, function (m) { return appelMessagerie(corps(m)); }, 4);
+    if (dit) {
+      if (sortants.length) signalerAnnulable(dit, function () { fini.then(function () { restaurer(origines, tableau, quoi, vers); }); });
+      else signaler(dit);
+    }
+    return fini.then(function (erreurs) {
+      if (erreurs.length) { signaler("Non fait pour " + erreurs.length + " mail" + (erreurs.length > 1 ? "s" : "") + " : " + erreurs[0].message); chargerBoite(); return; }
+      if (quoi === "deplacer" && vers) { var cible = dossiersDe(liste[0].ref.boite).filter(function (d) { return d.id === vers; })[0]; if (cible) cible.total = (cible.total || 0) + n; }
+    });
+  }
+  // « Annuler » : chaque mail revient dans son dossier d'origine, et dans la liste s'il y était
+  function restaurer(origines, tableau, quoi, vers) {
+    origines.forEach(function (o) { if (tableau.indexOf(o.m) < 0) { tableau.push(o.m); if (!o.m.lu) compter(o.m, 1); } });
+    tableau.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); });
+    if (tableau === B.mails) rendreBoite();
+    var ou = quoi === "deplacer" ? vers : "";
+    return enFile(origines, function (o) {
+      var m = o.m, base = { boite: m.ref.boite, id: m.ref.id };
+      if (o.type === "reception") return appelMessagerie(Object.assign({ action: "ranger", quoi: "reception", dossier: ou }, base));
+      if (/^gmail:/.test(m.ref.id)) return appelMessagerie(Object.assign({ action: "ranger", quoi: "reception", dossier: ou }, base))
+        .then(function () { return appelMessagerie(Object.assign({ action: "deplacer", vers: o.dossier, dossier: "INBOX" }, base)); });
+      return appelMessagerie(Object.assign({ action: "deplacer", vers: o.dossier, dossier: ou }, base));
+    }, 4).then(function (erreurs) {
+      if (erreurs.length) { signaler("Annulation incomplète : " + erreurs[0].message); chargerBoite(); }
+      else signaler(origines.length > 1 ? origines.length + " mails remis en place" : "Remis en place");
+    });
   }
 
   // Colonne des dossiers (ordinateur) et choix compact (téléphone)
@@ -1516,7 +1572,14 @@
           var parent = cles.some(function (c) { return c.indexOf(cle + SEP) === 0; });
           return el("li", {}, [el("button", { type: "button", class: "dossier " + d.type + (parent ? " parent" + (dedans(cle) ? " deplie" : "") : ""), "aria-current": actif ? "true" : null, title: d.nom,
             "aria-expanded": parent ? (dedans(cle) ? "true" : "false") : null,
-            style: "--niveau:" + Math.min(segments.length - 1, 3), onclick: function () { choisir(b.email, d.type === "reception" ? "" : d.id); } }, [
+            style: "--niveau:" + Math.min(segments.length - 1, 3), onclick: function () { choisir(b.email, d.type === "reception" ? "" : d.id); },
+            // Glisser un mail (ou la sélection) sur un dossier de sa boîte le déplace, comme Evoalys
+            ondragover: function (ev) {
+              var g = B.glisse; if (!g || d.type === "envoyes" || d.type === "brouillons" || !g.every(function (m) { return m.ref.boite === b.email && m.dossier !== d.id; })) return;
+              ev.preventDefault(); ev.currentTarget.classList.add("depot");
+            },
+            ondragleave: function (ev) { ev.currentTarget.classList.remove("depot"); },
+            ondrop: function (ev) { ev.preventDefault(); ev.currentTarget.classList.remove("depot"); var g = B.glisse; B.glisse = null; if (g) deplacerLot(g, d); } }, [
             el("span", { text: segments[segments.length - 1] }), d.non_lus ? el("b", { text: String(d.non_lus) }) : d.type === "brouillons" && d.total ? el("small", { text: String(d.total) }) : null])]);
         }).filter(Boolean)));
       });
@@ -1544,20 +1607,62 @@
     zone.textContent = "";
     var titre = document.getElementById("boite-titre"), d = dossierActuel(), type = typeActuel();
     if (titre) titre.textContent = B.q ? "Résultats pour « " + B.q + " »" : B.projet && B.projet.source.dossier ? nomSourceMail(B.projet.source) : B.boite === "tout" ? "Toutes les réceptions" : nomBoite(B.boite) + " · " + (d ? d.nom.split(/\s›\s|\//).pop() : "Boîte de réception");
-    var compte = document.getElementById("boite-compte"), nonLus = B.mails.filter(function (m) { return !m.lu; }).length;
-    if (compte) compte.textContent = B.mails.length ? B.mails.length + (B.mails.length > 1 ? " mails" : " mail") + (nonLus && type !== "envoyes" ? " · " + nonLus + " non lu" + (nonLus > 1 ? "s" : "") : "") : "";
+    majCompte();
     Object.keys(B.erreurs || {}).forEach(function (k) { zone.appendChild(el("p", { class: "boite-erreur", text: nomBoite(k) + " non lue : " + B.erreurs[k] })); });
-    if (!B.mails.length) {
+    var vis = mailsVisibles();
+    Object.keys(B.coches).forEach(function (k) { if (!vis.some(function (m) { return cleMail(m) === k; })) delete B.coches[k]; });
+    rendreRuban();
+    var reste = Object.keys(B.suites).some(function (k) { return B.suites[k]; });
+    if (!vis.length) {
       zone.appendChild(B.etat === "erreur" ? el("p", { class: "recherche-vide", text: "Lecture impossible : " + B.message })
         : B.etat === "charge" ? el("div", { class: "lecteur-attente" }, [el("i"), el("i"), el("i"), el("i")])
-        : el("p", { class: "recherche-vide", text: B.q ? "Aucun mail trouvé." : "Aucun mail dans ce dossier." }));
-      return;
+        : el("p", { class: "recherche-vide", text: B.mails.length ? FILTRES_MAIL[B.filtre].vide : B.q ? "Aucun mail trouvé." : "Aucun mail dans ce dossier." }));
+      if (!B.mails.length || !reste) return;
     }
     var envoyes = type === "envoyes" || type === "brouillons";
-    zone.appendChild(el("ol", { class: "boite-mails" }, B.mails.map(function (m) { return ligneMail(m, envoyes, type); })));
-    var reste = Object.keys(B.suites).some(function (k) { return B.suites[k]; });
-    if (reste) zone.appendChild(el("button", { type: "button", class: "btn-contour boite-plus", text: B.etat === "charge" ? "Chargement…" : "Mails plus anciens",
-      disabled: B.etat === "charge", onclick: function () { chargerBoite(true); } }));
+    if (vis.length) {
+      // Regroupés par période, comme Evoalys et Outlook : Aujourd'hui, Hier, Cette semaine, La semaine dernière, puis par mois
+      var lignes = [], avant = null, convs = groupesConv(), tetes = {};
+      mailsAffiches().forEach(function (m) {
+        var c = cleConv(m), conv = c && convs[c].length > 1 ? convs[c] : null, tete = conv && !tetes[c];
+        if (conv) tetes[c] = true;
+        if (!conv || tete) {
+          var g = groupeDate(m.date);
+          if (g !== avant) { lignes.push(el("li", { class: "boite-groupe", "aria-hidden": "true", text: g })); avant = g; }
+        }
+        lignes.push(ligneMail(m, envoyes, type, tete ? conv : null, conv && !tete));
+      });
+      zone.appendChild(el("ol", { class: "boite-mails" + (selection().length ? " avec-selection" : "") }, lignes));
+    }
+    if (reste) {
+      var plus = el("button", { type: "button", class: "btn-contour boite-plus", text: B.etat === "charge" ? "Chargement…" : "Mails plus anciens",
+        disabled: B.etat === "charge", onclick: function () { chargerBoite(true); } });
+      zone.appendChild(plus);
+      // Comme Evoalys et Outlook : les mails plus anciens arrivent d'eux-mêmes en bas de la liste
+      if ("IntersectionObserver" in window && B.etat !== "charge") {
+        var vu = new IntersectionObserver(function (e) { if (e[0].isIntersecting && plus.isConnected && B.etat !== "charge") { vu.disconnect(); chargerBoite(true); } }, { rootMargin: "300px" });
+        vu.observe(plus);
+      }
+    }
+  }
+  function groupeDate(iso) {
+    if (!iso) return "Sans date";
+    var d = debutJour(new Date(iso)), auj = debutJour(new Date()), j = Math.round((auj - d) / 86400000), lun = lundi(auj);
+    if (j <= 0) return "Aujourd'hui";
+    if (j === 1) return "Hier";
+    if (d >= lun) return "Cette semaine";
+    if (d >= ajouterJours(lun, -7)) return "La semaine dernière";
+    var t = d.toLocaleDateString("fr-FR", { month: "long", year: d.getFullYear() !== auj.getFullYear() ? "numeric" : undefined });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  function initialesMail(t) {
+    var nom = nomSeul(t) || courriels(t)[0] || "?";
+    var m = String(nom).replace(/\(.*?\)|["']/g, "").trim().split(/[\s@._-]+/).filter(Boolean);
+    return ((m[0] || "?")[0] + (m.length > 1 ? m[m.length - 1][0] : "")).toUpperCase();
+  }
+  function majCompte() {
+    var compte = document.getElementById("boite-compte"), type = typeActuel(), nonLus = B.mails.filter(function (m) { return !m.lu; }).length;
+    if (compte) compte.textContent = B.mails.length ? B.mails.length + (B.mails.length > 1 ? " mails" : " mail") + (nonLus && type !== "envoyes" ? " · " + nonLus + " non lu" + (nonLus > 1 ? "s" : "") : "") : "";
   }
 
   // Une ligne de la liste. Choisir un mail ne redessine plus toute la liste (majLignes) : la ligne cliquée reste la même,
@@ -1573,57 +1678,333 @@
       type !== "corbeille" ? el("button", { type: "button", class: "btn-icone-mini", title: "Corbeille", "aria-label": "Mettre à la corbeille", text: "✕", onclick: function () { rangerDepuisAppli(m, "corbeille"); } }) : null
     ]);
   }
-  function classeLigne(m) { return (m.lu ? "" : "non-lu") + (m.important ? " important" : "") + (B.ouvert === m ? " ouvert" : ""); }
-  function ligneMail(m, envoyes, type) {
+  function classeLigne(m) { return (m.lu ? "" : "non-lu") + (m.important ? " important" : "") + (B.ouvert === m ? " ouvert" : "") + (B.coches[cleMail(m)] ? " choisi" : ""); }
+  function pastilleConv(m, conv) {
+    var nl = conv.filter(function (x) { return !x.lu; }).length, ouvert = !!B.deplies[cleConv(m)];
+    return el("span", { class: "boite-conv" + (nl ? " non-lus" : ""), role: "button", "aria-expanded": ouvert ? "true" : "false",
+      title: ouvert ? "Replier la conversation" : "Voir chaque message de la conversation" },
+      [(nl ? nl + " non lu" + (nl > 1 ? "s" : "") + " · " : "") + conv.length + " messages", el("i", { "aria-hidden": "true", text: ouvert ? "▴" : "▾" })]);
+  }
+  function ligneMail(m, envoyes, type, conv, fil) {
     var suivi = el("span", { class: "boite-suivi", "aria-label": "Suivi", text: "★" });
     suivi.hidden = !m.important;
-    var li = el("li", { class: classeLigne(m) }, [
-      el("button", { type: "button", class: "boite-ligne", style: "--c:" + couleurBoite(m.ref.boite), "aria-current": B.ouvert === m ? "true" : null,
+    var appui = null, appuiFait = false, point = el("span", { class: "boite-point", "aria-label": m.lu ? null : "Non lu" });
+    var cocher = el("input", { type: "checkbox", class: "boite-case", "aria-label": "Sélectionner ce mail", title: "Sélectionner (Maj + clic : une plage)",
+      onclick: function (ev) { ev.stopPropagation(); if (ev.shiftKey && B.dernier) plageMails(m); else basculerCoche(m); } });
+    cocher.checked = !!B.coches[cleMail(m)];
+    var bouton = el("button", { type: "button", class: "boite-ligne", style: "--c:" + couleurBoite(m.ref.boite), "aria-current": B.ouvert === m ? "true" : null,
         onpointerenter: function () { clearTimeout(survolMail); survolMail = setTimeout(function () { precharger(m); }, 90); },
         onpointerleave: function () { clearTimeout(survolMail); },
-        onclick: function () { if (estBrouillon(m)) reprendreBrouillon(m); else ouvrirDansBoite(m); },
+        // Téléphone : un appui long sélectionne, comme dans Evoalys
+        onpointerdown: function (ev) { appuiFait = false; if (ev.pointerType !== "touch") return; clearTimeout(appui); appui = setTimeout(function () { appuiFait = true; basculerCoche(m); if (navigator.vibrate) navigator.vibrate(12); }, 480); },
+        onpointerup: function () { clearTimeout(appui); }, onpointercancel: function () { clearTimeout(appui); }, onpointermove: function (ev) { if (ev.pointerType === "touch" && Math.abs(ev.movementY) > 3) clearTimeout(appui); },
+        onclick: function (ev) {
+          if (appuiFait) { appuiFait = false; return; }
+          if (conv && ev.target.closest(".boite-conv")) { var c = cleConv(m); if (B.deplies[c]) delete B.deplies[c]; else B.deplies[c] = true; rendreBoite(); return; }
+          if (ev.metaKey || ev.ctrlKey) { basculerCoche(m); return; }
+          if (ev.shiftKey && B.dernier) { plageMails(m); return; }
+          if (selection().length && !LARGE.matches) { basculerCoche(m); return; }   // téléphone en mode sélection : un appui coche
+          B.dernier = cleMail(m);
+          if (estBrouillon(m)) reprendreBrouillon(m); else ouvrirDansBoite(m);
+        },
+        oncontextmenu: function (ev) { ev.preventDefault(); menuMail(ev.clientX, ev.clientY, m); },
         ondblclick: function () { if (estBrouillon(m)) reprendreBrouillon(m); } }, [
-        el("span", { class: "boite-point", "aria-label": m.lu ? null : "Non lu" }),
+        el("span", { class: "boite-av", "aria-hidden": "true", text: initialesMail(envoyes ? m.a : m.de) }),
         el("span", { class: "boite-de" }, [
+          point,
           m.brouillon ? el("em", { class: "boite-brouillon", text: "Brouillon" }) : null,
           el("b", { text: envoyes ? "À : " + (nomSeul(m.a) || "(sans destinataire)") : nomSeul(m.de) || "(expéditeur inconnu)" }),
           B.boite === "tout" || B.q ? el("span", { class: "boite-nom", text: m.boite }) : null]),
         el("time", { text: m.date ? dateCourte(m.date) : "" }),
         el("span", { class: "boite-objet" }, [suivi, m.objet || "(sans objet)"]),
-        m.extrait || m.pieces ? el("span", { class: "boite-extrait" }, [m.pieces ? el("span", { class: "boite-pj", text: "Pièce jointe" }) : null, m.extrait || ""]) : null
-      ]),
-      actionsMail(m, type)
-    ]);
-    li._mail = m; li._suivi = suivi; li._lu = m.lu; li._imp = m.important;
+        m.extrait || m.pieces ? el("span", { class: "boite-extrait" }, [m.pieces ? el("span", { class: "boite-pj", text: "Pièce jointe" }) : null, m.extrait || ""]) : null,
+        conv ? pastilleConv(m, conv) : null
+      ]);
+    if (fil) bouton.classList.add("boite-fil");
+    var actions = actionsMail(m, type);
+    var li = el("li", { class: classeLigne(m), draggable: LARGE.matches && !estBrouillon(m) ? "true" : null,
+      ondragstart: function (ev) {
+        var cibles = B.coches[cleMail(m)] ? mailsCoches() : [m];
+        B.glisse = cibles;
+        try { ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", cibles.length > 1 ? cibles.length + " mails" : (m.objet || "Mail")); } catch (e) { /* rien */ }
+        document.body.classList.add("glisse-mail");
+      },
+      ondragend: function () { B.glisse = null; document.body.classList.remove("glisse-mail"); } }, [bouton, actions, cocher]);
+    li._mail = m; li._suivi = suivi; li._lu = m.lu; li._imp = m.important; li._btn = bouton; li._actions = actions; li._case = cocher; li._point = point; li._conv = conv;
     return li;
   }
   // Met à jour les lignes affichées (sélection, lu, suivi) sans les recréer
   function majLignes() {
     var zone = document.getElementById("boite-liste"), type = typeActuel();
     if (!zone) return;
-    var lis = zone.querySelectorAll(".boite-mails > li");
-    if (lis.length !== B.mails.length) { rendreBoite(); return; }
-    var compte = document.getElementById("boite-compte"), nonLus = B.mails.filter(function (m) { return !m.lu; }).length;
-    if (compte) compte.textContent = B.mails.length ? B.mails.length + (B.mails.length > 1 ? " mails" : " mail") + (nonLus && type !== "envoyes" ? " · " + nonLus + " non lu" + (nonLus > 1 ? "s" : "") : "") : "";
-    Array.prototype.forEach.call(lis, function (li) {
-      var m = li._mail; if (!m) return;
+    var lis = Array.prototype.filter.call(zone.querySelectorAll(".boite-mails > li"), function (x) { return x._mail; }), vis = mailsAffiches();
+    if (lis.length !== vis.length || lis.some(function (li, i) { return li._mail !== vis[i]; })) { rendreBoite(); return; }
+    majCompte(); rendreRuban();
+    var ol = zone.querySelector(".boite-mails"); if (ol) ol.classList.toggle("avec-selection", selection().length > 0);
+    lis.forEach(function (li) {
+      var m = li._mail;
       var c = classeLigne(m);
       if (li.className !== c) li.className = c;
-      var b = li.firstChild;
+      var b = li._btn;
       if (B.ouvert === m) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
-      if (m.lu) b.firstChild.removeAttribute("aria-label"); else b.firstChild.setAttribute("aria-label", "Non lu");
+      if (m.lu) li._point.removeAttribute("aria-label"); else li._point.setAttribute("aria-label", "Non lu");
       li._suivi.hidden = !m.important;
-      if (li._lu !== m.lu || li._imp !== m.important) { li._lu = m.lu; li._imp = m.important; li.replaceChild(actionsMail(m, type), li.lastChild); }
+      li._case.checked = !!B.coches[cleMail(m)];
+      if (li._lu !== m.lu || li._imp !== m.important) { li._lu = m.lu; li._imp = m.important; var a = actionsMail(m, type); li.replaceChild(a, li._actions); li._actions = a; }
+      if (li._conv) { var vieille = b.querySelector(".boite-conv"); if (vieille) b.replaceChild(pastilleConv(m, li._conv), vieille); }
     });
   }
+
+  // ---- Sélection, filtres, barre d'actions, clic droit, glisser, clavier : comme la messagerie d'Evoalys (7 décembre 2026) ----
+  var FILTRES_MAIL = {
+    "": { nom: "Tous", vide: "" },
+    non_lus: { nom: "Non lus", vide: "Aucun mail non lu parmi ceux affichés.", garde: function (m) { return !m.lu; } },
+    pieces: { nom: "Pièces jointes", vide: "Aucun mail avec pièce jointe parmi ceux affichés.", garde: function (m) { return !!m.pieces; } },
+    suivis: { nom: "Suivis", vide: "Aucun mail suivi parmi ceux affichés.", garde: function (m) { return !!m.important; } }
+  };
+  function cleMail(m) { return m.ref.boite + "|" + m.ref.id; }
+  function mailsVisibles() { var f = FILTRES_MAIL[B.filtre] || FILTRES_MAIL[""]; return f.garde ? B.mails.filter(f.garde) : B.mails; }
+  // Conversations (comme Evoalys) : une ligne par conversation, le message le plus récent en tête ; « N messages » la déplie.
+  // Les mails sans numéro de conversation (IONOS, ancienne fonction serveur) restent seuls sur leur ligne.
+  function cleConv(m) { return m.conversation ? m.ref.boite + "|" + m.conversation : null; }
+  function groupesConv() {
+    var g = {};
+    mailsVisibles().forEach(function (m) { var c = cleConv(m); if (c) (g[c] = g[c] || []).push(m); });
+    return g;
+  }
+  function mailsAffiches() {
+    var g = groupesConv(), vus = {}, out = [];
+    mailsVisibles().forEach(function (m) {
+      var c = cleConv(m);
+      if (!c || g[c].length < 2) { out.push(m); return; }
+      if (vus[c]) return;
+      vus[c] = true; out.push(m);
+      if (B.deplies[c]) g[c].slice(1).forEach(function (x) { out.push(x); });
+    });
+    return out;
+  }
+  function selection() { return Object.keys(B.coches).filter(function (k) { return B.coches[k]; }); }
+  function mailsCoches() { return mailsVisibles().filter(function (m) { return B.coches[cleMail(m)]; }); }
+  function basculerCoche(m) { var k = cleMail(m); if (B.coches[k]) delete B.coches[k]; else B.coches[k] = true; B.dernier = k; majLignes(); }
+  function plageMails(m) {
+    var vis = mailsAffiches(), cles = vis.map(cleMail), a = cles.indexOf(B.dernier), z = cles.indexOf(cleMail(m));
+    if (a < 0) a = z;
+    cles.slice(Math.min(a, z), Math.max(a, z) + 1).forEach(function (k) { B.coches[k] = true; });
+    B.dernier = cleMail(m); majLignes();
+  }
+  function toutCocher(oui) { B.coches = {}; if (oui) mailsAffiches().forEach(function (m) { B.coches[cleMail(m)] = true; }); majLignes(); }
+  // Cibles d'une action : les mails cochés, sinon le mail ouvert
+  function ciblesMail() { var c = mailsCoches(); return c.length ? c : B.ouvert ? [B.ouvert] : []; }
+  function choisirFiltre(f) { B.filtre = f; B.coches = {}; rendreBoite(); }
+
+  // Barre du haut, comme Evoalys : agit sur les mails cochés, sinon sur le mail ouvert ; filtres et « tout cocher » en tête de liste
+  function rendreRuban() {
+    var r = document.getElementById("boite-ruban"), f = document.getElementById("boite-filtres");
+    var vis = mailsAffiches(), coches = mailsCoches(), n = coches.length, sel = ciblesMail(), type = typeActuel();
+    if (f) {
+      var tout = el("input", { type: "checkbox", class: "boite-case-tout", "aria-label": "Tout sélectionner", title: "Tout sélectionner (⌘ A)",
+        onchange: function () { toutCocher(tout.checked); } });
+      tout.checked = n > 0 && n === vis.length; tout.indeterminate = n > 0 && n < vis.length; tout.disabled = !vis.length;
+      f.textContent = "";
+      f.appendChild(tout);
+      f.appendChild(el("div", { class: "boite-filtres-l", role: "group", "aria-label": "Filtrer" }, Object.keys(FILTRES_MAIL).map(function (k) {
+        var nb = k === "non_lus" && type !== "envoyes" && type !== "brouillons" ? B.mails.filter(function (m) { return !m.lu; }).length : 0;
+        return el("button", { type: "button", class: "boite-filtre" + (k === "non_lus" ? " non-lus" : ""), "aria-pressed": (B.filtre || "") === k ? "true" : "false",
+          onclick: function () { choisirFiltre(B.filtre === k ? "" : k); } }, [FILTRES_MAIL[k].nom, nb ? el("b", { text: String(nb) }) : null]);
+      })));
+    }
+    if (!r) return;
+    var rien = !sel.length, nonLu = sel.some(function (m) { return !m.lu; }), tousSuivis = sel.length && sel.every(function (m) { return m.important; });
+    var memeBoite = sel.every(function (m) { return m.ref.boite === (sel[0] && sel[0].ref.boite); });
+    var act = function (texte, titre, fn, cls, off) { return el("button", { type: "button", class: "boite-ba" + (cls ? " " + cls : ""), title: titre, disabled: rien || off ? true : null, onclick: fn }, [texte]); };
+    r.textContent = "";
+    r.appendChild(el("button", { type: "button", class: "btn-plein boite-nouveau", title: "Nouveau message (n)", text: "Nouveau message", onclick: function () { ecrireMail({ mode: "nouveau" }); } }));
+    r.appendChild(act("Supprimer", "Corbeille, récupérable (Suppr)", function () { rangerLot(sel, "corbeille"); }, "danger", type === "corbeille"));
+    r.appendChild(type === "archive" ? act("Réception", "Remettre dans la réception", function () { rangerLot(sel, "reception"); })
+      : act("Archiver", "Archiver (e)", function () { rangerLot(sel, "archiver"); }));
+    r.appendChild(act("Déplacer", memeBoite ? "Déplacer vers un dossier" : "Les mails choisis sont dans plusieurs boîtes", function (ev) {
+      var b = ev.currentTarget.getBoundingClientRect(); choisirDossierMail(b.left, b.bottom + 4, sel[0].ref.boite, function (x) { deplacerLot(sel, x); });
+    }, "", !memeBoite));
+    r.appendChild(act(tousSuivis ? "Retirer le suivi" : "Suivre", "Suivi : étoile Gmail, drapeau Outlook (s)", function () { rangerLot(sel, tousSuivis ? "sans_drapeau" : "drapeau"); }));
+    r.appendChild(act(rien || nonLu ? "Marquer comme lu" : "Marquer comme non lu", "Lu / non lu (u)", function () { rangerLot(sel, nonLu ? "lu" : "non_lu"); }));
+    r.appendChild(el("span", { class: "boite-ruban-espace" }));
+    if (n) r.appendChild(el("span", { class: "boite-nb" }, [n + (n > 1 ? " sélectionnés" : " sélectionné"),
+      el("button", { type: "button", class: "boite-ba fermer", title: "Désélectionner (Échap)", "aria-label": "Désélectionner", text: "×", onclick: function () { toutCocher(false); } })]));
+    r.appendChild(el("button", { type: "button", class: "boite-ba", title: "Actualiser", text: "Actualiser", onclick: actualiserBoite }));
+  }
+  function actualiserBoite() {
+    B.cache = {}; chargerBoite(); (B.boite === "tout" ? listeBoites().map(function (x) { return x.email; }) : [B.boite]).forEach(function (e) { chargerDossiers(e, true); });
+    if (B.projet) rendreDossiers();
+  }
+  function deplacerLot(liste, x) {
+    if (x.type === "reception") return rangerLot(liste, "reception");
+    if (x.type === "corbeille") return rangerLot(liste, "corbeille");
+    if (x.type === "archive") return rangerLot(liste, "archiver");
+    return rangerLot(liste, "deplacer", x.id, x.nom);
+  }
+
+  // Petit menu flottant (clic droit, Déplacer…) : un seul à la fois, fermé par Échap ou un clic ailleurs
+  var menuFlottant = null;
+  function fermerMenuMail() { if (menuFlottant) { menuFlottant.remove(); menuFlottant = null; } }
+  document.addEventListener("pointerdown", function (ev) { if (menuFlottant && !menuFlottant.contains(ev.target)) fermerMenuMail(); }, true);
+  window.addEventListener("resize", fermerMenuMail);
+  function poserMenu(x, y, contenu) {
+    fermerMenuMail();
+    menuFlottant = el("div", { class: "boite-menu", role: "menu" }, contenu);
+    document.body.appendChild(menuFlottant);
+    var r = menuFlottant.getBoundingClientRect();
+    menuFlottant.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
+    menuFlottant.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+    return menuFlottant;
+  }
+  function ecrireDepuis(m, mode) { lecture(m).then(function (d) { ecrireMail({ mode: mode, m: m, d: d }); }).catch(function (e) { signaler("Mail illisible : " + e.message); }); }
+  function menuMail(x, y, m) {
+    var cibles = B.coches[cleMail(m)] ? mailsCoches() : [m], seul = cibles.length === 1, type = (dossierDuMail(m) || {}).type || typeActuel();
+    var nonLu = cibles.some(function (c) { return !c.lu; }), suivis = cibles.every(function (c) { return c.important; });
+    var memeBoite = cibles.every(function (c) { return c.ref.boite === m.ref.boite; });
+    var item = function (texte, fn, cls) { return el("button", { type: "button", role: "menuitem", class: cls || null, onclick: function () { fermerMenuMail(); fn(); } }, [texte]); };
+    poserMenu(x, y, [
+      seul && estBrouillon(m) ? item("Reprendre le brouillon", function () { reprendreBrouillon(m); }) : null,
+      seul && !estBrouillon(m) ? item("Ouvrir", function () { ouvrirDansBoite(m); }) : null,
+      seul && !estBrouillon(m) ? item("Répondre", function () { ecrireDepuis(m, "repondre"); }) : null,
+      seul && !estBrouillon(m) ? item("Répondre à tous", function () { ecrireDepuis(m, "repondre_tous"); }) : null,
+      seul && !estBrouillon(m) ? item("Transférer", function () { ecrireDepuis(m, "transferer"); }) : null,
+      seul ? el("hr") : el("p", { class: "boite-menu-titre", text: cibles.length + " mails" }),
+      item(nonLu ? "Marquer comme lu" : "Marquer comme non lu", function () { rangerLot(cibles, nonLu ? "lu" : "non_lu"); }),
+      item(suivis ? "Retirer le suivi" : "Suivre", function () { rangerLot(cibles, suivis ? "sans_drapeau" : "drapeau"); }),
+      type !== "reception" ? item("Remettre dans la réception", function () { rangerLot(cibles, "reception"); }) : null,
+      type !== "archive" ? item("Archiver", function () { rangerLot(cibles, "archiver"); }) : null,
+      memeBoite ? item("Déplacer vers…", function () { choisirDossierMail(x, y, m.ref.boite, function (d) { deplacerLot(cibles, d); }); }) : null,
+      type !== "corbeille" ? item("Supprimer (corbeille)", function () { rangerLot(cibles, "corbeille"); }, "danger") : null
+    ]);
+  }
+  // « Déplacer vers… » : tous les dossiers de la boîte, avec une recherche par nom (Entrée = le premier trouvé)
+  function choisirDossierMail(x, y, boite, fn) {
+    var q = el("input", { type: "search", class: "boite-menu-q", placeholder: "Chercher un dossier", "aria-label": "Chercher un dossier" });
+    var arbre = el("div", { class: "boite-menu-arbre" });
+    var sans = function (s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); };
+    var dessinerArbre = function () {
+      arbre.textContent = "";
+      var v = sans(q.value.trim());
+      var liste = dossiersDe(boite).filter(function (d) { return d.type !== "envoyes" && d.type !== "brouillons" && (B.boite !== boite || d.id !== (B.dossier || (reception(boite) || {}).id)); })
+        .filter(function (d) { return !v || sans(d.nom).indexOf(v) >= 0; });
+      if (!dossiersDe(boite).length) { arbre.appendChild(el("p", { class: "boite-menu-titre", text: "Dossiers…" })); return; }
+      if (!liste.length) { arbre.appendChild(el("p", { class: "boite-menu-titre", text: "Aucun dossier" })); return; }
+      liste.forEach(function (d) {
+        arbre.appendChild(el("button", { type: "button", role: "menuitem", title: d.nom, onclick: function () { fermerMenuMail(); fn(d); } }, [d.nom]));
+      });
+    };
+    q.addEventListener("input", dessinerArbre);
+    q.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); var b = arbre.querySelector("button"); if (b) b.click(); }
+      if (ev.key === "Escape") { ev.stopPropagation(); fermerMenuMail(); }
+    });
+    poserMenu(x, y, [q, arbre]).classList.add("boite-menu-dossiers");
+    dessinerArbre();
+    if (!dossiersDe(boite).length) chargerDossiers(boite).then(function () { if (arbre.isConnected) dessinerArbre(); });
+    setTimeout(function () { q.focus(); }, 0);
+  }
+
+  // Recherche comme Evoalys : dès la frappe, des personnes (carnet d'adresses) et les mails déjà chargés qui correspondent ;
+  // la recherche dans toute la boîte part seule après une courte pause. Clic sur une personne : ses mails.
+  function suggestionsRecherche(champ) {
+    var boite = null, choix = -1, pause = null;
+    var fermer = function () { if (boite) { boite.remove(); boite = null; } choix = -1; champ.setAttribute("aria-expanded", "false"); };
+    var chercher = function (v) { B.q = v; B.ouvert = null; B.coches = {}; rendreLecture(); chargerBoite(); };
+    var montrer = function () {
+      var v = champ.value.trim(); fermer();
+      if (!v) return;
+      var gens = contactsPour(v, []).slice(0, 5), n = normeTexte(v);
+      var mails = [], vus = {};
+      Object.keys(LISTES).forEach(function (k) {
+        ((LISTES[k] && LISTES[k].mails) || []).forEach(function (m) {
+          if (mails.length >= 4 || vus[cleMail(m)]) return;
+          if (normeTexte((m.objet || "") + " " + (m.de || "")).indexOf(n) >= 0) { vus[cleMail(m)] = true; mails.push(m); }
+        });
+      });
+      if (!gens.length && !mails.length) return;
+      boite = el("div", { class: "boite-sugg", role: "listbox", onmousedown: function (ev) { ev.preventDefault(); } });
+      if (gens.length) {
+        boite.appendChild(el("p", { class: "boite-sugg-titre", text: "Personnes" }));
+        gens.forEach(function (g) {
+          boite.appendChild(el("button", { type: "button", class: "boite-sugg-l", role: "option", onclick: function () { champ.value = g.email; fermer(); chercher(g.email); } }, [
+            el("span", { class: "boite-av", "aria-hidden": "true", text: initialesMail(g.nom ? g.nom + " <" + g.email + ">" : g.email) }),
+            el("span", { class: "boite-sugg-t" }, [el("b", { text: g.nom || g.email }), g.nom ? el("small", { text: g.email }) : null])]));
+        });
+      }
+      if (mails.length) {
+        boite.appendChild(el("p", { class: "boite-sugg-titre", text: "Mails" }));
+        mails.forEach(function (m) {
+          boite.appendChild(el("button", { type: "button", class: "boite-sugg-l", role: "option", onclick: function () {
+            fermer();
+            if (B.mails.indexOf(m) >= 0) ouvrirDansBoite(m); else { champ.value = m.objet || v; chercher(champ.value); }
+          } }, [el("span", { class: "boite-sugg-t" }, [el("b", { text: m.objet || "(sans objet)" }), el("small", { text: nomSeul(m.de) + (m.date ? " · " + dateCourte(m.date) : "") })])]));
+        });
+      }
+      champ.parentNode.appendChild(boite);
+      champ.setAttribute("aria-expanded", "true");
+    };
+    champ.setAttribute("autocomplete", "off");
+    champ.addEventListener("focus", function () { carnetAdresses(); });
+    champ.addEventListener("input", function () {
+      montrer();
+      clearTimeout(pause);
+      var v = champ.value.trim();
+      pause = setTimeout(function () { if (v.length >= 3 && v !== B.q && champ.value.trim() === v) chercher(v); else if (!v && B.q) chercher(""); }, 600);
+    });
+    champ.addEventListener("keydown", function (ev) {
+      var l = boite ? boite.querySelectorAll(".boite-sugg-l") : [];
+      if (ev.key === "ArrowDown" && l.length) { ev.preventDefault(); choix = Math.min(l.length - 1, choix + 1); }
+      else if (ev.key === "ArrowUp" && l.length) { ev.preventDefault(); choix = Math.max(-1, choix - 1); }
+      else if (ev.key === "Enter" && choix >= 0 && l[choix]) { ev.preventDefault(); l[choix].click(); return; }
+      else if (ev.key === "Enter") { clearTimeout(pause); fermer(); return; }
+      else if (ev.key === "Escape") { if (boite) { ev.preventDefault(); ev.stopPropagation(); fermer(); } return; }
+      else return;
+      Array.prototype.forEach.call(l, function (b, i) { b.classList.toggle("on", i === choix); });
+    });
+    champ.addEventListener("blur", function () { setTimeout(fermer, 150); });
+  }
+
+  // Clavier de la messagerie (mêmes touches qu'Evoalys) : prioritaire sur les raccourcis généraux tant que la page Mails est affichée
+  document.addEventListener("keydown", function (ev) {
+    var liste = document.getElementById("boite-liste");
+    if (!liste || !liste.isConnected || document.querySelector("dialog[open]:not(.reduite)")) return;
+    var t = ev.target, saisie = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+    var fait = function () { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    if (ev.key === "Escape" && menuFlottant) { fermerMenuMail(); fait(); return; }
+    if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && (ev.key === "a" || ev.key === "A") && !saisie && mailsVisibles().length) { toutCocher(true); fait(); return; }
+    if (saisie || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var vis = mailsAffiches(), i = vis.indexOf(B.ouvert), cibles = ciblesMail();
+    var aller = function (m) {
+      if (!m) return;
+      B.dernier = cleMail(m);
+      if (estBrouillon(m) && !LARGE.matches) return;
+      ouvrirDansBoite(m, !LARGE.matches);
+      var li = Array.prototype.filter.call(liste.querySelectorAll(".boite-mails > li"), function (x) { return x._mail === m; })[0];
+      if (li) li.scrollIntoView({ block: "nearest" });
+    };
+    if (ev.key === "ArrowDown" || ev.key === "j") { aller(vis[i < 0 ? 0 : Math.min(vis.length - 1, i + 1)]); fait(); }
+    else if (ev.key === "ArrowUp" || ev.key === "k") { if (i > 0) aller(vis[i - 1]); fait(); }
+    else if ((ev.key === "Delete" || ev.key === "Backspace") && cibles.length) { rangerLot(cibles, "corbeille"); fait(); }
+    else if (ev.key === "e" && cibles.length) { rangerLot(cibles, typeActuel() === "archive" ? "reception" : "archiver"); fait(); }
+    else if (ev.key === "u" && cibles.length) { rangerLot(cibles, "non_lu"); fait(); }
+    else if (ev.key === "s" && cibles.length) { rangerLot(cibles, cibles.every(function (m) { return m.important; }) ? "sans_drapeau" : "drapeau"); fait(); }
+    else if ((ev.key === "r" || ev.key === "R") && B.ouvert && !estBrouillon(B.ouvert)) { ecrireDepuis(B.ouvert, ev.shiftKey || ev.key === "R" ? "repondre_tous" : "repondre"); fait(); }
+    else if ((ev.key === "f" || ev.key === "F") && B.ouvert && !estBrouillon(B.ouvert)) { ecrireDepuis(B.ouvert, "transferer"); fait(); }
+    else if (ev.key === "n" || ev.key === "N") { ecrireMail({ mode: "nouveau" }); fait(); }
+    else if (ev.key === "Enter" && B.ouvert && estBrouillon(B.ouvert)) { reprendreBrouillon(B.ouvert); fait(); }
+    else if (ev.key === "/") { var q = document.getElementById("boite-q"); if (q) { q.focus(); q.select(); } fait(); }
+    else if (ev.key === "Escape" && selection().length) { toutCocher(false); fait(); }
+  }, true);
   // Un brouillon s'ouvre directement dans la fenêtre d'écriture (clic ou double-clic), comme dans Gmail, Outlook et Evoalys
   var brouillonEnCours = null;
   function reprendreBrouillon(m) {
-    if (brouillonEnCours === m || (redaction && redaction.open)) return;
+    if (brouillonEnCours === m) return;
+    if (redaction && redaction.open) { ecrireMail({ mode: "brouillon", m: m }); return; }   // remontre le message en cours
     brouillonEnCours = m;
     B.ouvert = m; majLignes();
     if (LARGE.matches) rendreLecture();
-    var ouvrir = function (d) { brouillonEnCours = null; if (redaction && redaction.open) return; ecrireMail({ mode: "brouillon", m: m, d: d }); };
+    var ouvrir = function (d) { brouillonEnCours = null; ecrireMail({ mode: "brouillon", m: m, d: d }); };
     var deja = B.cache[m.ref.boite + "|" + m.ref.id];
     if (deja) { ouvrir(deja); return; }
     signaler("Ouverture du brouillon…");
@@ -1634,6 +2015,7 @@
   function fermerLecteurBoite() { if (lecteurBoite && lecteurBoite.open) lecteurBoite.close(); }
   function ouvrirDansBoite(m, discret) {
     B.ouvert = m;
+    if (!discret && redaction && redaction.open && redaction.classList.contains("dans-volet") && !redaction.classList.contains("reduite")) poserReduit(true);   // comme Evoalys : le message en cours se range en bas
     majLignes();
     if (m.lu === false && !discret) rangerDepuisAppli(m, "lu");   // affiché tout seul (premier mail, suivant après rangement) : reste non lu
     if (LARGE.matches) { rendreLecture(); return; }
@@ -1674,8 +2056,20 @@
   function remplirLecture(zone, m) {
     var cle = m.ref.boite + "|" + m.ref.id;
     zone.textContent = "";
-    zone.appendChild(el("h2", { class: "lect-objet", text: m.objet || "(sans objet)" }));
-    zone.appendChild(el("div", { class: "lecteur-attente", "aria-label": "Chargement" }, [el("i"), el("i"), el("i"), el("i")]));
+    // L'en-tête connu par la liste s'affiche tout de suite ; le texte arrive ensuite (comme Evoalys)
+    if (!B.cache[cle]) {
+      var nomL = nomSeul(m.de), quandL = m.date ? new Date(m.date) : null;
+      zone.appendChild(el("div", { class: "lect-outils lect-outils-attente", "aria-hidden": "true" }, [el("span", { class: "lect-fantome" }), el("span", { class: "lect-fantome court" })]));
+      zone.appendChild(el("h2", { class: "lect-objet", text: m.objet || "(sans objet)" }));
+      zone.appendChild(el("div", { class: "lect-de" }, [
+        el("span", { class: "lect-avatar", "aria-hidden": "true", text: initialesMail(m.de).slice(0, 1) }),
+        el("div", { class: "lect-qui" }, [el("b", { text: nomL || "(expéditeur inconnu)" }), el("span", { class: "lect-adresse", text: courriels(m.de)[0] || "" }),
+          el("span", { class: "lect-dest", text: m.a ? "À : " + m.a : "" })]),
+        quandL ? el("time", { class: "lect-date", text: fmt(quandL, { weekday: "short", day: "numeric", month: "short" }) + " " + hm(quandL) }) : null
+      ]));
+      if (m.extrait) zone.appendChild(el("p", { class: "lect-extrait-attente", text: m.extrait }));
+      zone.appendChild(el("div", { class: "lecteur-attente", "aria-label": "Chargement" }, [el("i"), el("i"), el("i"), el("i")]));
+    }
     var montrer = function (d) {
       if (!zone.isConnected || (B.ouvert !== m && !(lecteurBoite && lecteurBoite.open))) return;
       zone.textContent = "";
@@ -1693,13 +2087,13 @@
         !d.brouillon ? bouton("Répondre", "btn-plein", function () { ecrireMail({ mode: "repondre", m: m, d: d }); }) : null,
         !d.brouillon ? bouton("Répondre à tous", "btn-contour", function () { ecrireMail({ mode: "repondre_tous", m: m, d: d }); }) : null,
         !d.brouillon ? bouton("Transférer", "btn-contour", function () { ecrireMail({ mode: "transferer", m: m, d: d }); }) : null,
-        el("span", { class: "lect-sep", "aria-hidden": "true" }),
+        el("span", { class: "lect-sep lect-rangement", "aria-hidden": "true" }),
         type === "archive" || type === "corbeille" || type === "indesirables" || type === "perso"
-          ? bouton("Remettre en réception", "btn-contour", function () { rangerDepuisAppli(m, "reception"); }) : bouton("Archiver", "btn-contour", function () { rangerDepuisAppli(m, "archiver"); }),
-        type !== "corbeille" ? bouton("Corbeille", "btn-contour", function () { rangerDepuisAppli(m, "corbeille"); }, "Récupérable dans la corbeille") : null,
+          ? bouton("Remettre en réception", "btn-contour lect-rangement", function () { rangerDepuisAppli(m, "reception"); }) : bouton("Archiver", "btn-contour lect-rangement", function () { rangerDepuisAppli(m, "archiver"); }),
+        type !== "corbeille" ? bouton("Corbeille", "btn-contour lect-rangement", function () { rangerDepuisAppli(m, "corbeille"); }, "Récupérable dans la corbeille") : null,
         dossiers.length ? deplacer : null,
-        bouton(m.important ? "★ Suivi" : "☆ Suivre", "btn-contour" + (m.important ? " actif" : ""), function () { rangerDepuisAppli(m, m.important ? "sans_drapeau" : "drapeau"); montrer(d); }),
-        bouton("Non lu", "btn-contour", function () { rangerDepuisAppli(m, "non_lu"); })
+        bouton(m.important ? "★ Suivi" : "☆ Suivre", "btn-contour lect-rangement" + (m.important ? " actif" : ""), function () { rangerDepuisAppli(m, m.important ? "sans_drapeau" : "drapeau"); montrer(d); }),
+        bouton("Non lu", "btn-contour lect-rangement", function () { rangerDepuisAppli(m, "non_lu"); })
       ]));
       zone.appendChild(el("h2", { class: "lect-objet", text: d.objet || m.objet || "(sans objet)" }));
       var nom = nomSeul(d.de || m.de), initiale = (nom.replace(/[^A-Za-zÀ-ÿ0-9]/g, "")[0] || "?").toUpperCase();
@@ -2037,42 +2431,50 @@
         sources.length > 1 ? el("nav", { class: "boite-onglets", "aria-label": "Sources des mails du projet" }, sources.map(function (x, j) {
           return el("button", { type: "button", class: "filtre", style: "--c:" + couleurBoite(x.boite), "aria-pressed": j === B.projet.i ? "true" : "false",
             onclick: function () { if (j === B.projet.i) return; ecrirePref("mails-" + a.id, String(j)); dessiner(); } }, [nomSourceMail(x)]);
-        })) : el("p", { class: "boite-source-seule", text: sources[0] ? nomSourceMail(sources[0]) : "" }),
-        el("button", { type: "button", class: "btn-plein", text: "Nouveau message", onclick: function () { ecrireMail({ mode: "nouveau" }); } })
+        })) : el("p", { class: "boite-source-seule", text: sources[0] ? nomSourceMail(sources[0]) : "" })
       ]));
     } else {
       contexteBoite(null);
       f.appendChild(el("header", { class: "boite-tete" }, [
-        el("div", {}, [el("p", { class: "surtitre", text: "Messagerie" }), el("h1", { text: "Mails" })]),
-        el("div", { class: "boite-boutons" }, [
-          el("button", { type: "button", class: "btn-plein", text: "Nouveau message", onclick: function () { ecrireMail({ mode: "nouveau" }); } })
-        ])
+        el("div", {}, [el("p", { class: "surtitre", text: "Messagerie" }), el("h1", { text: "Mails" })])
       ]));
     }
     f.appendChild(el("div", { class: "boite-choix", id: "boite-choix" }));
+    f.appendChild(el("div", { class: "boite-ruban", id: "boite-ruban", role: "toolbar", "aria-label": "Actions sur les mails" }));
     var champ = el("input", { type: "search", id: "boite-q", value: B.q, placeholder: "Rechercher (expéditeur, objet, texte)", "aria-label": "Rechercher dans les mails", enterkeyhint: "search" });
-    f.appendChild(el("div", { class: "client" + (B.projet ? " en-projet" + (B.projet.source.dossier ? " sans-dossiers" : "") : "") }, [
+    // Largeur de la liste réglable en tirant son bord droit (gardée sur l'appareil), comme Evoalys
+    var sep = el("div", { class: "boite-sep", role: "separator", "aria-orientation": "vertical", title: "Tirer pour élargir la liste (double-clic : largeur d'origine)",
+      ondblclick: function () { ecrirePref("mails-largeur", ""); sep.parentNode.style.removeProperty("--l"); placerRedaction(); },
+      onpointerdown: function (ev) {
+        var client = sep.parentNode, liste = client.querySelector(".client-liste"); if (!liste) return;
+        ev.preventDefault(); sep.setPointerCapture(ev.pointerId); sep.classList.add("tire");
+        var x0 = ev.clientX, l0 = liste.getBoundingClientRect().width;
+        var bouge = function (e) { client.style.setProperty("--l", Math.round(Math.max(300, Math.min(760, l0 + e.clientX - x0))) + "px"); placerSep(); placerRedaction(); };
+        var fin = function () { sep.classList.remove("tire"); sep.removeEventListener("pointermove", bouge); sep.removeEventListener("pointerup", fin); ecrirePref("mails-largeur", client.style.getPropertyValue("--l")); };
+        sep.addEventListener("pointermove", bouge); sep.addEventListener("pointerup", fin);
+      } });
+    var largeur = lirePref("mails-largeur", "");
+    f.appendChild(el("div", { class: "client" + (B.projet ? " en-projet" + (B.projet.source.dossier ? " sans-dossiers" : "") : ""), style: largeur ? "--l:" + largeur : null }, [
+      sep,
       el("aside", { class: "client-dossiers", id: "boite-dossiers", "aria-label": "Boîtes et dossiers" }),
       el("section", { class: "client-liste", "aria-label": "Mails" }, [
         el("div", { class: "client-liste-tete" }, [
-          el("div", { class: "client-titre" }, [el("h2", { id: "boite-titre" }), el("p", { class: "boite-compte", id: "boite-compte" })]),
-          el("button", { type: "button", class: "btn-icone-mini", title: "Actualiser", "aria-label": "Actualiser", text: "↻", onclick: function () {
-            B.cache = {}; chargerBoite(); (B.boite === "tout" ? listeBoites().map(function (x) { return x.email; }) : [B.boite]).forEach(function (e) { chargerDossiers(e, true); });
-            if (B.projet) rendreDossiers();
-          } })
+          el("div", { class: "client-titre" }, [el("h2", { id: "boite-titre" }), el("p", { class: "boite-compte", id: "boite-compte" })])
         ]),
-        el("form", { class: "boite-cherche", role: "search", onsubmit: function (ev) { ev.preventDefault(); B.q = champ.value.trim(); B.ouvert = null; rendreLecture(); chargerBoite(); } }, [
+        el("form", { class: "boite-cherche", role: "search", onsubmit: function (ev) { ev.preventDefault(); B.q = champ.value.trim(); B.ouvert = null; B.coches = {}; rendreLecture(); chargerBoite(); } }, [
           champ, el("button", { type: "submit", class: "btn-contour", text: "Chercher" })]),
+        el("div", { class: "boite-filtres", id: "boite-filtres" }),
         el("div", { id: "boite-liste", "aria-live": "polite" })
       ]),
       el("article", { class: "client-lecture", id: "boite-lecture", "aria-label": "Lecture" })
     ]));
     champ.addEventListener("search", function () { if (!champ.value && B.q) { B.q = ""; chargerBoite(); } });
+    suggestionsRecherche(champ);
     setTimeout(function () {
       rendreDossiers(); rendreLecture();
       if (!B.mails.length && B.etat !== "charge") (B.projet ? chargerSource() : chargerBoite()); else rendreBoite();
       if (!B.projet) { listeBoites().forEach(function (b, i) { setTimeout(function () { chargerDossiers(b.email); }, i * 150); }); prechargerReceptions(); }
-      ajusterClient();
+      ajusterClient(); placerSep();
     }, 0);
     return el("div", { class: "page-boite" + (a ? " page-boite-projet" : "") }, [f]);
   }
@@ -2081,12 +2483,42 @@
   // pièces jointes (glisser ou choisir) ; brouillon enregistré dans la boîte ; envoi seulement sur clic.
   var redaction = null;
   function ouvrirRedaction(o) { return ecrireMail(o && o.reponse ? { mode: "repondre", m: o.reponse } : o || {}); }
+  function placerSep() {
+    var sep = document.querySelector(".client > .boite-sep"), liste = document.querySelector(".client > .client-liste");
+    if (!sep || !liste) return;
+    sep.style.left = (liste.offsetLeft + liste.offsetWidth - 3) + "px";
+  }
+  window.addEventListener("resize", function () { placerSep(); });
+  // Fenêtre d'écriture posée sur le volet de lecture (non modale : la liste reste utilisable) ; réduite = petite barre en bas
+  function placerRedaction() {
+    if (!redaction || !redaction.classList.contains("dans-volet")) return;
+    var v = document.getElementById("boite-lecture");
+    if (!v || !v.offsetParent) { redaction.classList.add("reduite"); return; }
+    var r = (redaction.classList.contains("plein") ? (v.closest(".client") || v) : v).getBoundingClientRect();
+    var haut = Math.max(8, r.top), bas = Math.min(innerHeight - 8, r.bottom);
+    redaction.style.setProperty("--rx", r.left + "px"); redaction.style.setProperty("--ry", haut + "px");
+    redaction.style.setProperty("--rw", r.width + "px"); redaction.style.setProperty("--rh", Math.max(320, bas - haut) + "px");
+  }
+  function poserReduit(oui) {
+    if (!redaction || !redaction.open || !redaction.classList.contains("dans-volet")) return;
+    redaction.classList.toggle("reduite", oui);
+    var b = redaction.querySelector(".redaction-reduire"); if (b) b.textContent = oui ? "Rouvrir" : "Réduire";
+    if (!oui) placerRedaction();
+  }
+  window.addEventListener("resize", placerRedaction);
+  window.addEventListener("hashchange", function () { setTimeout(placerRedaction, 80); });
+  window.addEventListener("scroll", placerRedaction, { passive: true });
   function ecrireMail(o) {
     if (!redaction) {
       redaction = el("dialog", { class: "redaction", "aria-label": "Message" });
       redaction.addEventListener("cancel", function (ev) { if (redaction.quitter) { ev.preventDefault(); redaction.quitter(); } });
       document.body.appendChild(redaction);
     }
+    // Un message déjà en cours (même réduit) : on le remontre plutôt que de le perdre
+    if (redaction.open) { poserReduit(false); signaler("Un message est déjà en cours : envoie-le ou ferme-le d'abord."); return; }
+    // Comme Evoalys : sur grand écran, la page Mails ouverte, on écrit dans le volet de lecture (Réduire, Plein écran)
+    var volet = document.getElementById("boite-lecture");
+    var surVolet = !!(LARGE.matches && volet && volet.offsetParent);
     var mode = o.mode || "nouveau", m = o.m || null, d = o.d || {}, boites = listeBoites(), moi = miennes();
     var de = el("select", { "aria-label": "Envoyer depuis" }, boites.map(function (x) { return el("option", { value: x.email, text: x.nom + " · " + x.email }); }));
     de.value = m ? m.ref.boite : o.de || (B.boite !== "tout" ? B.boite : boites[0].email);
@@ -2197,8 +2629,11 @@
         if (["brouillons", "envoyes"].indexOf(typeActuel()) >= 0) chargerBoite();
       }).catch(function (e) { occupe(false); envoyer.textContent = "Envoyer"; majInfo("Non envoyé : " + e.message); });
     } }, [
-      el("header", { class: "redaction-haut" }, [
-        el("b", { text: { nouveau: "Nouveau message", repondre: "Répondre", repondre_tous: "Répondre à tous", transferer: "Transférer", brouillon: "Brouillon" }[mode] }),
+      el("header", { class: "redaction-haut", onclick: function (ev) { if (redaction.classList.contains("reduite") && !ev.target.closest("button")) poserReduit(false); } }, [
+        el("b", { class: "redaction-titre", text: { nouveau: "Nouveau message", repondre: "Répondre", repondre_tous: "Répondre à tous", transferer: "Transférer", brouillon: "Brouillon" }[mode] }),
+        el("span", { class: "redaction-espace" }),
+        surVolet ? el("button", { type: "button", class: "btn-texte redaction-reduire", title: "Réduire : le message reste en bas, tu peux lire d'autres mails", onclick: function () { poserReduit(!redaction.classList.contains("reduite")); } }, ["Réduire"]) : null,
+        surVolet ? el("button", { type: "button", class: "btn-texte redaction-plein", title: "Plein écran", onclick: function (ev) { var oui = !redaction.classList.contains("plein"); redaction.classList.toggle("plein", oui); poserReduit(false); ev.currentTarget.textContent = oui ? "Taille normale" : "Plein écran"; placerRedaction(); } }, ["Plein écran"]) : null,
         el("button", { type: "button", class: "btn-icone-mini", "aria-label": "Fermer", text: "×", onclick: function () { redaction.quitter(); } })]),
       el("label", { class: "redaction-champ" }, [el("span", { text: "De" }), de]),
       el("div", { class: "redaction-champ avec-cc" }, [el("span", { text: "À" }), a.bloc,
@@ -2217,10 +2652,13 @@
     form.addEventListener("dragover", function (ev) { ev.preventDefault(); form.classList.add("depot"); });
     form.addEventListener("dragleave", function () { form.classList.remove("depot"); });
     form.addEventListener("drop", function (ev) { ev.preventDefault(); form.classList.remove("depot"); ajouterFichiers(ev.dataTransfer && ev.dataTransfer.files); });
+    form.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && surVolet) { ev.preventDefault(); ev.stopPropagation(); redaction.quitter(); } });
     redaction.textContent = "";
     redaction.appendChild(form);
     fermerLecteurBoite();
-    redaction.showModal();
+    redaction.classList.toggle("dans-volet", surVolet);
+    redaction.classList.remove("reduite", "plein");
+    if (surVolet) { redaction.show(); placerRedaction(); } else redaction.showModal();
     (mode === "nouveau" || mode === "transferer" ? a : texte).focus();
     if (mode !== "nouveau" && mode !== "brouillon") texte.setSelectionRange(0, 0);
   }

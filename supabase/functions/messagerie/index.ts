@@ -145,7 +145,7 @@ function gmail(c: Compte, jeton: string) {
         const lab: string[] = d.labelIds ?? [];
         return { boite: c.email, nom: nom(c.email), id: `gmail:${id}`, dossier: etiquette, de: h("from"), a: h("to"), objet: h("subject"),
           date: new Date(+d.internalDate).toISOString(), extrait: entites(d.snippet ?? ""), lu: !lab.includes("UNREAD"), important: lab.includes("STARRED"),
-          brouillon: lab.includes("DRAFT"), pieces: /mixed/.test(d.payload?.mimeType ?? "") };
+          brouillon: lab.includes("DRAFT"), pieces: /mixed/.test(d.payload?.mimeType ?? ""), conversation: d.threadId ?? null };
       })));
       return { mails, suite: l.nextPageToken ?? null };
     },
@@ -243,14 +243,14 @@ function outlook(c: Compte, jeton: string) {
       return sortie.sort((a, b) => (ordre.indexOf(a.type) + 1 || 99) - (ordre.indexOf(b.type) + 1 || 99) || a.nom.localeCompare(b.nom, "fr"));
     },
     async lister(dossier: string, q: string, suite: string, n: number) {
-      const saut = +suite || 0, base = `/mailFolders/${dossier || "inbox"}/messages?$top=${n}&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,isRead,flag,hasAttachments,isDraft`;
+      const saut = +suite || 0, base = `/mailFolders/${dossier || "inbox"}/messages?$top=${n}&$select=id,subject,from,toRecipients,receivedDateTime,bodyPreview,isRead,flag,hasAttachments,isDraft,conversationId`;
       const r = q ? await o(`${base}&$search=${encodeURIComponent(`"${q.replace(/"/g, "")}"`)}${suite ? `&$skiptoken=${encodeURIComponent(suite)}` : ""}`)
         : await o(`${base}&$skip=${saut}&$orderby=receivedDateTime desc`);
       const mails = (r.value ?? []).map((m: any) => ({ boite: c.email, nom: nom(c.email), id: `outlook:${m.id}`, dossier: dossier || "inbox",
         de: m.from?.emailAddress ? `${m.from.emailAddress.name ?? ""} <${m.from.emailAddress.address ?? ""}>` : "",
         a: (m.toRecipients ?? []).map((x: any) => x.emailAddress?.address).join(", "), objet: m.subject ?? "", date: m.receivedDateTime,
         extrait: (m.bodyPreview ?? "").replace(/\s+/g, " ").slice(0, 220), lu: !!m.isRead, important: m.flag?.flagStatus === "flagged", pieces: !!m.hasAttachments,
-        brouillon: !!m.isDraft }));
+        brouillon: !!m.isDraft, conversation: m.conversationId ?? null }));
       const suivant = q ? (/\$skiptoken=([^&]+)/.exec(r["@odata.nextLink"] ?? "")?.[1] ?? null) : mails.length === n ? String(saut + n) : null;
       return { mails, suite: suivant ? decodeURIComponent(suivant) : null };
     },

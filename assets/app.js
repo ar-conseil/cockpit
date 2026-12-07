@@ -6066,7 +6066,7 @@
     ].concat(videos.slice(0, 3).map(function (v, i) {
       return el("a", { class: "btn-contour petit rc-video-lien", href: lienSur(v.url), target: "_blank", rel: "noopener noreferrer", text: "▶ " + (v.titre || "Vidéo " + (i + 1)) });
     })).filter(Boolean);
-    var panneau = el("aside", { class: "panneau-part rc-panneau" + (onglet === "fiche" ? " rc-large" : ""), role: "dialog", "aria-label": "Fiche " + nomJoueur(j), style: "--c:" + a.couleur + ";--pc:" + couleurPartenaire(j) }, [
+    var panneau = el("aside", { class: "panneau-part rc-panneau rc-large", role: "dialog", "aria-label": "Fiche " + nomJoueur(j), style: "--c:" + a.couleur + ";--pc:" + couleurPartenaire(j) }, [
       el("header", { class: "panneau-tete teinte-part" }, [
         el("div", {}, [el("p", { class: "surtitre", text: (posteDe(j) || { nom: "Joueur" }).nom }), el("h3", { text: nomJoueur(j) }),
           el("div", { class: "panneau-puces" }, [pastilleSuivi(j), puceStatut(j), etoiles(j.note),

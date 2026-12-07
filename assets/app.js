@@ -4392,7 +4392,12 @@
     var selA = carr.filter(function (c) { return c.selection && !JEUNES.test(c.club); });
     var selJ = carr.filter(function (c) { return c.selection && JEUNES.test(c.club); });
     // La recherche écrit « Allemagne A : … » pour une sélection en équipe A, et parfois le nombre de sélections
-    var mA = /(^|[;:.] |^)([A-ZÉ][\wÀ-ÿ'-]+(?: [A-Z][\wÀ-ÿ'-]+)?) A\b/.exec(rch.faits || "");
+    var mA = /S[ée]lection A\s*:\s*([A-ZÉ][^,;.(]+)/.exec(rch.faits || "");
+    if (mA) mA = [mA[0], "", mA[1].trim()];
+    else {
+      mA = /(^|[;:.] |^)([A-ZÉ][\wÀ-ÿ'-]+(?: [A-Z][\wÀ-ÿ'-]+)?) A\b/.exec(rch.faits || "");
+      if (mA && /^S[ée]lection$/.test(mA[2])) mA = null;
+    }
     var mNb = /(\d+) sélections?\b/.exec(rch.faits || "");
     // Sélections : la recherche d'abord (chiffre publié et daté), sinon Wikidata (matchs joués avec l'équipe nationale A)
     var nbWd = selA.reduce(function (t, c) { return t + (c.matchs || 0); }, 0);
@@ -5026,6 +5031,9 @@
     var s = statsLnv(l), c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
     var fermer = opts.fermer || function () { S.lnvOuvert = null; S.lnvCompare = null; dessiner(); };
     var photoL = l.photo || opts.photo || null;
+    // Nationalité : championnat, sinon base mondiale, sinon la recherche (« Nationalité : Pologne. »)
+    var mNat = /Nationalit[ée] : ([^.;(]+)/.exec((l.recherche || {}).faits || "");
+    var natL = l.nationalite || opts.nat || (mNat ? mNat[1].trim() : null);
     var pc = function (x, y) { return x != null && y ? Math.round(x / y * 100) + " %" : "—"; };
     var n0 = function (x) { return x == null ? "—" : fmtN.format(Math.round(x * 10) / 10 + 0); };
     var det = l.detail || {}, taille = +(det.taille || 0);
@@ -5055,7 +5063,8 @@
         el("div", { class: "panneau-puces" }, [p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: p.nom + (det.poste_estime ? " (estimé)" : "") }) : null,
           taille > 150 ? el("span", { class: "panneau-montant", text: (taille / 100).toFixed(2).replace(".", ",") + " m" }) : null,
           ageLnv(l) ? el("span", { class: "panneau-montant", text: ageLnv(l) + " ans" + (l.annee ? " (" + l.annee + ")" : "") }) : null,
-          l.nationalite ? natPuce(l.nationalite) : null,
+          !ageLnv(l) && opts.age ? el("span", { class: "panneau-montant", text: opts.age + " ans" }) : null,
+          natL ? natPuce(natL) : null,
           suivi ? puceStatut(suivi) : null, suivi && suivi.note ? etoiles(suivi.note, true) : null]),
         el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.lnvOuvert = null; S.mondeOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
           : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { S.lnvOuvert = null; suivre(l); } })].concat(liens, opts.liens || []))
@@ -5598,7 +5607,7 @@
     var titre = function (t, petit) { return el("h3", { class: "fp-titre" }, [t, petit ? el("small", { text: " " + petit }) : null]); };
 
     if (lnv && a) {
-      return modaleLnv(a, lnv, suivi, function () { suivre(p); }, { fermer: fermer, photo: photoM, liens: liensSources, saisons: s.length ? tableStats : null, sections: [
+      return modaleLnv(a, lnv, suivi, function () { suivre(p); }, { fermer: fermer, photo: photoM, nat: p.nationalite, age: age, liens: liensSources, saisons: s.length ? tableStats : null, sections: [
         titre("Informations et sources"), carteInfos,
         titre("Carrière" + (carr.length ? " (" + carr.length + ")" : ""), "toutes sources"), el("div", { class: "mo-carte" }, [listeCarriere]),
         histo, noteSources] });

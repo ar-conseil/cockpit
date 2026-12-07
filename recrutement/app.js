@@ -460,10 +460,12 @@
     var actions = el("div", { class: "fiche-actions" }, j ? [
       selectStatut(j), el("span", { class: "fiche-etoiles" }, [etoiles(j.note, true, function (n) { enregistrer(j, { note: n || null }); })]),
       el("button", { type: "button", class: "btn-principal", text: "Modifier la fiche", onclick: function () { ouvrirEdition(j); } }),
+      boutonVB([nomP, nomN].join(" "), lienSur(d.volleybox) || lienSur(l && l.recherche && l.recherche.corrections && l.recherche.corrections.volleybox)),
       l ? el("a", { class: "btn-secondaire", href: "#/comparer/" + encodeURIComponent(l.id), text: "Comparer" }) : null
     ] : [
       el("button", { type: "button", class: "btn-principal", text: "+ Suivre ce joueur", onclick: function () { suivre(l); } }),
       el("button", { type: "button", class: "btn-secondaire", text: "Modifier la fiche", onclick: function () { ouvrirEditionLigue(l); } }),
+      boutonVB([nomP, nomN].join(" "), lienSur(l.recherche && l.recherche.corrections && l.recherche.corrections.volleybox)),
       el("a", { class: "btn-secondaire", href: "#/comparer/" + encodeURIComponent(l.id), text: "Comparer" })
     ]);
     var hero = el("section", { class: "fiche-hero", style: "--p:" + (p ? p.c : "#6b6b75") }, [
@@ -512,6 +514,11 @@
       sections.push(blocSection("Échanges", blocEchanges(j)));
     }
     return el("div", { class: "fiche" }, [hero, el("div", { class: "fiche-corps" }, sections)]);
+  }
+  // Volleybox : vrai profil s'il est connu, sinon une recherche (comme le cockpit, 7 décembre 2026)
+  function boutonVB(nom, url) {
+    return el("a", { class: "btn-secondaire btn-vb", href: url || "https://volleybox.net/fr/search?q=" + encodeURIComponent(nom), target: "_blank", rel: "noopener noreferrer",
+      title: url ? "Profil Volleybox" : "Chercher sur Volleybox", text: url ? "Voir sur Volleybox" : "Chercher sur Volleybox" });
   }
   function blocSection(titre, contenu, aide) { return el("section", { class: "bloc" }, [el("div", { class: "bloc-tete" }, [el("h2", { text: titre }), aide ? el("p", { class: "bloc-aide", text: aide }) : null]), contenu]); }
   function selectStatut(j) {

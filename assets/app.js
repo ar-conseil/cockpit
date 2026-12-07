@@ -5415,7 +5415,14 @@
       if (r.error) { monde.manque = /does not exist|schema cache|relation/i.test(r.error.message || ""); monde.erreur = monde.manque ? null : r.error.message; }
       else { monde.liste = r.data || []; monde.total = r.count || 0; monde.erreur = null; }
       if (cle !== cleMonde()) { monde.cle = ""; chargerMonde(); return; }
-      if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
+      // Résultats arrivés pendant qu'on tape dans la recherche : on redessine quand même et on rend le curseur au champ
+      // (avant, la liste ne changeait jamais tant que le champ avait le curseur).
+      var actif = document.activeElement, dansRecherche = !!(actif && actif.closest && actif.closest(".mo-barre"));
+      if (S.rubrique === "recrutement" && (!enSaisie() || (dansRecherche && !app.querySelector("form.fiche[data-modifiee]")))) {
+        var pos = dansRecherche && actif.tagName === "INPUT" ? actif.selectionStart : null;
+        dessiner();
+        if (pos != null) { var r2 = app.querySelector(".mo-barre .rc-recherche"); if (r2) { r2.focus(); r2.setSelectionRange(pos, pos); } }
+      }
     });
   }
   function chargerFicheMonde(id) {

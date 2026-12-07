@@ -1018,8 +1018,8 @@
     Promise.all([db.rpc("voit_recrutement"), db.from("membres").select("*")]).then(function (r) {
       S.membres = r[1].data || [];
       var m = S.membres.filter(function (x) { return x.user_id === S.moi; })[0];
-      // Propriétaire et membres du projet Harnes (Yannick, Arnaud) : tout l'espace club en plus du recrutement
-      if (m && (m.role === "proprietaire" || (m.activites || []).indexOf(ACTIVITE) >= 0) && window.HVBClub) demarrerClub();
+      // Espace club (club.js) mis de côté le 7 décembre 2026 : Antonin, Yannick et Arnaud gardent le cockpit ;
+      // cette application ne sert plus qu'aux invités « recrutement » (Roman, Nicolas). Pour la rallumer : demarrerClub().
       $("moi").textContent = initiales.apply(null, ((m && m.nom) || "?").split(" "));
       // Avant la mise à jour de la base, la fonction n'existe pas : on essaie quand même de lire les joueurs
       if (r[0].data === false) throw new Error("Ton compte n'a pas accès au recrutement. Demande à Antonin de te l'ouvrir.");

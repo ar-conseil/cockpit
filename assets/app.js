@@ -133,6 +133,7 @@
     return calcules.concat(a.kpis || []);
   }
   var POIDS = { haute: 0, moyenne: 1, basse: 2 };
+  var JOURS_TERMINEES = 5; // une tâche terminée disparaît de l'affichage 5 jours après (elle reste dans la base)
   var STATUTS = { "a-faire": "À faire", "en-cours": "En cours", "en-revision": "En révision", "fait": "Terminé" };
   var TYPES_SUIVI = { appel: "Appel", mail: "E-mail", rdv: "Rendez-vous", note: "Note", relance: "Relance", devis: "Devis", signature: "Signature" };
   // Tâche créée depuis moins de 24 h (souvent par Victor) : badge « Nouveau », et en tête de sa colonne
@@ -192,7 +193,7 @@
   function lireTout() {
     var debut = new Date(Math.min(ajouterJours(lundi(S.jour), -7), lundi(new Date(S.jour.getFullYear(), S.jour.getMonth(), 1)))).toISOString(); // + le mois entier (vue Mois de l'Agenda)
     var fin = ajouterJours(lundi(S.jour), 63).toISOString();
-    var depuis = ajouterJours(new Date(), -14).toISOString();
+    var depuis = ajouterJours(new Date(), -JOURS_TERMINEES).toISOString(); // tâches terminées masquées après 5 jours (rien n'est effacé)
     return Promise.all([
       db.from("activites").select("*").order("ordre"),
       db.from("agendas").select("id, nom, activite_id, compte_id, membre_id, ecriture, actif, derniere_synchro, derniere_erreur, nb_evenements").order("nom"),

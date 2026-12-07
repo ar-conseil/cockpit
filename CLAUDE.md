@@ -42,8 +42,8 @@ Fluidité : seule la page change (transition de vue), le menu reste en place ; p
   (~/.claude/scheduled-tasks/victor-point-du-matin). Elle lit en LECTURE SEULE Gmail arouzier et Outlook Palomano
   (connecteurs Claude) et, via `outils/victor.py mails` -> fonction `lire-mails`, les boîtes connectées au cockpit
   (comptes_agenda.usage = 'mail' : Camp en Gmail, Evoa en Outlook) et IONOS Harnes en IMAP (secrets IONOS_*, posés par
-  `outils/ionos.sh`, jamais dans un fichier). Pas de transfert de mails (refusé par Antonin). Ensuite puis `outils/victor.py publier` écrit `briefings` et `propositions` et place jusqu'à 2 h de
-  « Formation ORIAS » (8 h – 19 h, en semaine) via agenda-ecrire (clé de synchro). Le site affiche « Le point de Victor »
+  `outils/ionos.sh`, jamais dans un fichier). Pas de transfert de mails (refusé par Antonin). Ensuite puis `outils/victor.py publier` écrit `briefings` et `propositions` et organise la
+  journée (voir « Journée organisée par Victor ») via agenda-ecrire (clé de synchro). Le site affiche « Le point de Victor »
   sur Aujourd'hui ; une proposition acceptée devient une tâche. Notes du jour dans ~/.cockpit/victor/ (jamais dans le dépôt).
 - Tri des boîtes (fonction `trier-mails`, pg_cron `tri-mails` toutes les 10 min de 5 h à 8 h 50 UTC) : une fois le point du jour
   publié, les mails de la réception reçus AVANT ce point sont classés par Claude Haiku 5.5 et rangés (un dossier par activité,
@@ -300,3 +300,14 @@ client_id, sinon nom du client dans l'objet, à 2 lettres près) ou bouton « La
 `{ action: "synchro" }` de `facturer` lance `sync-tiime` tout de suite (bouton « Relire Tiime », et seul au plus toutes les 10 min, `relireTiime`).
 Mail : `ecrireMail` prérempli (boîte Gmail perso, PDF joint), envoi seulement au clic. Destinataire, objet et texte du mail dans
 `activites.reglages.facturation` (mail_a, mail_objet, mail_texte), jamais dans le dépôt.
+
+## Journée organisée par Victor (7 décembre 2026)
+Chaque matin, après le point, Victor remplit les plages sans rendez-vous du jour dans l'agenda Google principal (agenda-ecrire,
+`activite_forcee` = projet). Règles dans `supabase/functions/victor/journee.ts` (copie identique pour le Mac : `outils/journee.py`) :
+9 h – 19 h 30, pause 12 h 30 – 13 h 30, 10 min de marge autour des rendez-vous, rien sous 30 min. En semaine : « Formation ORIAS »
+2 h (le matin d'abord), « Créneau Palomano » 4 h au plus par semaine (1 h au moins par jour tant qu'il en reste), « Créneau Harnes Volley »
+10 h par semaine (fin de journée, 3 h par jour au plus), « Créneau Evoa courtage » pour tout le reste. Week-end et jours fériés : Palomano
+seulement. Les rendez-vous d'un projet comptent dans ses heures de la semaine (lundi -> hier, plus ceux du jour). Rien pendant un congé
+(table `conges`) ni un jour marqué « congé / vacances / absent / repos » toute la journée. Titres « Créneau … » : type `creneau` dans
+`briefings.planning` et pastille en contour dans la frise du point de Victor. Un rendez-vous ajouté après le passage de Victor n'enlève
+pas le créneau déjà posé.

@@ -3,7 +3,7 @@
 
   python3 outils/victor.py contexte           JSON du jour : agenda, tâches ouvertes, projets, mails déjà traités
   python3 outils/victor.py mails [depuis ISO]  mails récents des boîtes connectées au cockpit (Camp, Evoa, Harnes IONOS…), lecture seule
-  python3 outils/victor.py publier note.json  enregistre le briefing et les tâches proposées, place les créneaux ORIAS
+  python3 outils/victor.py publier note.json  enregistre le briefing et les tâches proposées, organise la journée (ORIAS, Evoa, Harnes, Palomano)
 
 Accès lus dans ~/.cockpit/ (supabase.env, cle-synchro) : rien de secret dans le dépôt.
 Format de note.json :
@@ -12,13 +12,14 @@ Format de note.json :
     "propositions": [{ "cle", "titre", "activite_id", "notes", "echeance", "priorite", "source": { "boite", "de", "objet", "recu_le" } }],
     "factures": [{ "numero", "activite_id": "berkay|wealthy", "objet", "montant_ttc", "emise_le", "statut": "emise|payee|annulee" }] }  (mails Tiime)
 """
-import json, os, sys, urllib.request
+import json, os, re, sys, urllib.request
+
+import journee  # outils/journee.py : répartition des plages libres
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 PARIS = ZoneInfo("Europe/Paris")
 PRIVE = os.path.expanduser("~/.cockpit")
-ORIAS_MINUTES, DEBUT_JOURNEE, FIN_JOURNEE, MARGE = 120, 8 * 60, 19 * 60, 10  # minutes
 
 
 def env():
@@ -89,62 +90,61 @@ def minutes(dt):
     return dt.hour * 60 + dt.minute
 
 
-def creneaux_orias(jour, maintenant):
-    """Trous de la journée (8 h – 19 h, en semaine) pour atteindre 2 h d'ORIAS, en complétant ce qui est déjà posé."""
-    if jour.weekday() >= 5:
-        return [], 0
+def rdvs_du_jour(jour):
+    """Rendez-vous du jour (minutes, heure de Paris), séjours de plusieurs jours exclus ; journee = toute la journée."""
     evs = sql(f"""
-      select e.titre, to_char(e.debut at time zone 'Europe/Paris', 'HH24:MI') d, to_char(e.fin at time zone 'Europe/Paris', 'HH24:MI') f,
+      select e.titre, e.journee, coalesce(e.activite_forcee, e.activite_id) projet,
+             to_char(e.debut at time zone 'Europe/Paris', 'HH24:MI') d, to_char(e.fin at time zone 'Europe/Paris', 'HH24:MI') f,
              (e.debut at time zone 'Europe/Paris')::date dj, (e.fin at time zone 'Europe/Paris')::date fj
       from evenements e join agendas g on g.id = e.agenda_id
-      where g.actif and g.membre_id is null and not e.annule and not e.journee and e.fin - e.debut < interval '10 hours'  -- pas les séjours de plusieurs jours
+      where g.actif and g.membre_id is null and not e.annule and e.fin - e.debut < interval '10 hours'
         and e.fin > ('{jour}'::timestamp at time zone 'Europe/Paris') and e.debut < (('{jour}'::date + 1)::timestamp at time zone 'Europe/Paris')""")
-    occupe, deja = [], 0
+    rdvs = []
     for e in evs:
         d = 0 if e["dj"] < str(jour) else int(e["d"][:2]) * 60 + int(e["d"][3:])
         f = 24 * 60 if e["fj"] > str(jour) else int(e["f"][:2]) * 60 + int(e["f"][3:])
-        occupe.append((d, f))
-        if "orias" in (e["titre"] or "").lower():
-            deja += f - d
-    reste = ORIAS_MINUTES - deja
-    if reste <= 0:
-        return [], deja
-    depart = DEBUT_JOURNEE
-    if maintenant.date() == jour:
-        depart = max(depart, -(-(minutes(maintenant) + 5) // 15) * 15)  # quart d'heure suivant
-    blocs, curseur = [], depart
-    for d, f in sorted(occupe) + [(FIN_JOURNEE, FIN_JOURNEE)]:
-        fin_trou = min(d - MARGE, FIN_JOURNEE)
-        if fin_trou - curseur >= min(60, reste) and reste > 0:
-            duree = min(reste, (fin_trou - curseur) // 15 * 15)
-            if duree >= min(60, reste):
-                blocs.append((curseur, curseur + duree)); reste -= duree
-        curseur = max(curseur, f + MARGE)
-        if curseur >= FIN_JOURNEE or reste <= 0:
-            break
-    return blocs, deja
+        rdvs.append({"debut": d, "fin": f, "projet": e["projet"], "titre": e["titre"] or "", "journee": e["journee"]})
+    return rdvs
 
 
-def poser_orias(jour, blocs):
+def organiser(jour, maintenant):
+    """Journée organisée (outils/journee.py) ; rien pendant un congé ou un jour d'absence posé dans l'agenda."""
+    rdvs = rdvs_du_jour(jour)
+    if sql(f"select 1 from conges where actif and du <= '{jour}' and au >= '{jour}' limit 1"):
+        return [], "congé"
+    if any(r["journee"] and re.search("cong|vacances|absen|repos", r["titre"], re.I) for r in rdvs):
+        return [], "journée d'absence dans l'agenda"
+    fait_avant = {}
+    for n in range(1, jour.isoweekday()):
+        for r in rdvs_du_jour(jour - timedelta(n)):
+            if r["projet"] and not r["journee"]:
+                fait_avant[r["projet"]] = fait_avant.get(r["projet"], 0) + r["fin"] - r["debut"]
+    depart = minutes(maintenant) + 5 if maintenant.date() == jour else 0
+    blocs = journee.organiser_journee(jour.isoweekday(), [r for r in rdvs if not r["journee"]], depart, fait_avant,
+                                      jour in journee.jours_feries(jour.year))
+    return blocs, None
+
+
+def poser_blocs(jour, blocs):
     ag = sql("""select g.id from agendas g join comptes_agenda c on c.id = g.compte_id
                 where c.fournisseur = 'google' and c.usage = 'agenda' and g.externe_id = c.email and g.ecriture limit 1""")
     if not ag:
-        print("Victor : pas d'agenda Google modifiable pour les créneaux ORIAS", file=sys.stderr)
+        print("Victor : pas d'agenda Google modifiable pour organiser la journée", file=sys.stderr)
         return []
     cle = open(os.path.join(PRIVE, "cle-synchro")).read().strip()
     poses = []
-    for d, f in blocs:
-        debut = datetime(jour.year, jour.month, jour.day, d // 60, d % 60, tzinfo=PARIS)
-        fin = datetime(jour.year, jour.month, jour.day, f // 60, f % 60, tzinfo=PARIS)
-        corps = {"action": "creer", "agenda_id": ag[0]["id"], "titre": "Formation ORIAS", "lieu": "Courtage Academy",
-                 "debut": debut.isoformat(), "fin": fin.isoformat(), "journee": False, "activite_forcee": "evoa-courtage"}
+    for b in blocs:
+        debut = datetime(jour.year, jour.month, jour.day, b["debut"] // 60, b["debut"] % 60, tzinfo=PARIS)
+        fin = datetime(jour.year, jour.month, jour.day, b["fin"] // 60, b["fin"] % 60, tzinfo=PARIS)
+        corps = {"action": "creer", "agenda_id": ag[0]["id"], "titre": b["titre"], "lieu": b["lieu"],
+                 "debut": debut.isoformat(), "fin": fin.isoformat(), "journee": False, "activite_forcee": b["projet"]}
         req = urllib.request.Request(f"https://{REF}.supabase.co/functions/v1/agenda-ecrire", method="POST", data=json.dumps(corps).encode(),
                                      headers={"x-cle-synchro": cle, "Content-Type": "application/json"})
         try:
             urllib.request.urlopen(req, timeout=60).read()
-            poses.append((d, f))
+            poses.append(b)
         except Exception as e:
-            print(f"Victor : créneau ORIAS non posé ({e})", file=sys.stderr)
+            print(f"Victor : créneau non posé ({b['titre']} : {e})", file=sys.stderr)
     return poses
 
 
@@ -152,9 +152,9 @@ def publier(fichier):
     note = json.load(open(fichier))
     maintenant = datetime.now(PARIS)
     jour = maintenant.date()
-    blocs, deja = creneaux_orias(jour, maintenant)
-    poses = poser_orias(jour, blocs) if blocs else []
-    orias = deja + sum(f - d for d, f in poses)
+    blocs, sauf = organiser(jour, maintenant)
+    poses = poser_blocs(jour, blocs) if blocs else []
+    orias = sum(r["fin"] - r["debut"] for r in rdvs_du_jour(jour) if not r["journee"] and journee.est_orias(r["titre"]))
 
     # Emploi du temps du jour : rendez-vous (créneaux ORIAS compris) dans l'ordre
     evs = sql(f"""
@@ -171,7 +171,8 @@ def publier(fichier):
             continue
         vus.add((e["titre"], e["debut"], e["fin"]))
         planning.append({"debut": "journée" if e["journee"] else e["debut"], "fin": "" if e["journee"] else e["fin"], "titre": e["titre"],
-                         "type": "orias" if "orias" in (e["titre"] or "").lower() else "rdv", "activite_id": e["projet"]})
+                         "type": "orias" if journee.est_orias(e["titre"]) else "creneau" if journee.est_creneau(e["titre"]) else "rdv",
+                         "activite_id": e["projet"]})
 
     projets = {p["id"] for p in sql("select id from activites")}
     def projet(x):
@@ -216,7 +217,8 @@ def publier(fichier):
                     from jsonb_populate_record(null::propositions, {litteral(ligne)}::jsonb) x
                     on conflict (cle) do nothing returning id""")
         nouvelles += len(r)
-    print(json.dumps({"ok": True, "jour": str(jour), "orias_minutes": orias, "creneaux_poses": [f"{d//60:02d}:{d%60:02d}-{f//60:02d}:{f%60:02d}" for d, f in poses],
+    print(json.dumps({"ok": True, "jour": str(jour), "orias_minutes": orias, "creneaux_poses": [f"{b['debut']//60:02d}:{b['debut']%60:02d}-{b['fin']//60:02d}:{b['fin']%60:02d} {b['titre']}" for b in poses],
+                      **({"journee_libre": sauf} if sauf else {}),
                       "propositions_nouvelles": nouvelles, "factures": len(note.get("factures", [])), "mails": len(note.get("mails", []))}, ensure_ascii=False))
 
 

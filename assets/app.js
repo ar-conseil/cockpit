@@ -4512,7 +4512,7 @@
       return champ("capa_" + k, CAPACITES[k][0] + " (sur 20)", "number", capa[k], { min: "1", max: "20", step: "1" });
     }));
     var faits = el("textarea", { name: "faits", rows: "4", "aria-label": "Faits et sources" }); faits.value = ligne.faits || "";
-    var info = el("p", { class: "conge-aide", text: S.invite ? "Ta modification part chez Antonin : elle s'appliquera quand il l'aura validée." : "Tes corrections passent devant les sources. Laisse un champ vide pour garder la valeur des sources." });
+    var info = el("p", { class: "conge-aide", text: S.invite ? "Ta modification part chez Antonin : elle s'appliquera quand il l'aura validée." : "Ce que tu changes passe devant les sources. Un champ vidé reprend la valeur des sources." });
     var ok = el("button", { type: "submit", class: "btn-plein", text: S.invite ? "Envoyer à Antonin" : "Enregistrer" });
     var v = function (k) { var x = c[k]; return x != null && x !== "" ? x : o.valeurs[k]; };
     var form = el("form", { method: "dialog", onsubmit: function (ev) {

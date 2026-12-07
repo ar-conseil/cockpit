@@ -1622,6 +1622,7 @@
     if (brouillonEnCours === m || (redaction && redaction.open)) return;
     brouillonEnCours = m;
     B.ouvert = m; majLignes();
+    if (LARGE.matches) rendreLecture();
     var ouvrir = function (d) { brouillonEnCours = null; if (redaction && redaction.open) return; ecrireMail({ mode: "brouillon", m: m, d: d }); };
     var deja = B.cache[m.ref.boite + "|" + m.ref.id];
     if (deja) { ouvrir(deja); return; }

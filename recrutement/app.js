@@ -290,8 +290,8 @@
     ajout.addEventListener("submit", function (ev) {
       ev.preventDefault();
       var mots = ajout.nom.value.trim().split(/\s+/).filter(Boolean); if (!mots.length) return;
-      db.from("joueurs").insert({ activite_id: ACTIVITE, prenom: mots.length > 1 ? mots[0] : null, nom: mots.length > 1 ? mots.slice(1).join(" ") : mots[0],
-        poste: poste || null, statut: "repere", donnees: { source: "Ajouté dans l'application Recrutement" } }).select().single().then(verifier).then(function (r) {
+      insererJoueur({ activite_id: ACTIVITE, prenom: mots.length > 1 ? mots[0] : null, nom: mots.length > 1 ? mots.slice(1).join(" ") : mots[0],
+        poste: poste || null, statut: "repere", donnees: { source: "Ajouté dans l'application Recrutement" } }, function (r) {
         S.joueurs.push(r.data); toast("Joueur ajouté"); aller("#/j/" + r.data.id + "/modifier");
       });
     });
@@ -491,17 +491,23 @@
     s.addEventListener("change", function () { enregistrer(j, { statut: s.value }).then(function () { toast("Statut : " + statutDe(j).nom); }); });
     return s;
   }
+  // Validation par Antonin (7 décembre 2026) : les changements d'un collaborateur sont retenus par la base et
+  // attendent sa validation (liste « À valider » du cockpit) ; rien ne s'applique avant.
+  var MSG_VALIDATION = "Envoyé à Antonin : ton changement s'appliquera quand il l'aura validé";
   function enregistrer(j, maj) {
     Object.assign(j, maj); router();
-    return db.from("joueurs").update(maj).eq("id", j.id).then(verifier);
+    return db.from("joueurs").update(maj).eq("id", j.id).then(verifier).then(function (r) { if (!S.proprio) toast(MSG_VALIDATION); return r; });
+  }
+  function insererJoueur(ligne, ouvrirFiche) {
+    if (!S.proprio) return db.from("joueurs").insert(ligne).then(verifier).then(function () { toast("Ajout envoyé à Antonin : le joueur apparaîtra quand il l'aura validé"); });
+    return db.from("joueurs").insert(ligne).select().single().then(verifier).then(ouvrirFiche);
   }
   function suivre(l) {
     var donnees = { lnv: { equipe: l.equipe, numero: l.numero }, equipe: RC.equipeLnv(l), division: RC.champLnv(l), source: "Championnats (application Recrutement)" };
     if (l.nationalite) donnees.nationalite = l.nationalite;
     if (RC.ageLnv(l)) donnees.age = RC.ageLnv(l);
     var mots = RC.nomLnv(l).split(" ");
-    db.from("joueurs").insert({ activite_id: ACTIVITE, prenom: l.prenom || null, nom: mots.slice(1).join(" ") || l.nom, poste: RC.posteIdLnv(l.poste), statut: "repere", donnees: donnees })
-      .select().single().then(verifier).then(function (r) { S.joueurs.push(r.data); toast("Ajouté aux joueurs suivis"); aller("#/j/" + r.data.id); });
+    insererJoueur({ activite_id: ACTIVITE, prenom: l.prenom || null, nom: mots.slice(1).join(" ") || l.nom, poste: RC.posteIdLnv(l.poste), statut: "repere", donnees: donnees }, function (r) { S.joueurs.push(r.data); toast("Ajouté aux joueurs suivis"); aller("#/j/" + r.data.id); });
   }
 
   // Radar : les familles du poste ; moyenne de la ligue (pointillés) ou joueur comparé (cyan)
@@ -838,6 +844,11 @@
       ]),
       el("footer", { class: "edition-pied" }, [
         el("button", { type: "button", class: "btn-lien danger", text: "Supprimer la fiche", onclick: function () {
+          if (!S.proprio) {
+            if (!confirm("Demander à Antonin de supprimer la fiche de « " + nomJoueur(j) + " » ?")) return;
+            db.from("joueurs").delete().eq("id", j.id).then(verifier).then(function () { fermer(); toast("Suppression envoyée à Antonin pour validation"); });
+            return;
+          }
           if (!confirm("Supprimer la fiche de « " + nomJoueur(j) + " » ? Ses échanges et notes seront perdus.")) return;
           db.from("joueurs").delete().eq("id", j.id).then(verifier).then(function () { S.joueurs = S.joueurs.filter(function (x) { return x.id !== j.id; }); fermer(); toast("Fiche supprimée"); aller("#/suivis"); });
         } }),
@@ -1018,6 +1029,7 @@
     Promise.all([db.rpc("voit_recrutement"), db.from("membres").select("*")]).then(function (r) {
       S.membres = r[1].data || [];
       var m = S.membres.filter(function (x) { return x.user_id === S.moi; })[0];
+      S.proprio = !!(m && m.role === "proprietaire");
       // Espace club (club.js) mis de côté le 7 décembre 2026 : Antonin, Yannick et Arnaud gardent le cockpit ;
       // cette application ne sert plus qu'aux invités « recrutement » (Roman, Nicolas). Pour la rallumer : demarrerClub().
       $("moi").textContent = initiales.apply(null, ((m && m.nom) || "?").split(" "));

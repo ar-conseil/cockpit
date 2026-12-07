@@ -321,3 +321,5 @@ vers… » avec recherche (`choisirDossierMail`), glisser sur un dossier (`B.gli
 `B.deplies`). Choisir un mail ne redessine pas la liste (`majLignes`) : sinon le double-clic ne marche plus. Écriture dans le volet de
 lecture (`dialog.redaction.dans-volet`, non modale, `placerRedaction`, `poserReduit`). Raccourcis de la page Mails prioritaires
 (écouteur en capture) : flèches/j/k, Suppr, e, u, s, r, Maj+r, f, n, /, Entrée, Échap, ⌘A. Ne pas appeler une classe `coche` (déjà prise).
+Réponse et réponse à tous (7 décembre 2026, comme Evoalys) : sous le texte, « Messages précédents, repris sous ton texte » montre le mail
+d'origine (avec la conversation qu'il cite) tel qu'il partira (`apercuTransfert(d, m, mode)`) ; la citation est ajoutée par `messagerie` à l'envoi.

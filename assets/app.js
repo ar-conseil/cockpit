@@ -2551,7 +2551,7 @@
       el("div", { class: "redaction-champ" }, [el("span", { text: "Cc" }), cc.bloc]),
       el("div", { class: "redaction-champ" }, [el("span", { text: "Cci" }), cci.bloc])]);
     var majInfo = function (t) {
-      info.textContent = t || ((S.invite ? "" : "Signé avec ta signature " + nomBoite(de.value) + ". ") + (mode === "transferer" ? "Le mail d'origine part en entier sous ton texte" + (dOrigine.length ? ", avec ses pièces jointes. " : ". ") : "")
+      info.textContent = t || ((S.invite ? "" : "Signé avec ta signature " + nomBoite(de.value) + ". ") + (mode === "transferer" ? "Le mail d'origine part en entier sous ton texte" + (dOrigine.length ? ", avec ses pièces jointes. " : ". ") : mode === "repondre" || mode === "repondre_tous" ? "Les messages précédents partent sous ton texte. " : "")
         + "Rien ne part avant ton clic sur Envoyer.");
     };
     de.addEventListener("change", function () { majInfo(); });
@@ -2616,7 +2616,8 @@
       }
       fermer();
     };
-    var form = el("form", { class: "redaction-form" + (mode === "transferer" ? " transfert" : ""), onsubmit: function (ev) {
+    var reponse = mode === "repondre" || mode === "repondre_tous";
+    var form = el("form", { class: "redaction-form" + (mode === "transferer" ? " transfert" : reponse ? " transfert reponse" : ""), onsubmit: function (ev) {
       ev.preventDefault();
       if (enCours || envoye) return;
       if (!courriels(a.value + "," + cc.value + "," + cci.value).length) { majInfo("Il manque le destinataire."); a.focus(); return; }
@@ -2640,7 +2641,7 @@
         el("button", { type: "button", class: "btn-texte redaction-voir-cc", text: "Cc / Cci", onclick: function (ev) { lignesCc.hidden = !lignesCc.hidden; ev.currentTarget.blur(); if (!lignesCc.hidden) cc.focus(); } })]),
       lignesCc,
       el("label", { class: "redaction-champ" }, [el("span", { text: "Objet" }), objet]),
-      texte, assistant.zone, mode === "transferer" ? apercuTransfert(d, m) : null, listePieces, info, fichier,
+      texte, assistant.zone, mode === "transferer" || reponse ? apercuTransfert(d, m, mode) : null, listePieces, info, fichier,
       el("footer", { class: "redaction-pied" }, [
         el("button", { type: "button", class: "btn-contour", text: "Joindre un fichier", onclick: function () { fichier.click(); } }),
         assistant.bouton,
@@ -2717,17 +2718,17 @@
     }
     return { zone: zone, bouton: bouton };
   }
-  // Le mail transféré tel qu'il partira, sous le texte : en-tête d'origine puis le message complet
-  function apercuTransfert(d, m) {
-    var quand = d.date ? new Date(d.date) : null;
+  // Le mail transféré, ou celui auquel on répond (avec la conversation qu'il cite), tel qu'il partira sous le texte (comme Evoalys)
+  function apercuTransfert(d, m, mode) {
+    var quand = d.date ? new Date(d.date) : null, reponse = mode !== "transferer";
     var ligne = function (k, v) { return v ? el("div", {}, [el("span", { text: k + " : " }), document.createTextNode(v)]) : null; };
-    return el("section", { class: "redaction-origine", "aria-label": "Message transféré" }, [
+    return el("section", { class: "redaction-origine", "aria-label": reponse ? "Messages précédents" : "Message transféré" }, [
       el("div", { class: "redaction-origine-tete" }, [
-        el("b", { text: "Message transféré" }),
+        el("b", { text: reponse ? "Messages précédents, repris sous ton texte" : "Message transféré" }),
         ligne("De", d.de || (m && m.de)),
         ligne("Date", quand ? fmt(quand, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + " à " + hm(quand) : ""),
-        ligne("Objet", d.objet || (m && m.objet) || ""),
-        ligne("À", d.a || (m && m.a)), ligne("Cc", d.cc)]),
+        reponse ? null : ligne("Objet", d.objet || (m && m.objet) || ""),
+        reponse ? null : ligne("À", d.a || (m && m.a)), reponse ? null : ligne("Cc", d.cc)]),
       d.html ? cadreMail(d, false) : el("div", { class: "lecteur-texte", text: d.texte || "(mail sans texte)" })]);
   }
   LARGE.addEventListener("change", function () { if (S.route === "boite") { fermerLecteurBoite(); rendreLecture(); } });

@@ -886,3 +886,40 @@ span.puce { display: inline-flex; align-items: center; }
   .part-montants { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Radar à 6 axes de l'appli du club, détail par axe, saisons (7 décembre 2026) */
+.r6 { display: grid; gap: 18px; }
+.r6-haut { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.r6-saisons { max-width: 100%; }
+.r6-courbe-cadre { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--encre-3); }
+.r6-courbe { width: 220px; height: 56px; overflow: visible; }
+.r6-ligne { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; filter: drop-shadow(0 0 6px rgba(255, 45, 61, .5)); }
+.r6-pt { fill: var(--fond, #0c0c10); stroke: var(--accent); stroke-width: 2; }
+.r6-pt.choisi { fill: var(--accent); }
+.r6-lib { border: 0; background: transparent; cursor: pointer; padding: 4px 6px; border-radius: 10px; font: inherit; color: inherit; transition: background .15s; }
+.r6-lib:hover { background: rgba(255, 255, 255, .06); }
+.r6-lib.choisi { background: rgba(255, 45, 61, .14); box-shadow: inset 0 0 0 1px rgba(255, 45, 61, .45); }
+.r6-lib.gris { opacity: .4; }
+.r-axe.gris { stroke-dasharray: 3 4; }
+.r-axe.choisi { stroke: rgba(255, 45, 61, .55); stroke-width: 1.5; }
+.r6-centre { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; pointer-events: none; }
+.r6-centre b { font-size: 26px; font-weight: 700; color: #fff; text-shadow: 0 0 18px rgba(255, 45, 61, .8); line-height: 1; }
+.r6-centre span { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--encre-3); }
+.r6-detail { display: grid; gap: 12px; align-content: start; }
+.r6-detail-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.r6-detail-tete h4 { margin: 0; font: 700 22px var(--affiche, var(--sans)); text-transform: uppercase; letter-spacing: .03em; }
+.r6-detail-tete b { font-size: 28px; color: var(--accent); }
+.r6-crits { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.r6-crit { display: grid; grid-template-columns: minmax(0, 1fr) 46px; grid-template-areas: "nom note" "barre note" "brut note"; column-gap: 14px; row-gap: 4px; align-items: center; }
+.r6-crit-nom { grid-area: nom; font-size: 13.5px; color: var(--encre); }
+.r6-barre { grid-area: barre; height: 7px; border-radius: 7px; background: rgba(255, 255, 255, .06); overflow: hidden; }
+.r6-barre > i { display: block; height: 100%; width: var(--w); border-radius: 7px; background: linear-gradient(90deg, var(--accent-2), var(--accent)); animation: remplit .7s cubic-bezier(.2, .8, .2, 1); }
+.r6-crit > b { grid-area: note; justify-self: end; font-size: 18px; color: var(--encre); }
+.r6-crit > small { grid-area: brut; font-size: 12px; color: var(--encre-3); }
+.r6-crit.vide .r6-crit-nom, .r6-crit.vide > b { color: var(--encre-3); }
+.r6-axes { display: flex; flex-wrap: wrap; gap: 6px; }
+.r6-axes .puce { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.r6-aide { margin: 0; font-size: 12px; color: var(--encre-3); line-height: 1.5; }
+.tournois { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+.puce-tournoi { padding: 4px 10px; border-radius: 99px; font-size: 12px; color: var(--encre-2); background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px var(--filet); }
+.frise li em { margin-left: 8px; font-style: normal; font-size: 12px; color: var(--encre-3); }

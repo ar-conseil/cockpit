@@ -167,15 +167,18 @@
     var h = (location.hash || "#/").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
     S.route = h;
     var vue = h[0] || "accueil";
-    document.querySelectorAll("[data-vue]").forEach(function (a) { a.classList.toggle("actif", a.dataset.vue === vue || (vue === "j" && a.dataset.vue === "suivis") || (vue === "l" && a.dataset.vue === "championnats")); });
+    var vueNav = S.club ? (/^(recrutement|suivis|championnats|comparer|j|l)$/.test(vue) ? "recrutement" : vue === "p" ? "partenaires" : vue) : vue;
+    document.querySelectorAll("[data-vue]").forEach(function (a) { a.classList.toggle("actif", a.dataset.vue === vueNav || (vueNav === "j" && a.dataset.vue === "suivis") || (vueNav === "l" && a.dataset.vue === "championnats")); });
     var y = window.scrollY, meme = router.derniere === location.hash;
     // Le contenu est construit au moment de l'affichage : une transition de vue en attente ne remet jamais un ancien état
     var construire = function () {
       h = (location.hash || "#/").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent); S.route = h; vue = h[0] || "accueil";
       if (S.erreur) return vueErreur();
-      if (vue === "suivis") return vueSuivis();
-      if (vue === "championnats") return vueChampionnats();
-      if (vue === "comparer") return vueComparer(h[1], h[2]);
+      if (S.club) { var vc = S.club.vue(h); if (vc) return vc; }
+      if (vue === "recrutement") return avecSousNav(vueAccueil());
+      if (vue === "suivis") return avecSousNav(vueSuivis());
+      if (vue === "championnats") return avecSousNav(vueChampionnats());
+      if (vue === "comparer") return avecSousNav(vueComparer(h[1], h[2]));
       if (vue === "j") return vueFicheSuivi(h[1]);
       if (vue === "l") return vueFicheLigue(h[1]);
       return vueAccueil();
@@ -188,6 +191,16 @@
   function vueErreur() {
     return el("section", { class: "vide-page" }, [el("h2", { text: "Accès au recrutement indisponible" }), el("p", { text: S.erreur }),
       el("button", { type: "button", class: "btn-secondaire", text: "Se déconnecter", onclick: function () { db.auth.signOut(); } })]);
+  }
+  // Espace club : le recrutement a ses propres sous-onglets sous la barre du haut
+  function avecSousNav(contenu) {
+    if (!S.club) return contenu;
+    var v = S.route[0] || "", act = v === "j" ? "suivis" : v === "l" ? "championnats" : v;
+    var nav = el("nav", { class: "sous-onglets", "aria-label": "Recrutement" }, [["#/recrutement", "recrutement", "Vue d'ensemble"], ["#/suivis", "suivis", "Joueurs suivis"], ["#/championnats", "championnats", "Championnats"], ["#/comparer", "comparer", "Comparer"]].map(function (x) {
+      return el("a", { href: x[0], class: x[1] === act ? "actif" : "", text: x[2] });
+    }));
+    if (v === "j" || v === "l") { var c = contenu.querySelector(".fiche-corps"); if (c) c.insertBefore(nav, c.firstChild); return contenu; }
+    return el("div", {}, [nav, contenu]);
   }
   function chargementBloc(t) { return el("div", { class: "chargement" }, [el("span", { class: "rond" }), el("span", { text: t || "Chargement des championnats…" })]); }
 
@@ -786,19 +799,20 @@
   // ---------- Recherche globale (touche /) ----------
   function ouvrirRecherche() {
     var couche = $("couche");
-    var champ = el("input", { type: "search", class: "palette-champ", placeholder: "Chercher un joueur, un club…", "aria-label": "Chercher" });
+    var champ = el("input", { type: "search", class: "palette-champ", placeholder: S.club ? "Chercher un joueur, un partenaire, un club…" : "Chercher un joueur, un club…", "aria-label": "Chercher" });
     var res = el("ul", { class: "palette-res" });
     var proposer = function () {
       var mots = RC.sansAccent(champ.value).split(" ").filter(Boolean);
       var suivis = S.joueurs.filter(function (j) { var t = RC.sansAccent([nomJoueur(j), (j.donnees || {}).equipe].join(" ")); return mots.length && mots.every(function (m) { return t.indexOf(m) >= 0; }); }).slice(0, 5);
       var ligue = (S.ligue || []).filter(function (l) { if (suiviDe(l) && suivis.indexOf(suiviDe(l)) >= 0) return false; var t = RC.sansAccent([l.prenom, l.nom, RC.equipeLnv(l)].join(" ")); return mots.length && mots.every(function (m) { return t.indexOf(m) >= 0; }); })
         .sort(function (x, y) { return ((y.notes || {}).gen || 0) - ((x.notes || {}).gen || 0); }).slice(0, 8);
-      res.replaceChildren.apply(res, suivis.map(function (j) {
+      var club = S.club ? S.club.rechercher(mots, fermer) : [];
+      res.replaceChildren.apply(res, club.concat(suivis.map(function (j) {
         return el("li", {}, [el("a", { href: "#/j/" + j.id, onclick: fermer }, [avatar(photoJ(j), initiales(j.prenom, j.nom), posteJ(j), "petit"), el("span", {}, [el("b", { text: nomJoueur(j) }), el("small", { text: "Suivi · " + statutDe(j).nom })])])]);
       }).concat(ligue.map(function (l) {
         return el("li", {}, [el("a", { href: "#/l/" + encodeURIComponent(l.id), onclick: fermer }, [avatar(l.photo, initiales(l.prenom, l.nom), posteL(l), "petit"),
           el("span", {}, [el("b", { text: RC.nomLnv(l) }), el("small", { text: [(posteL(l) || {}).nom, RC.equipeLnv(l), RC.ligueCourte(l.ligue)].join(" · ") })]), noteAnneau(RC.aJoue(l) ? l.notes.gen : null, true)])]);
-      })));
+      }))));
     };
     champ.addEventListener("input", proposer);
     champ.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { var a = res.querySelector("a"); if (a) { a.click(); location.hash = a.getAttribute("href"); } } });
@@ -814,11 +828,39 @@
     var couche = $("couche");
     function fermer() { couche.classList.remove("ouverte"); setTimeout(function () { couche.replaceChildren(); }, 200); }
     couche.replaceChildren(el("div", { class: "voile", onclick: fermer }), el("div", { class: "menu-compte" }, [
-      el("p", {}, [el("b", { text: nomMembre(S.moi) || "Mon compte" }), el("small", { text: "Recrutement · Harnes Volley-Ball" })]),
+      el("p", {}, [el("b", { text: nomMembre(S.moi) || "Mon compte" }), el("small", { text: S.club ? "Espace club · Harnes Volley-Ball" : "Recrutement · Harnes Volley-Ball" })]),
       el("button", { type: "button", text: "Installer sur l'écran d'accueil", onclick: function () { fermer(); toast(/iPhone|iPad/.test(navigator.userAgent) ? "Dans Safari : Partager, puis « Sur l'écran d'accueil »." : "Dans le menu du navigateur : « Installer l'application »."); } }),
       el("button", { type: "button", text: "Se déconnecter", onclick: function () { fermer(); db.auth.signOut(); } })
     ]));
     requestAnimationFrame(function () { couche.classList.add("ouverte"); });
+  }
+
+  // ---------- Espace club (propriétaire, Yannick, Arnaud) ----------
+  function demarrerClub() {
+    S.club = window.HVBClub({ db: db, el: el, svg: svg, toast: toast, verifier: verifier, S: S, lireJour: lireJour, isoJour: isoJour, quand: quand, sansAccent: RC.sansAccent,
+      lienSur: lienSur, lienTel: lienTel, nomMembre: nomMembre, aller: aller, rafraichir: function () { router.derniere = location.hash; router(); }, enSaisie: enSaisie,
+      tetePage: tetePage, blocSection: blocSection, chargementBloc: chargementBloc, chiffre: chiffre });
+    document.body.classList.add("mode-club");
+    document.title = "Harnes Volley-Ball";
+    var marque = document.querySelector(".marque span"); if (marque) marque.replaceChildren(el("b", { text: "Harnes" }), el("small", { text: "Volley-Ball · espace club" }));
+    var icones = {
+      accueil: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
+      partenaires: '<path d="M3 12.5 7.5 8l3 2 3-3L21 12.5"/><path d="M7.5 8 12 12.5l2.5-2.5M5.5 14l3.5 3.5M9 12.5l4 4M12 11l3.5 3.5"/>',
+      finances: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+      taches: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 5-5"/>',
+      agenda: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+      recrutement: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M17 7v6M14 10h6"/>'
+    };
+    var liens = [["#/", "accueil", "Accueil"], ["#/partenaires", "partenaires", "Partenaires"], ["#/finances", "finances", "Finances"], ["#/taches", "taches", "Tâches"], ["#/agenda", "agenda", "Agenda"], ["#/recrutement", "recrutement", "Recrutement"]];
+    document.querySelector(".onglets").replaceChildren.apply(document.querySelector(".onglets"), liens.map(function (x) { return el("a", { href: x[0], "data-vue": x[1], text: x[2] }); }));
+    document.querySelector(".tabbar").replaceChildren.apply(document.querySelector(".tabbar"), liens.map(function (x) {
+      var ic = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }); ic.innerHTML = icones[x[1]];
+      return el("a", { href: x[0], "data-vue": x[1] }, [ic, el("span", { text: x[1] === "recrutement" ? "Recrut." : x[2] })]);
+    }));
+    $("ouvrir-recherche").setAttribute("aria-label", "Chercher un joueur ou un partenaire");
+    var lib = $("ouvrir-recherche").querySelector("span"); if (lib) lib.textContent = "Chercher";
+    S.club.charger().then(function () { router(); });
+    S.club.ecouter();
   }
 
   // ---------- Démarrage ----------
@@ -827,9 +869,11 @@
     if (ouverte) return; ouverte = true;
     S.moi = session.user.id;
     $("connexion").hidden = true; $("appli").hidden = false;
-    Promise.all([db.rpc("voit_recrutement"), db.from("membres").select("user_id, nom, role")]).then(function (r) {
+    Promise.all([db.rpc("voit_recrutement"), db.from("membres").select("*")]).then(function (r) {
       S.membres = r[1].data || [];
       var m = S.membres.filter(function (x) { return x.user_id === S.moi; })[0];
+      // Propriétaire et membres du projet Harnes (Yannick, Arnaud) : tout l'espace club en plus du recrutement
+      if (m && (m.role === "proprietaire" || (m.activites || []).indexOf(ACTIVITE) >= 0) && window.HVBClub) demarrerClub();
       $("moi").textContent = initiales.apply(null, ((m && m.nom) || "?").split(" "));
       // Avant la mise à jour de la base, la fonction n'existe pas : on essaie quand même de lire les joueurs
       if (r[0].data === false) throw new Error("Ton compte n'a pas accès au recrutement. Demande à Antonin de te l'ouvrir.");

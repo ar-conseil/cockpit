@@ -345,4 +345,10 @@ Droits : `membres.espaces` contient 'recrutement' = invité « recrutement » : 
 choix d'Antonin), rien d'autre ; SQL `voit_recrutement()` (propriétaire, membres de harnes-volley, invités recrutement) sur joueurs,
 capacites_recherche, ligue_*, volley_*, sources_joueurs. Réglages › Partage : case « Application Recrutement seulement » (lien de
 première connexion vers recrutement/?bienvenue=). Un tel invité qui ouvre le cockpit est renvoyé vers recrutement/.
-Cache : changer le ?v= de calcul.js, app.js et style.css dans recrutement/index.html à chaque modification.
+Espace club (7 décembre 2026, `recrutement/club.js`, `window.HVBClub`) : le propriétaire et les membres de harnes-volley
+(Arnaud, Yannick) ont dans la même application, en plus du recrutement, Accueil club, Partenaires (fiche, historique,
+contreparties), Finances (Budget global, Financements publics, Comptabilité), Tâches (colonnes) et Agenda (agenda-ecrire) ;
+classe `mode-club` sur body. Les invités « recrutement » seuls (Roman) n'ont que le recrutement. Aucune nouvelle table :
+les droits existants (`peut_voir`) suffisent. Règles de calcul (estSigne, saisons, financements publics, dépenses,
+renouvellements, relances) recopiées d'app.js : si une règle change dans app.js, la reporter dans club.js.
+Cache : changer le ?v= de calcul.js, club.js, app.js et style.css dans recrutement/index.html à chaque modification.

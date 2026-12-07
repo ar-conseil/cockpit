@@ -5181,7 +5181,7 @@
       el("nav", { class: "panneau-onglets" }, [["fiche", "Fiche"], ["modifier", "Modifier"], ["echanges", "Échanges" + (echanges.length ? " · " + echanges.length : "")]].map(function (o) {
         return el("button", { type: "button", class: onglet === o[0] ? "actif" : "", "aria-pressed": onglet === o[0] ? "true" : "false", text: o[1], onclick: function () { S.ongletJoueur = o[0]; dessiner(); } });
       })),
-      el("div", { class: "panneau-corps" }, onglet === "echanges" ? echangesJoueur(j) : onglet === "modifier" ? [lnvDe(j) ? blocStatsLnv(lnvDe(j)) : null, ficheJoueur(j, a)] : vueJoueur(j, a))
+      el("div", { class: "panneau-corps" }, onglet === "echanges" ? echangesJoueur(j) : onglet === "modifier" ? [lnvDe(j) ? blocStatsLnv(lnvDe(j)) : null, ficheJoueur(j, a)] : [vueJoueur(j, a)])
     ]);
     return el("div", { class: "panneau-part-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), panneau]);
   }

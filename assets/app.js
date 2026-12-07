@@ -1476,7 +1476,7 @@
         if (LARGE.matches && suivant) ouvrirDansBoite(suivant, true); else { fermerLecteurBoite(); rendreLecture(); }
       }
     }
-    rendreBoite();
+    if (sort) rendreBoite(); else majLignes();
     var corps = quoi === "deplacer" ? { action: "deplacer", boite: m.ref.boite, id: m.ref.id, vers: vers, dossier: m.dossier }
       : { action: "ranger", boite: m.ref.boite, id: m.ref.id, quoi: quoi, dossier: m.dossier };
     var dit = { archiver: "Archivé", corbeille: "Mis à la corbeille (récupérable)", reception: "Remis dans la réception", non_lu: "Marqué comme non lu",
@@ -1554,49 +1554,94 @@
       return;
     }
     var envoyes = type === "envoyes" || type === "brouillons";
-    zone.appendChild(el("ol", { class: "boite-mails" }, B.mails.map(function (m) {
-      return el("li", { class: (m.lu ? "" : "non-lu") + (m.important ? " important" : "") + (B.ouvert === m ? " ouvert" : "") }, [
-        el("button", { type: "button", class: "boite-ligne", style: "--c:" + couleurBoite(m.ref.boite), "aria-current": B.ouvert === m ? "true" : null,
-          onpointerenter: function () { clearTimeout(survolMail); survolMail = setTimeout(function () { precharger(m); }, 90); },
-          onpointerleave: function () { clearTimeout(survolMail); },
-          onclick: function () { ouvrirDansBoite(m); } }, [
-          el("span", { class: "boite-point", "aria-label": m.lu ? null : "Non lu" }),
-          el("span", { class: "boite-de" }, [
-            m.brouillon ? el("em", { class: "boite-brouillon", text: "Brouillon" }) : null,
-            el("b", { text: envoyes ? "À : " + (nomSeul(m.a) || "(sans destinataire)") : nomSeul(m.de) || "(expéditeur inconnu)" }),
-            B.boite === "tout" || B.q ? el("span", { class: "boite-nom", text: m.boite }) : null]),
-          el("time", { text: m.date ? dateCourte(m.date) : "" }),
-          el("span", { class: "boite-objet" }, [m.important ? el("span", { class: "boite-suivi", "aria-label": "Suivi", text: "★" }) : null, m.objet || "(sans objet)"]),
-          m.extrait || m.pieces ? el("span", { class: "boite-extrait" }, [m.pieces ? el("span", { class: "boite-pj", text: "Pièce jointe" }) : null, m.extrait || ""]) : null
-        ]),
-        el("div", { class: "boite-actions" }, [
-          el("button", { type: "button", class: "btn-icone-mini", title: m.lu ? "Marquer non lu" : "Marquer lu", "aria-label": m.lu ? "Marquer non lu" : "Marquer lu",
-            text: m.lu ? "○" : "●", onclick: function () { rangerDepuisAppli(m, m.lu ? "non_lu" : "lu"); } }),
-          el("button", { type: "button", class: "btn-icone-mini", title: m.important ? "Retirer le suivi" : "Suivre", "aria-label": m.important ? "Retirer le suivi" : "Suivre",
-            text: m.important ? "★" : "☆", onclick: function () { rangerDepuisAppli(m, m.important ? "sans_drapeau" : "drapeau"); } }),
-          type !== "archive" ? el("button", { type: "button", class: "btn-icone-mini", title: "Archiver", "aria-label": "Archiver", text: "⤓", onclick: function () { rangerDepuisAppli(m, "archiver"); } }) : null,
-          type !== "corbeille" ? el("button", { type: "button", class: "btn-icone-mini", title: "Corbeille", "aria-label": "Mettre à la corbeille", text: "✕", onclick: function () { rangerDepuisAppli(m, "corbeille"); } }) : null
-        ])
-      ]);
-    })));
+    zone.appendChild(el("ol", { class: "boite-mails" }, B.mails.map(function (m) { return ligneMail(m, envoyes, type); })));
     var reste = Object.keys(B.suites).some(function (k) { return B.suites[k]; });
     if (reste) zone.appendChild(el("button", { type: "button", class: "btn-contour boite-plus", text: B.etat === "charge" ? "Chargement…" : "Mails plus anciens",
       disabled: B.etat === "charge", onclick: function () { chargerBoite(true); } }));
   }
 
+  // Une ligne de la liste. Choisir un mail ne redessine plus toute la liste (majLignes) : la ligne cliquée reste la même,
+  // ce qui rend le double-clic possible et la sélection immédiate (7 décembre 2026).
+  function estBrouillon(m) { return !!(m && (m.brouillon || (dossierDuMail(m) || {}).type === "brouillons" || (m.source === "boite" && typeActuel() === "brouillons"))); }
+  function actionsMail(m, type) {
+    return el("div", { class: "boite-actions" }, [
+      el("button", { type: "button", class: "btn-icone-mini", title: m.lu ? "Marquer non lu" : "Marquer lu", "aria-label": m.lu ? "Marquer non lu" : "Marquer lu",
+        text: m.lu ? "○" : "●", onclick: function () { rangerDepuisAppli(m, m.lu ? "non_lu" : "lu"); } }),
+      el("button", { type: "button", class: "btn-icone-mini", title: m.important ? "Retirer le suivi" : "Suivre", "aria-label": m.important ? "Retirer le suivi" : "Suivre",
+        text: m.important ? "★" : "☆", onclick: function () { rangerDepuisAppli(m, m.important ? "sans_drapeau" : "drapeau"); } }),
+      type !== "archive" ? el("button", { type: "button", class: "btn-icone-mini", title: "Archiver", "aria-label": "Archiver", text: "⤓", onclick: function () { rangerDepuisAppli(m, "archiver"); } }) : null,
+      type !== "corbeille" ? el("button", { type: "button", class: "btn-icone-mini", title: "Corbeille", "aria-label": "Mettre à la corbeille", text: "✕", onclick: function () { rangerDepuisAppli(m, "corbeille"); } }) : null
+    ]);
+  }
+  function classeLigne(m) { return (m.lu ? "" : "non-lu") + (m.important ? " important" : "") + (B.ouvert === m ? " ouvert" : ""); }
+  function ligneMail(m, envoyes, type) {
+    var suivi = el("span", { class: "boite-suivi", "aria-label": "Suivi", text: "★" });
+    suivi.hidden = !m.important;
+    var li = el("li", { class: classeLigne(m) }, [
+      el("button", { type: "button", class: "boite-ligne", style: "--c:" + couleurBoite(m.ref.boite), "aria-current": B.ouvert === m ? "true" : null,
+        onpointerenter: function () { clearTimeout(survolMail); survolMail = setTimeout(function () { precharger(m); }, 90); },
+        onpointerleave: function () { clearTimeout(survolMail); },
+        onclick: function () { if (estBrouillon(m)) reprendreBrouillon(m); else ouvrirDansBoite(m); },
+        ondblclick: function () { if (estBrouillon(m)) reprendreBrouillon(m); } }, [
+        el("span", { class: "boite-point", "aria-label": m.lu ? null : "Non lu" }),
+        el("span", { class: "boite-de" }, [
+          m.brouillon ? el("em", { class: "boite-brouillon", text: "Brouillon" }) : null,
+          el("b", { text: envoyes ? "À : " + (nomSeul(m.a) || "(sans destinataire)") : nomSeul(m.de) || "(expéditeur inconnu)" }),
+          B.boite === "tout" || B.q ? el("span", { class: "boite-nom", text: m.boite }) : null]),
+        el("time", { text: m.date ? dateCourte(m.date) : "" }),
+        el("span", { class: "boite-objet" }, [suivi, m.objet || "(sans objet)"]),
+        m.extrait || m.pieces ? el("span", { class: "boite-extrait" }, [m.pieces ? el("span", { class: "boite-pj", text: "Pièce jointe" }) : null, m.extrait || ""]) : null
+      ]),
+      actionsMail(m, type)
+    ]);
+    li._mail = m; li._suivi = suivi; li._lu = m.lu; li._imp = m.important;
+    return li;
+  }
+  // Met à jour les lignes affichées (sélection, lu, suivi) sans les recréer
+  function majLignes() {
+    var zone = document.getElementById("boite-liste"), type = typeActuel();
+    if (!zone) return;
+    var lis = zone.querySelectorAll(".boite-mails > li");
+    if (lis.length !== B.mails.length) { rendreBoite(); return; }
+    var compte = document.getElementById("boite-compte"), nonLus = B.mails.filter(function (m) { return !m.lu; }).length;
+    if (compte) compte.textContent = B.mails.length ? B.mails.length + (B.mails.length > 1 ? " mails" : " mail") + (nonLus && type !== "envoyes" ? " · " + nonLus + " non lu" + (nonLus > 1 ? "s" : "") : "") : "";
+    Array.prototype.forEach.call(lis, function (li) {
+      var m = li._mail; if (!m) return;
+      var c = classeLigne(m);
+      if (li.className !== c) li.className = c;
+      var b = li.firstChild;
+      if (B.ouvert === m) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+      if (m.lu) b.firstChild.removeAttribute("aria-label"); else b.firstChild.setAttribute("aria-label", "Non lu");
+      li._suivi.hidden = !m.important;
+      if (li._lu !== m.lu || li._imp !== m.important) { li._lu = m.lu; li._imp = m.important; li.replaceChild(actionsMail(m, type), li.lastChild); }
+    });
+  }
+  // Un brouillon s'ouvre directement dans la fenêtre d'écriture (clic ou double-clic), comme dans Gmail, Outlook et Evoalys
+  var brouillonEnCours = null;
+  function reprendreBrouillon(m) {
+    if (brouillonEnCours === m || (redaction && redaction.open)) return;
+    brouillonEnCours = m;
+    B.ouvert = m; majLignes();
+    if (LARGE.matches) rendreLecture();
+    var ouvrir = function (d) { brouillonEnCours = null; if (redaction && redaction.open) return; ecrireMail({ mode: "brouillon", m: m, d: d }); };
+    var deja = B.cache[m.ref.boite + "|" + m.ref.id];
+    if (deja) { ouvrir(deja); return; }
+    signaler("Ouverture du brouillon…");
+    lecture(m).then(ouvrir).catch(function (e) { brouillonEnCours = null; signaler("Brouillon illisible : " + e.message); });
+  }
   // Lecture : volet à droite sur grand écran, feuille plein écran sinon
   var lecteurBoite = null;
   function fermerLecteurBoite() { if (lecteurBoite && lecteurBoite.open) lecteurBoite.close(); }
   function ouvrirDansBoite(m, discret) {
     B.ouvert = m;
-    rendreBoite();
+    majLignes();
     if (m.lu === false && !discret) rangerDepuisAppli(m, "lu");   // affiché tout seul (premier mail, suivant après rangement) : reste non lu
     if (LARGE.matches) { rendreLecture(); return; }
     if (discret) return;
     if (!lecteurBoite) {
       lecteurBoite = el("dialog", { class: "lecteur lecteur-mail", "aria-label": "Mail" });
       lecteurBoite.addEventListener("click", function (ev) { if (ev.target === lecteurBoite) lecteurBoite.close(); });
-      lecteurBoite.addEventListener("close", function () { B.ouvert = null; rendreBoite(); });
+      lecteurBoite.addEventListener("close", function () { B.ouvert = null; majLignes(); });
       document.body.appendChild(lecteurBoite);
     }
     var i = B.mails.indexOf(m);

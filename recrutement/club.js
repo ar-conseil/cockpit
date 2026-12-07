@@ -168,7 +168,7 @@
     }
     function charger() {
       var depuis = new Date(Date.now() - 14 * JOUR).toISOString();
-      var debutAg = V.agendaDebut || aujourdhui();
+      var debutAg = debutCharge();
       return Promise.all([
         db.from("activites").select("id, nom, couleur, etapes, reglages").eq("id", ACT).maybeSingle(),
         db.from("clients").select("*").eq("activite_id", ACT).order("nom"),
@@ -190,6 +190,7 @@
       ch.subscribe();
       document.addEventListener("visibilitychange", function () { if (!document.hidden && Date.now() - (ecouter.vu || 0) > 60000) { ecouter.vu = Date.now(); relire(); } });
     }
+    function debutCharge() { var r = V.agendaDebut || aujourdhui(), p = periode(vueAg(), r); return p[0] < r ? p[0] : r; }
     function aujourdhui() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
     function attendre(titre) {
       if (!D.pret) return el("div", {}, [api.tetePage("Harnes Volley-Ball", titre), api.chargementBloc("Chargement du club…")]);
@@ -906,29 +907,163 @@
         el("span", { class: "rdv-jour" }, [el("b", { text: String(d.getDate()) }), el("small", { text: d.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "") })]),
         el("span", { class: "rdv-txt" }, [el("b", { text: e.titre || "Sans titre" }), el("small", { text: api.quand(d) + " · " + plageRdv(e) + (e.lieu ? " · " + e.lieu : "") })])])]);
     }
+    // Vues : jour, semaine, mois (grilles) et liste (planning sur 4 semaines)
+    var AG_H = 52, AG_DEB = 7, AG_FIN = 23;
+    var VUES_AG = [["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"], ["planning", "Liste"]];
+    function lireLocal(k, def) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+    function ecrireLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* rien */ } }
+    function vueAg() {
+      var v = V.vueAg || lireLocal("hvb.vue-agenda", null);
+      if (!VUES_AG.some(function (x) { return x[0] === v; })) v = window.matchMedia("(max-width: 760px)").matches ? "jour" : "semaine";
+      return v;
+    }
+    function masques() { if (!V.agMasques) V.agMasques = lireLocal("hvb.agendas-masques", []); return V.agMasques; }
+    function ajoutJours(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+    function lundi(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; }
+    function periode(vue, ref) {
+      if (vue === "jour") return [ref, ajoutJours(ref, 1)];
+      if (vue === "semaine") { var l = lundi(ref); return [l, ajoutJours(l, 7)]; }
+      if (vue === "mois") { var m = lundi(new Date(ref.getFullYear(), ref.getMonth(), 1)); return [m, ajoutJours(m, 42)]; }
+      return [ref, ajoutJours(ref, 28)];
+    }
+    function decaler(vue, ref, s) {
+      if (vue === "jour") return ajoutJours(ref, s);
+      if (vue === "semaine") return ajoutJours(ref, 7 * s);
+      if (vue === "mois") return new Date(ref.getFullYear(), ref.getMonth() + s, 1);
+      return ajoutJours(ref, 28 * s);
+    }
+    function titrePeriode(vue, ref, p) {
+      if (vue === "jour") return ref.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+      if (vue === "mois") return ref.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+      var f = ajoutJours(p[1], -1), meme = p[0].getMonth() === f.getMonth();
+      return p[0].toLocaleDateString("fr-FR", meme ? { day: "numeric" } : { day: "numeric", month: "long" }) + " – " + f.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    }
+    function estJournee(e) { return !!e.journee || (new Date(e.fin) - new Date(e.debut)) >= 20 * 3600e3; }
+    function visibles(a, b) {
+      var m = masques();
+      return D.evenements.filter(function (e) { return m.indexOf(e.agenda_id) < 0 && new Date(e.fin) > a && new Date(e.debut) < b; })
+        .sort(function (x, y) { return (estJournee(y) - estJournee(x)) || (new Date(x.debut) - new Date(y.debut)); });
+    }
+    function allerJour(d) { V.agendaDebut = d; V.vueAg = "jour"; api.rafraichir(); }
+    function peutCreer() { return agendasEcriture().length > 0; }
+    function hhmm(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+
     function vueAgenda() {
       var w = attendre("Agenda"); if (w) return w;
-      var debut = V.agendaDebut || aujourdhui(), fin = new Date(debut.getTime() + 28 * JOUR);
-      if (!D.plage || debut < D.plage[0] || fin > D.plage[1]) { chargerEvenements(debut).then(api.rafraichir); return el("div", {}, [api.tetePage("Harnes Volley-Ball", "Agenda"), api.chargementBloc("Lecture des agendas…")]); }
-      var evs = D.evenements.filter(function (e) { return new Date(e.fin) > debut && new Date(e.debut) < fin; });
+      var vue = vueAg(), ref = V.agendaDebut || aujourdhui(), p = periode(vue, ref);
+      if (!D.plage || p[0] < D.plage[0] || p[1] > D.plage[1]) { chargerEvenements(p[0]).then(api.rafraichir); return el("div", {}, [api.tetePage("Harnes Volley-Ball", "Agenda"), api.chargementBloc("Lecture des agendas…")]); }
+      var nouveau = peutCreer() ? el("button", { type: "button", class: "btn-principal", text: "+ Nouveau rendez-vous", onclick: function () { ouvrirRdv(null); } }) : null;
+      var tete = el("header", { class: "page-tete" }, [el("div", {}, [el("p", { class: "surtitre", text: "Harnes Volley-Ball" }), el("h1", { text: "Agenda" }),
+        el("p", { class: "page-texte", text: "L'agenda commun du club : les agendas du club et ceux qu'Antonin, Arnaud et Yannick partagent depuis « Mes comptes » du cockpit." })]), nouveau]);
+      var aller = function (d) { V.agendaDebut = d; api.rafraichir(); };
+      var nav = el("div", { class: "agenda-nav" }, [
+        el("div", { class: "agenda-fleches" }, [
+          el("button", { type: "button", class: "btn-secondaire petit", text: "←", "aria-label": "Avant", onclick: function () { aller(decaler(vue, ref, -1)); } }),
+          el("button", { type: "button", class: "btn-secondaire petit", text: "Aujourd'hui", onclick: function () { aller(null); } }),
+          el("button", { type: "button", class: "btn-secondaire petit", text: "→", "aria-label": "Après", onclick: function () { aller(decaler(vue, ref, 1)); } })]),
+        el("h2", { class: "agenda-plage", text: titrePeriode(vue, ref, p) }),
+        el("div", { class: "vue-bascule", role: "tablist" }, VUES_AG.map(function (x) {
+          return el("button", { type: "button", role: "tab", class: x[0] === vue ? "actif" : "", "aria-selected": x[0] === vue ? "true" : "false", text: x[1], onclick: function () { V.vueAg = x[0]; ecrireLocal("hvb.vue-agenda", x[0]); api.rafraichir(); } });
+        }))]);
+      var corps;
+      if (vue === "jour") corps = grilleHeures([ref]);
+      else if (vue === "semaine") corps = grilleHeures([0, 1, 2, 3, 4, 5, 6].map(function (i) { return ajoutJours(p[0], i); }));
+      else if (vue === "mois") corps = grilleMois(ref, p);
+      else corps = listeAgenda(p);
       var parJour = {};
-      evs.forEach(function (e) {
-        var d = new Date(e.debut); if (d < debut) d = new Date(debut);
+      visibles(p[0], p[1]).forEach(function (e) { parJour[api.isoJour(new Date(e.debut))] = 1; });
+      return el("div", { class: "agenda vue-" + vue }, [tete, nav, el("div", { class: "agenda-grille" }, [el("aside", {}, [miniCalendrier(ref, parJour, vue), legendeAgendas()]), corps])]);
+    }
+
+    // ---------- Jour et semaine : grille horaire ----------
+    function disposer(liste) {
+      liste.sort(function (a, b) { return a.s - b.s || b.f - a.f; });
+      var grappe = [], fin = -1;
+      var clore = function () { var cols = []; grappe.forEach(function (x) { var c = 0; while (cols[c] > x.s) c++; cols[c] = x.f; x.c = c; }); grappe.forEach(function (x) { x.n = cols.length; }); grappe = []; };
+      liste.forEach(function (x) { if (x.s >= fin) { clore(); fin = x.f; } else fin = Math.max(fin, x.f); grappe.push(x); });
+      clore();
+      return liste;
+    }
+    function grilleHeures(jours) {
+      var auj = api.isoJour(aujourdhui()), n = jours.length, maintenant = new Date();
+      var style = "--n:" + n + ";--hh:" + AG_H + "px";
+      var tete = el("div", { class: "ag-tete", style: style }, [el("span")].concat(jours.map(function (d) {
+        return el("button", { type: "button", class: "ag-tete-jour" + (api.isoJour(d) === auj ? " auj" : ""), onclick: function () { allerJour(d); } }, [
+          el("small", { text: d.toLocaleDateString("fr-FR", { weekday: n > 1 ? "short" : "long" }).replace(".", "") }), el("b", { text: String(d.getDate()) })]);
+      })));
+      var journees = jours.map(function (d) { return visibles(d, ajoutJours(d, 1)).filter(estJournee); });
+      var ligneJournee = journees.some(function (l) { return l.length; }) ? el("div", { class: "ag-journee", style: style }, [el("span", { class: "ag-h", text: "Journée" })].concat(journees.map(function (l) {
+        return el("div", {}, l.map(function (e) { return el("button", { type: "button", class: "ag-puce", style: "--k:" + couleurAgenda(e.agenda_id), title: e.titre || "", text: e.titre || "Sans titre", onclick: function () { ouvrirRdv(e); } }); }));
+      }))) : null;
+      var heures = [];
+      for (var h = AG_DEB; h < AG_FIN; h++) heures.push(el("span", { text: String(h).padStart(2, "0") + " h" }));
+      var cols = jours.map(function (d) {
+        var k = api.isoJour(d), d1 = ajoutJours(d, 1), min0 = AG_DEB * 60, min1 = AG_FIN * 60;
+        var liste = visibles(d, d1).filter(function (e) { return !estJournee(e); }).map(function (e) {
+          var a = new Date(e.debut), b = new Date(e.fin);
+          var s = a < d ? 0 : a.getHours() * 60 + a.getMinutes(), f = b >= d1 ? 1440 : b.getHours() * 60 + b.getMinutes();
+          s = Math.min(Math.max(s, min0), min1 - 20); f = Math.max(Math.min(f, min1), s + 20);
+          return { e: e, s: s, f: f };
+        });
+        var col = el("div", { class: "ag-col" + (k === auj ? " auj" : "") + (d.getDay() % 6 === 0 ? " we" : ""), title: peutCreer() ? "Cliquer pour ajouter un rendez-vous" : "" });
+        disposer(liste).forEach(function (x) {
+          var e = x.e, haut = (x.f - x.s) / 60 * AG_H - 3, enCours = new Date(e.debut) <= maintenant && new Date(e.fin) > maintenant;
+          col.appendChild(el("button", { type: "button", class: "ag-rdv" + (haut < 42 ? " court" : haut < 75 ? " bref" : "") + (enCours ? " en-cours" : "") + (new Date(e.fin) < maintenant ? " passe" : ""),
+            style: "top:" + ((x.s - min0) / 60 * AG_H + 1) + "px;height:" + haut + "px;left:calc(" + x.c + " * 100% / " + x.n + " + 2px);width:calc(100% / " + x.n + " - 5px);--k:" + couleurAgenda(e.agenda_id),
+            title: (e.titre || "") + " · " + plageRdv(e) + (e.lieu ? " · " + e.lieu : ""),
+            onclick: function (ev) { ev.stopPropagation(); ouvrirRdv(e); } }, [
+            el("b", { text: e.titre || "Sans titre" }), el("small", { text: heure(new Date(e.debut)) + (e.lieu && haut >= 60 ? " · " + e.lieu : "") })]));
+        });
+        if (k === auj) {
+          var m = maintenant.getHours() * 60 + maintenant.getMinutes();
+          if (m >= min0 && m <= min1) col.appendChild(el("i", { class: "ag-maintenant", style: "top:" + ((m - min0) / 60 * AG_H) + "px" }));
+        }
+        col.addEventListener("click", function (ev) {
+          if (ev.target !== col || !peutCreer()) return;
+          var r = col.getBoundingClientRect(), mn = Math.floor(((ev.clientY - r.top) / AG_H * 60) / 30) * 30 + min0;
+          var q = new Date(d); q.setHours(0, mn, 0, 0); ouvrirRdv(null, q);
+        });
+        return col;
+      });
+      var corps = el("div", { class: "ag-corps", style: style }, [el("div", { class: "ag-heures" }, heures)].concat(cols));
+      return el("div", { class: "ag-grille bloc" + (n === 1 ? " un-jour" : "") }, [tete, ligneJournee, corps]);
+    }
+
+    // ---------- Mois ----------
+    function grilleMois(ref, p) {
+      var auj = api.isoJour(aujourdhui()), mois = ref.getMonth(), cases = [];
+      for (var i = 0; i < 42; i++) (function (d) {
+        var k = api.isoJour(d), liste = visibles(d, ajoutJours(d, 1)), max = 3;
+        var c = el("div", { class: "ag-mois-case" + (d.getMonth() !== mois ? " hors" : "") + (k === auj ? " auj" : "") + (d.getDay() % 6 === 0 ? " we" : "") }, [
+          el("button", { type: "button", class: "ag-mois-num", text: String(d.getDate()), "aria-label": d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }), onclick: function () { allerJour(d); } })]
+          .concat(liste.slice(0, max).map(function (e) {
+            var j = estJournee(e);
+            return el("button", { type: "button", class: "ag-mois-rdv" + (j ? " plein" : ""), style: "--k:" + couleurAgenda(e.agenda_id), title: (e.titre || "") + " · " + plageRdv(e),
+              onclick: function (ev) { ev.stopPropagation(); ouvrirRdv(e); } }, [j ? null : el("span", { class: "mono", text: hhmm(new Date(e.debut)) }), el("b", { text: e.titre || "Sans titre" })]);
+          }))
+          .concat(liste.length > max ? [el("button", { type: "button", class: "ag-mois-plus", text: "+ " + (liste.length - max) + " autre" + (liste.length - max > 1 ? "s" : ""), onclick: function (ev) { ev.stopPropagation(); allerJour(d); } })] : []));
+        c.addEventListener("click", function (ev) {
+          if (ev.target !== c) return;
+          if (window.matchMedia("(max-width: 560px)").matches || !peutCreer()) { allerJour(d); return; }
+          var q = new Date(d); q.setHours(9, 0, 0, 0); ouvrirRdv(null, q);
+        });
+        cases.push(c);
+      })(ajoutJours(p[0], i));
+      return el("div", { class: "ag-mois bloc" }, [el("div", { class: "ag-mois-tete" }, ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map(function (x) { return el("span", { text: x }); })),
+        el("div", { class: "ag-mois-grille" }, cases)]);
+    }
+
+    // ---------- Liste (4 semaines) ----------
+    function listeAgenda(p) {
+      var parJour = {}, auj = api.isoJour(aujourdhui());
+      visibles(p[0], p[1]).forEach(function (e) {
+        var d = new Date(e.debut); if (d < p[0]) d = new Date(p[0]);
         var k = api.isoJour(d); (parJour[k] = parJour[k] || []).push(e);
       });
-      var jours = [], auj = api.isoJour(aujourdhui());
-      for (var i = 0; i < 28; i++) { var x = new Date(debut.getTime() + i * JOUR + 3 * 3600e3); var k = api.isoJour(x); if (parJour[k] || k === auj) jours.push(k); }
-      var nouveau = agendasEcriture().length ? el("button", { type: "button", class: "btn-principal", text: "+ Nouveau rendez-vous", onclick: function () { ouvrirRdv(null); } }) : null;
-      var tete = el("header", { class: "page-tete" }, [el("div", {}, [el("p", { class: "surtitre", text: "Harnes Volley-Ball" }), el("h1", { text: "Agenda" }),
-        el("p", { class: "page-texte", text: "Les rendez-vous des agendas du club et ceux que chacun partage depuis « Mes comptes » du cockpit." })]), nouveau]);
-      var nav = el("div", { class: "agenda-nav" }, [
-        el("button", { type: "button", class: "btn-secondaire petit", text: "←", "aria-label": "4 semaines plus tôt", onclick: function () { V.agendaDebut = new Date(debut.getTime() - 28 * JOUR); api.rafraichir(); } }),
-        el("button", { type: "button", class: "btn-secondaire petit", text: "Aujourd'hui", onclick: function () { V.agendaDebut = null; api.rafraichir(); } }),
-        el("button", { type: "button", class: "btn-secondaire petit", text: "→", "aria-label": "4 semaines plus tard", onclick: function () { V.agendaDebut = new Date(debut.getTime() + 28 * JOUR); api.rafraichir(); } }),
-        el("span", { class: "agenda-plage", text: debut.toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) + " – " + new Date(fin.getTime() - JOUR).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) })]);
-      var cal = miniCalendrier(debut, parJour);
-      var planning = el("div", { class: "planning" }, jours.map(function (k) {
-        var d = api.lireJour(k), liste = (parJour[k] || []).sort(function (a, b) { return (b.journee - a.journee) || (new Date(a.debut) - new Date(b.debut)); });
+      var jours = [];
+      for (var i = 0; i < 28; i++) { var k = api.isoJour(ajoutJours(p[0], i)); if (parJour[k] || k === auj) jours.push(k); }
+      return el("div", { class: "planning" }, jours.map(function (k) {
+        var d = api.lireJour(k), liste = parJour[k] || [];
         return el("section", { class: "plan-jour" + (k === auj ? " auj" : ""), id: "j-" + k }, [
           el("header", {}, [el("b", { class: "plan-num", text: String(d.getDate()) }), el("span", {}, [el("span", { text: d.toLocaleDateString("fr-FR", { weekday: "long" }) }), el("small", { text: d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) })]),
             k === auj ? el("em", { text: "Aujourd'hui" }) : null]),
@@ -940,28 +1075,35 @@
               v && (enCours || (new Date(e.debut) - Date.now() < 30 * 60000 && new Date(e.debut) > Date.now())) ? el("a", { class: "btn-principal petit", href: v, target: "_blank", rel: "noopener noreferrer", text: "Rejoindre" }) : null]);
           }) : [el("li", { class: "muet plan-vide", text: "Rien de prévu." })])]);
       }));
-      return el("div", { class: "agenda" }, [tete, nav, el("div", { class: "agenda-grille" }, [el("aside", {}, [cal, legendeAgendas()]), planning])]);
     }
-    function miniCalendrier(debut, parJour) {
-      var m = new Date(debut.getFullYear(), debut.getMonth(), 1), dep = (m.getDay() + 6) % 7, nb = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(), auj = api.isoJour(aujourdhui());
-      var cases = [];
+    function miniCalendrier(ref, parJour, vue) {
+      var m = new Date(ref.getFullYear(), ref.getMonth(), 1), dep = (m.getDay() + 6) % 7, nb = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(), auj = api.isoJour(aujourdhui());
+      var choisi = api.isoJour(ref), cases = [];
       for (var i = 0; i < dep; i++) cases.push(el("span"));
       for (var j = 1; j <= nb; j++) (function (j) {
-        var k = api.isoJour(new Date(m.getFullYear(), m.getMonth(), j));
-        cases.push(el("button", { type: "button", class: (k === auj ? "auj " : "") + (parJour[k] ? "plein" : ""), text: String(j), onclick: function () {
-          var c = document.getElementById("j-" + k);
-          if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); else { V.agendaDebut = api.lireJour(k); api.rafraichir(); }
+        var d = new Date(m.getFullYear(), m.getMonth(), j), k = api.isoJour(d);
+        cases.push(el("button", { type: "button", class: (k === auj ? "auj " : "") + (k === choisi && vue !== "mois" ? "choisi " : "") + (parJour[k] ? "plein" : ""), text: String(j), onclick: function () {
+          if (vue === "planning") { var c = document.getElementById("j-" + k); if (c) { c.scrollIntoView({ behavior: "smooth", block: "start" }); return; } }
+          if (vue === "mois") allerJour(d); else { V.agendaDebut = d; api.rafraichir(); }
         } }));
       })(j);
-      return el("div", { class: "mini-cal bloc" }, [el("p", { class: "mini-cal-mois", text: m.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) }),
+      var nav = function (s) { return el("button", { type: "button", class: "mini-cal-fl", text: s < 0 ? "‹" : "›", "aria-label": s < 0 ? "Mois précédent" : "Mois suivant", onclick: function () { V.agendaDebut = new Date(ref.getFullYear(), ref.getMonth() + s, 1); api.rafraichir(); } }); };
+      return el("div", { class: "mini-cal bloc" }, [el("div", { class: "mini-cal-tete" }, [el("p", { class: "mini-cal-mois", text: m.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) }), nav(-1), nav(1)]),
         el("div", { class: "mini-cal-jours" }, ["L", "M", "M", "J", "V", "S", "D"].map(function (x) { return el("span", { text: x }); }).concat(cases))]);
     }
     function legendeAgendas() {
-      return D.agendas.length ? el("ul", { class: "legende-agendas bloc" }, D.agendas.map(function (g) {
-        return el("li", { style: "--k:" + couleurAgenda(g.id) }, [el("i"), el("span", { text: g.nom }), g.membre_id ? el("small", { text: prenom(g.membre_id) || "" }) : null]);
-      })) : null;
+      if (!D.agendas.length) return null;
+      var proprio = (equipe().filter(function (m) { return m.role === "proprietaire"; })[0] || {}).user_id, m = masques();
+      return el("div", { class: "legende-agendas bloc" }, [el("p", { class: "legende-titre", text: "Agendas affichés" }), el("ul", {}, D.agendas.map(function (g) {
+        var box = el("input", { type: "checkbox", checked: m.indexOf(g.id) < 0 ? true : null });
+        box.addEventListener("change", function () {
+          var l = masques().filter(function (x) { return x !== g.id; }); if (!box.checked) l.push(g.id);
+          V.agMasques = l; ecrireLocal("hvb.agendas-masques", l); api.rafraichir();
+        });
+        return el("li", { style: "--k:" + couleurAgenda(g.id) }, [el("label", {}, [box, el("i"), el("span", { text: g.nom }), el("small", { text: prenom(g.membre_id || proprio) || "" })])]);
+      }))]);
     }
-    function ouvrirRdv(e) {
+    function ouvrirRdv(e, quand) {
       var mod = !e || ecrivable(e);
       if (e && !mod) {
         var g = agendaDe(e), v = lienVisio(e);
@@ -973,8 +1115,7 @@
           el("p", { class: "edit-aide", text: "Cet agenda est en lecture seule ici : on le modifie là où il a été créé." })]);
         return;
       }
-      var d0 = e ? new Date(e.debut) : new Date(Math.ceil(Date.now() / 1800000) * 1800000), d1 = e ? new Date(e.fin) : new Date(d0.getTime() + 3600000);
-      var hhmm = function (d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+      var d0 = e ? new Date(e.debut) : (quand ? new Date(quand) : new Date(Math.ceil(Date.now() / 1800000) * 1800000)), d1 = e ? new Date(e.fin) : new Date(d0.getTime() + 3600000);
       var f = { titre: saisie(e ? e.titre : "", "Ex. Rendez-vous Crédit Agricole"), jour: saisie(api.isoJour(d0), "", "date"), debut: saisie(hhmm(d0), "", "time"), fin: saisie(hhmm(d1), "", "time"),
         journee: el("input", { type: "checkbox", checked: e && e.journee ? true : null }), lieu: saisie(e ? e.lieu : "", "Adresse, salle ou lien de visio"),
         agenda: choix(agendasEcriture().map(function (g) { return [g.id, g.nom + (g.membre_id ? " (" + (prenom(g.membre_id) || "") + ")" : "")]; }), e ? e.agenda_id : (agendasEcriture()[0] || {}).id, null) };
@@ -1009,7 +1150,7 @@
         else D.evenements.push({ id: "temp-" + Date.now(), agenda_id: corps.agenda_id, titre: titre, debut: corps.debut, fin: corps.fin, journee: corps.journee, lieu: corps.lieu, modifiable: true });
         D.evenements.sort(function (a, b) { return new Date(a.debut) - new Date(b.debut); });
         fermer(); api.rafraichir();
-        agendaEcrire(corps).then(function () { toast(e ? "Rendez-vous modifié" : "Rendez-vous ajouté"); return chargerEvenements(V.agendaDebut || aujourdhui()); }).then(api.rafraichir);
+        agendaEcrire(corps).then(function () { toast(e ? "Rendez-vous modifié" : "Rendez-vous ajouté"); return chargerEvenements(debutCharge()); }).then(api.rafraichir);
       });
     }
     function agendaEcrire(corps) {
@@ -1017,7 +1158,7 @@
         if (r.error && r.error.context && typeof r.error.context.json === "function") return r.error.context.json().then(function (j) { throw new Error(j.erreur || r.error.message); });
         if (r.error) throw r.error; if (r.data && r.data.erreur) throw new Error(r.data.erreur);
         return r.data;
-      }).catch(function (err) { toast("Agenda non modifié : " + err.message); return chargerEvenements(V.agendaDebut || aujourdhui()).then(api.rafraichir).then(function () { throw err; }); });
+      }).catch(function (err) { toast("Agenda non modifié : " + err.message); return chargerEvenements(debutCharge()).then(api.rafraichir).then(function () { throw err; }); });
     }
 
     // ---------- Recherche (palette) ----------

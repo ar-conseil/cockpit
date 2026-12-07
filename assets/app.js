@@ -4456,7 +4456,7 @@
           photo_id: (/TeamPlayer_\d+_(\d+)/.exec(x.photo || "") || [])[1] || null, nationalite: x.nationalite, stats: x.stats || {},
           notes: x.notes || {}, maj_le: x.maj_le, ligue: x.ligue, club: x.club, detail: x.detail || null };
       }));
-      profilerBaseLnv(baseLnv.joueurs);
+      profilerBaseLnv(baseLnv.joueurs); baseLnv.parNom = null;
       baseLnv.lu = Date.now(); baseLnv.erreur = null;
       chargerRecherche();
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
@@ -4515,7 +4515,7 @@
       baseLnv.joueurs = dedoublonner(r[0].data || []); baseLnv.lu = Date.now(); baseLnv.erreur = null;
       baseLnv.sourceEquipe = {};
       baseLnv.joueurs.forEach(function (l) { var src = sourcePhoto(l.photo); if (src) baseLnv.sourceEquipe[l.equipe] = src; });
-      profilerBaseLnv(baseLnv.joueurs);
+      profilerBaseLnv(baseLnv.joueurs); baseLnv.parNom = null;
       if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }, function () { baseLnv.enCours = false; baseLnv.erreur = "La base de l'appli du club ne répond pas."; });
   }
@@ -5415,7 +5415,14 @@
       if (r.error) { monde.manque = /does not exist|schema cache|relation/i.test(r.error.message || ""); monde.erreur = monde.manque ? null : r.error.message; }
       else { monde.liste = r.data || []; monde.total = r.count || 0; monde.erreur = null; }
       if (cle !== cleMonde()) { monde.cle = ""; chargerMonde(); return; }
-      if (S.rubrique === "recrutement" && !enSaisie()) dessiner();
+      // Résultats arrivés pendant qu'on tape dans la recherche : on redessine quand même et on rend le curseur au champ
+      // (avant, la liste ne changeait jamais tant que le champ avait le curseur).
+      var actif = document.activeElement, dansRecherche = !!(actif && actif.closest && actif.closest(".mo-barre"));
+      if (S.rubrique === "recrutement" && (!enSaisie() || (dansRecherche && !app.querySelector("form.fiche[data-modifiee]")))) {
+        var pos = dansRecherche && actif.tagName === "INPUT" ? actif.selectionStart : null;
+        dessiner();
+        if (pos != null) { var r2 = app.querySelector(".mo-barre .rc-recherche"); if (r2) { r2.focus(); r2.setSelectionRange(pos, pos); } }
+      }
     });
   }
   function chargerFicheMonde(id) {
@@ -5447,6 +5454,19 @@
   }
   function agePersonne(p) { return p.naissance ? ageJoueur({ donnees: { naissance: p.naissance } }) : p.annee ? new Date().getFullYear() - p.annee : null; }
 
+  // Joueur de la base mondiale retrouvé dans les championnats de l'appli du club (même prénom et nom, même année si connue) :
+  // c'est là que sont ses notes et capacités.
+  function lnvDePersonne(p) {
+    if (!baseLnv.joueurs || !p.nom) return null;
+    if (!baseLnv.parNom) {
+      baseLnv.parNom = {};
+      baseLnv.joueurs.forEach(function (l) { var k = sansAccent((l.prenom || "") + " " + (l.nom || "")); (baseLnv.parNom[k] = baseLnv.parNom[k] || []).push(l); });
+    }
+    var t = baseLnv.parNom[sansAccent((p.prenom || "") + " " + p.nom)] || [];
+    if (p.annee) t = t.filter(function (l) { return !l.annee || Math.abs(l.annee - p.annee) <= 1; });
+    return t.length === 1 ? t[0] : null;
+  }
+  function noteLnv(l) { var lv = notesAvecSuivi(l, null); return lv && lv.notes && lv.notes.gen ? lv.notes.gen : null; }
   function vueMonde(a, suivis) {
     chargerSourcesMonde(false); chargerMonde();
     if (monde.manque) return el("div", { class: "lnv-vide" }, [el("p", { text: "La base mondiale n'est pas encore installée (mise à jour de la base à appliquer)." })]);
@@ -5483,8 +5503,10 @@
         .select().single().then(verifier).then(function (res) { S.mondeOuvert = null; S.joueurs.push(res.data); S.joueurOuvert = res.data.id; S.ongletJoueur = "fiche"; dessiner(); signaler("Ajouté à tes joueurs suivis"); });
     };
     var liste = monde.liste;
+    chargerBaseLnv(false);
     var lignes = (liste || []).map(function (p) {
       var po = POSTES.filter(function (x) { return x.id === p.poste; })[0], deja = suiviDe[p.id], age = agePersonne(p);
+      var lc = lnvDePersonne(p), notec = lc ? noteLnv(lc) : null;
       var ouvrir = function () { S.mondeOuvert = p.id; dessiner(); };
       return el("li", { class: "lnv-ligne mo-ligne", tabindex: "0", title: "Voir la fiche de " + [p.prenom, p.nom].filter(Boolean).join(" "),
         onclick: function (ev) { if (ev.target.closest("button, a")) return; ouvrir(); }, onkeydown: function (ev) { if (ev.key === "Enter" && ev.target === ev.currentTarget) ouvrir(); } }, [
@@ -5495,6 +5517,8 @@
         el("span", { class: "rc-col-poste" }, [po ? el("span", { class: "rc-poste", style: "--p:" + po.c, text: po.nom }) : el("span", { class: "rc-poste vide", text: "Poste inconnu" })]),
         el("span", { class: "lnv-n mo-club", text: p.club || "Club actuel inconnu" }),
         el("span", { class: "lnv-n", title: "Taille" }, [el("em", { text: "T " }), p.taille ? p.taille + " cm" : "—"]),
+        lc ? el("button", { type: "button", class: "lnv-note mo-note", title: "Note générale (50 à 95) dans son championnat : ouvrir la fiche complète (radar, capacités)", text: notec ? String(notec) : "—",
+          onclick: function () { S.lnvOuvert = cleLnv(lc); dessiner(); } }) : el("span", { class: "lnv-note mo-note vide", title: "Pas dans les championnats lus : pas encore de note", text: "—" }),
         el("span", { class: "lnv-actions" }, [lienVB([p.prenom, p.nom].filter(Boolean).join(" "), liensVB["p:" + p.id]),
           deja ? el("button", { type: "button", class: "btn-contour petit lnv-suivi", text: "Ouvrir la fiche", onclick: function () { S.joueurOuvert = deja.id; S.ongletJoueur = "fiche"; dessiner(); } })
             : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre", onclick: function () { suivre(p); } })])
@@ -5531,11 +5555,24 @@
     });
     var carr = f.carrieres.slice().sort(function (x, y) { return (y.debut || 0) - (x.debut || 0) || (y.fin || 0) - (x.fin || 0); });
     var annees = function (c) { return c.debut && c.fin ? (c.debut === c.fin ? String(c.debut) : c.debut + "–" + c.fin) : c.debut ? "depuis " + c.debut : c.fin ? "jusqu'en " + c.fin : "années inconnues"; };
-    var s = f.stats.filter(function (x) { return !x.match_ref; });
+    // Même joueur vu deux fois par la même source (ancienne et nouvelle liste de l'appli du club) : une seule ligne.
+    var vuStat = {};
+    var s = f.stats.filter(function (x) {
+      if (x.match_ref) return false;
+      var t = x.stats || {}, k = [x.saison, x.source, t.m, t.s, t.pts].join("|");
+      if (vuStat[k]) return false; vuStat[k] = 1; return true;
+    });
+    var vuId = {};
+    var idsUniques = f.ids.filter(function (x) { if (vuId[x.source]) return false; vuId[x.source] = 1; return true; });
+    // Fiche de championnat du même joueur (appli du club) : photo et accès à la fiche complète (radar, capacités, stats).
+    chargerBaseLnv(false);
+    var lnv = null;
+    f.ids.forEach(function (x) { if (!lnv && x.source === "appli-club" && /^\d+-\d+$/.test(x.ref || "") && baseLnv.joueurs) lnv = baseLnv.joueurs.filter(function (l) { return l.id === x.ref || cleLnv(l) === x.ref; })[0] || null; });
+    var photoM = p.photo ? p.photo + (p.photo.indexOf("?") < 0 && p.photo.indexOf("wikimedia") >= 0 ? "?width=300" : "") : lnv && lnv.photo ? lnv.photo : null;
     var pc = function (a, b) { return b ? Math.round(a / b * 100) + " %" : "—"; };
     var boite = el("div", { class: "lm mo-fiche", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [
       el("header", { class: "lm-tete", style: "--p:" + (po ? po.c : "#9a968f") }, [
-        p.photo ? el("img", { class: "lm-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=300" : ""), alt: "Photo de " + nom, referrerpolicy: "no-referrer" })
+        photoM ? el("img", { class: "lm-photo", src: photoM, alt: "Photo de " + nom, referrerpolicy: "no-referrer" })
           : el("span", { class: "lm-photo vide", text: (p.prenom || "?").charAt(0) + (p.nom || "").charAt(0) }),
         el("div", { class: "lm-id" }, [
           el("p", { class: "surtitre", text: p.club || "Club actuel inconnu" }),
@@ -5545,7 +5582,8 @@
             p.nationalite ? natPuce(p.nationalite) : null, suivi ? puceStatut(suivi) : null,
             p.a_verifier ? el("span", { class: "rc-statut st-observe", text: "Homonyme possible : à vérifier" }) : null]),
           el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.mondeOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
-            : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { suivre(p); } })].concat(f.ids.filter(function (x) { return lienSur(x.url); }).map(function (x) {
+            : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { suivre(p); } }),
+            lnv ? el("button", { type: "button", class: "btn-contour petit", text: "Fiche complète (radar, capacités)", onclick: function () { S.mondeOuvert = null; monde.ficheId = null; S.lnvOuvert = cleLnv(lnv); dessiner(); } }) : null].concat(idsUniques.filter(function (x) { return lienSur(x.url); }).map(function (x) {
               return el("a", { class: "btn-contour petit", href: x.url, target: "_blank", rel: "noopener noreferrer", text: nomSource(x.source) });
             })))
         ]),
@@ -5565,7 +5603,7 @@
         f.histo.length ? el("details", { class: "mo-histo" }, [el("summary", { text: "Historique des modifications (" + f.histo.length + ")" }), el("ul", {}, f.histo.map(function (h) {
           return el("li", { text: quand(new Date(h.le)) + " · " + h.champ + " : " + (h.avant || "vide") + " → " + (h.apres || "vide") });
         }))]) : null,
-        el("p", { class: "lnv-intro", text: "Sources : " + f.ids.map(function (x) { return nomSource(x.source) + " (vu " + quand(new Date(x.vu_le)) + ")"; }).join(", ") + ". La valeur retenue est celle de la source la plus fiable ; une ligne surlignée = les sources ne sont pas d'accord." })
+        el("p", { class: "lnv-intro", text: "Sources : " + idsUniques.map(function (x) { return nomSource(x.source) + " (vu " + quand(new Date(x.vu_le)) + ")"; }).join(", ") + ". La valeur retenue est celle de la source la plus fiable ; une ligne surlignée = les sources ne sont pas d'accord." })
       ])
     ]);
     teteFixe(boite);

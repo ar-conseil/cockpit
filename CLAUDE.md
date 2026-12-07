@@ -227,6 +227,12 @@ premier agenda, sinon `PALETTE_AGENDAS`). Clic sur un rendez-vous = fiche rapide
 d'un jour à l'autre) et tirer son bas change la fin : `agenda-ecrire` « modifier » avec titre et lieu repris tels quels. Au doigt :
 un appui crée une heure ou ouvre la fiche. Agendas iCal : lecture seule. Chevauchements : un rendez-vous s'élargit sur les colonnes
 libres, classe `serre` quand c'est étroit. Le chargement couvre le mois entier (`lireTout`). Onglet « Agenda » dans la barre du bas.
+Effacer n'importe quel rendez-vous (7 décembre 2026) : agenda modifiable = supprimé à la source (agenda-ecrire), et ses copies en
+lecture seule effacées du cockpit en même temps ; agenda en lecture seule (abonnement iCal, Outlook Evoa) = « Effacer » met
+`evenements.masque` (`effacerDuCockpit`, « Annuler » 8 s ; liste et « Réafficher » dans Réglages › Agendas). La synchro ne réécrit
+jamais `masque`. Déclencheur `evenements_annule` : annule = masque ou titre « Annulé : / Canceled: », donc Victor, la journée
+organisée, l'assistant et la dictée les ignorent aussi. Lisibilité : 64 px par heure (`AG_HEURE`), lignes du titre calculées selon la
+hauteur (`--l`), un bloc étroit ou court s'élargit au survol (`.serre`, `.coupe`, `--h`), infobulle avec titre, heure et lieu.
 
 ## Partenaires Harnes gérés dans le cockpit (1er décembre 2026)
 HubSpot n'est plus lu. Rubrique `#harnes-volley/clients` (mode partenaires : `reglages.partenaires` ou l'ancien `reglages.hubspot`) :

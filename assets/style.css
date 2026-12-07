@@ -2105,16 +2105,17 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
 .agx-g-heures { position: relative; }
 .agx-g-heures span { position: absolute; right: 10px; transform: translateY(-50%); font: 500 10.5px var(--mono); color: var(--encre-3); }
 .agx-g-col { position: relative; border-left: 1px solid var(--filet);
-  background-image: repeating-linear-gradient(to bottom, transparent 0 25.5px, color-mix(in srgb, var(--filet) 55%, transparent) 25.5px 26px, transparent 26px 51px, var(--filet) 51px 52px); }
+  background-image: repeating-linear-gradient(to bottom, transparent 0 31.5px, color-mix(in srgb, var(--filet) 55%, transparent) 31.5px 32px, transparent 32px 63px, var(--filet) 63px 64px); }
 .agx-g-col.we { background-color: color-mix(in srgb, var(--papier-2) 45%, transparent); }
 .agx-g-col.auj { background-color: color-mix(in srgb, var(--rouge) 2.5%, transparent); }
 .agx-rdv { position: absolute; z-index: 1; margin-left: 3px; display: flex; flex-direction: column; gap: 1px; padding: 4px 8px 4px 10px; overflow: hidden; text-align: left; cursor: pointer;
   border: 0; border-radius: 7px; background: color-mix(in srgb, var(--c) 14%, var(--blanc)); color: var(--encre);
   box-shadow: inset 3px 0 0 var(--c), 0 0 0 1px var(--blanc); transition: box-shadow .15s, transform .15s; }
 .agx-rdv:hover { z-index: 3; box-shadow: inset 3px 0 0 var(--c), 0 0 0 1px var(--blanc), 0 8px 20px -8px rgb(15 15 15 / .35); }
-.agx-rdv b { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.agx-rdv.grand b { -webkit-line-clamp: 3; }
-.agx-rdv .agx-heure { font: 500 11px var(--mono); color: color-mix(in srgb, var(--c) 60%, var(--encre-2)); white-space: nowrap; }
+/* --l : lignes de titre qui tiennent dans la hauteur du bloc (calculé par agendaComplet) ; les mots longs se coupent avec un tiret */
+.agx-rdv b { flex: none; font-size: 12.5px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: var(--l, 2); -webkit-box-orient: vertical;
+  overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+.agx-rdv .agx-heure { flex: none; line-height: 14px; font: 500 11px/14px var(--mono); color: color-mix(in srgb, var(--c) 60%, var(--encre-2)); white-space: nowrap; }
 .agx-rdv .agx-lieu { font-size: 11px; color: var(--encre-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agx-rdv .agx-lieu.visio::before { content: "Visio · "; }
 .agx-rdv:not(.grand) .agx-lieu { display: none; }
@@ -2241,7 +2242,7 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
   .agx-g-jour span { font-size: 9.5px; letter-spacing: .02em; }
   .agx-g-jour b { min-width: 28px; height: 28px; font-size: 16px; }
   .agx-semaine .agx-rdv { padding: 3px 3px 3px 6px; }
-  .agx-semaine .agx-rdv b { font-size: 10.5px; -webkit-line-clamp: 3; }
+  .agx-semaine .agx-rdv b { font-size: 10.5px; line-height: 1.25; -webkit-line-clamp: var(--l, 3); overflow-wrap: anywhere; }
   .agx-semaine .agx-rdv .agx-heure { display: none; }
   .agx-semaine .agx-barre { font-size: 10.5px; padding: 0 4px; }
   .agx-m-noms span { padding: 8px 4px; text-align: center; }
@@ -2257,10 +2258,18 @@ main#app.large { --marge: clamp(16px, 2.2vw, 30px); }
   .agx-p-rdv { grid-template-columns: 52px 4px minmax(0, 1fr) auto; gap: 10px; padding: 9px 6px; }
 }
 /* Rendez-vous qui se chevauchent à plusieurs dans une colonne étroite : texte resserré, heure masquée, titre sur plusieurs lignes */
-.agx-rdv.serre { padding: 3px 3px 3px 7px; }
-.agx-rdv.serre b { font-size: 11px; line-height: 1.2; -webkit-line-clamp: 4; overflow-wrap: normal; word-break: normal; }
+.agx-rdv.serre { padding: 3px 2px 3px 6px; }
+.agx-rdv.serre b { font-size: 11px; line-height: 1.2; -webkit-line-clamp: var(--l, 4); overflow-wrap: break-word; word-break: normal; }
 .agx-rdv.serre .agx-heure, .agx-rdv.serre .agx-lieu { display: none; }
 .agx-rdv.serre.court b { -webkit-line-clamp: 1; }
+/* Au survol (ou au clavier), un rendez-vous coupé s'élargit à toute la colonne et s'allonge pour montrer tout son texte */
+@media (hover: hover) {
+  .agx-rdv.serre:not(.glisse):hover, .agx-rdv.serre:focus-visible, .agx-rdv.coupe:not(.glisse):hover {
+    left: 0 !important; width: calc(100% - 6px) !important; height: auto !important; min-height: var(--h); z-index: 8 !important;
+    padding: 4px 8px 5px 10px; flex-direction: column; align-items: stretch; }
+  .agx-rdv.serre:not(.glisse):hover b, .agx-rdv.serre:focus-visible b, .agx-rdv.coupe:not(.glisse):hover b { font-size: 12.5px; -webkit-line-clamp: 6; }
+  .agx-rdv.serre:not(.glisse):hover .agx-heure, .agx-rdv.serre:focus-visible .agx-heure, .agx-rdv.coupe:not(.glisse):hover .agx-heure { display: block; }
+}
 /* Choix du mot de passe (première connexion d'un invité, mot de passe oublié) */
 #form-mdp h1 { font-size: clamp(26px, 7vw, 34px); line-height: 1.1; margin-bottom: 14px; }
 #form-mdp .logo-mdp { width: 56px; height: 56px; border-radius: 14px; margin-bottom: 18px; }
@@ -2955,17 +2964,18 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lm-comparer select { flex: 1 1 220px; min-width: 0; width: 100%; max-width: 560px; text-overflow: ellipsis; }
 .lm-comp-cherche { position: relative; flex: 1 1 260px; max-width: 560px; min-width: 0; }
 .lm-comp-cherche .rc-recherche { width: 100%; }
-.lm-comp-liste { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; background: var(--fond, #fff);
-  border: 1px solid var(--trait, #ebe9e4); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .12); max-height: 340px; overflow-y: auto; }
-.lm-comp-liste .vide, .lm-comp-titre { padding: 8px 10px; font-size: 12px; color: var(--doux, #6b6760); }
-.lm-comp-choix { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; background: none; border-radius: 8px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.lm-comp-choix:hover, .lm-comp-choix:focus-visible { background: var(--fond-doux, #f3f2ef); }
+.lm-comp-liste { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none; background: var(--blanc); color: var(--encre);
+  border: 1px solid var(--filet-fort, var(--filet)); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .28); max-height: 360px; overflow-y: auto; }
+.lm-comp-liste .vide, .lm-comp-titre { padding: 8px 10px 6px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--encre-3); }
+.lm-comp-choix { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; background: none; border-radius: 9px; text-align: left; cursor: pointer; font: inherit; color: var(--encre); }
+.lm-comp-choix b { font-weight: 600; font-size: 14px; color: var(--encre); }
+.lm-comp-choix:hover, .lm-comp-choix:focus-visible { background: var(--actif, #f3f2ef); outline: none; }
 .lm-comp-choix img, .lm-comp-choix .rc-avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex: none; }
 .lm-comp-choix > span:not(.rc-avatar) { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.lm-comp-choix small { color: var(--doux, #6b6760); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lm-comp-choix em { font-style: normal; font-family: "Geist Mono", ui-monospace, monospace; font-weight: 700; }
-.lm-comp-actuel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: #fff4e5; font-size: 14px; }
-.lm-comp-actuel small { color: var(--doux, #6b6760); }
+.lm-comp-choix small { color: var(--encre-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-comp-choix em { font-style: normal; font-family: "Geist Mono", ui-monospace, monospace; font-weight: 700; font-size: 15px; color: var(--encre); min-width: 2ch; text-align: right; }
+.lm-comp-actuel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, #f59e0b 14%, var(--blanc)); color: var(--encre); font-size: 14px; }
+.lm-comp-actuel small { color: var(--encre-2); }
 .lm-comp-avert { flex-basis: 100%; margin: 0; font-size: 12px; color: #9a5b00; }
 .lm-corps { min-width: 0; }
 .lm-source { margin: 14px 0 4px; border: 1px solid var(--trait, #e7e5e0); border-radius: 10px; padding: 8px 12px; }
@@ -2982,12 +2992,12 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-vb:hover { color: var(--encre); background: var(--survol); }
 
 /* Championnats : afficher plus de joueurs */
-.lnv-plus { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 4px; color: var(--doux, #6b6760); font-size: 14px; }
+.lnv-plus { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 4px; color: var(--encre-2); font-size: 14px; }
 /* Fiche joueur : saisons précédentes */
 .lm-saisons { overflow-x: auto; margin: 4px 0 18px; border: 1px solid var(--trait, #ebe9e4); border-radius: 12px; }
 .lm-saisons table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .lm-saisons th, .lm-saisons td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--trait, #ebe9e4); }
-.lm-saisons th { font-weight: 600; color: var(--doux, #6b6760); background: var(--fond-doux, #f8f7f5); }
+.lm-saisons th { font-weight: 600; color: var(--encre-2); background: var(--survol, #f8f7f5); }
 .lm-saisons td { font-family: "Geist Mono", ui-monospace, monospace; }
 .lm-saisons th:nth-child(-n+3), .lm-saisons td:nth-child(-n+3) { text-align: left; font-family: inherit; }
 .lm-saisons tr:last-child td { border-bottom: 0; }
@@ -3025,3 +3035,61 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lm-recherche p { margin: 4px 0; }
 .lm-recherche a { color: #2f6fde; }
 .lm-sources { color: var(--encre-3); font-size: 12.5px; }
+
+/* Photo modifiable et parcours (7 décembre 2026) */
+.lm-photo-cadre { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
+.lm-photo-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.lm-photo-btn { border: 1px solid var(--filet-fort, var(--filet)); background: var(--blanc); color: var(--encre); border-radius: 8px; padding: 3px 8px; font: 500 12px var(--sans); cursor: pointer; }
+.lm-photo-btn:hover { background: var(--survol); }
+.lm-photo-btn.discret { border-color: transparent; color: var(--encre-3); }
+.rc-photo-bloc { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; }
+.rc-photo-bloc .lm-photo-cadre { flex-direction: row; gap: 12px; }
+.rc-photo { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; background: var(--survol); color: var(--encre-2); font: 700 20px var(--sans); }
+.rc-photo-bloc .aide-champ { margin: 0; }
+.lm-parcours { margin: 0 0 16px; }
+.lm-nat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; gap: 10px; padding: 9px 12px; margin: 0 0 8px; border-radius: 10px; background: var(--survol); font-size: 14px; }
+.lm-nat b { font-weight: 700; }
+.lm-nat span { color: var(--encre-2); }
+.lm-nat em { font: 600 12.5px var(--mono); font-style: normal; color: var(--encre-2); }
+.lm-nat.oui { background: color-mix(in srgb, #3b9a62 14%, var(--blanc)); }
+.lm-nat.oui b { color: #3b9a62; }
+@media (max-width: 640px) { .lm-nat { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Vue d'un joueur suivi (7 décembre 2026) : fiche lisible avec radar, le formulaire passe dans l'onglet Modifier */
+.panneau-part.rc-large { width: min(900px, 100vw); }
+.rv { display: flex; flex-direction: column; gap: 4px; }
+.rv > .fp-titre { margin: 22px 0 10px; }
+.rv-haut { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 20px; align-items: start; padding-bottom: 6px; }
+.rv-photo { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; background: var(--survol); display: grid; place-items: center;
+  color: #fff; font: 700 30px var(--sans); }
+.rv-photo.vide { background: var(--p, #9a968f); }
+.rv-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 18px; margin: 0; }
+.rv-dl > div { min-width: 0; }
+.rv-dl dt { font-size: 12px; color: var(--encre-3); margin: 0 0 2px; }
+.rv-dl dd { margin: 0; font-size: 14px; color: var(--encre); font-weight: 550; overflow-wrap: anywhere; }
+.rv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.rv-note { position: static; }
+.rv-profil { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); }
+.rv-capa { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 18px; }
+.rv-capa li { display: flex; justify-content: space-between; border-bottom: 1px solid var(--filet); padding: 6px 0; font-size: 14px; }
+.rv-capa b { font: 600 13.5px var(--mono); }
+.rv-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rv-bloc { border: 1px solid var(--filet); border-radius: 10px; padding: 12px 14px; background: var(--blanc); }
+.rv-bloc h4 { margin: 0 0 6px; font-size: 13px; }
+.rv-bloc.forts h4 { color: #1f9d6b; }
+.rv-bloc.faibles h4 { color: #c2410c; }
+.rv-bloc p, .rv-notes { margin: 0; white-space: pre-line; font-size: 14px; line-height: 1.5; color: var(--encre); }
+.rv-videos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.rv-videos a { display: inline-block; padding: 6px 12px; border: 1px solid var(--filet-fort); border-radius: 99px; font-size: 13.5px; color: var(--encre); text-decoration: none; }
+.rv-videos a:hover { background: var(--survol); }
+@media (max-width: 720px) {
+  .rv-haut { grid-template-columns: 84px minmax(0, 1fr); }
+  .rv-photo { width: 84px; height: 84px; font-size: 24px; }
+  .rv-note { grid-column: 1 / -1; }
+  .rv-profil, .rv-deux { grid-template-columns: 1fr; }
+}
+.rv-haut .rv-note { margin-right: 0; }
+.rv-actions { justify-content: flex-start; }
+.rv .rv-actions > * { flex: none; width: auto; margin: 0; }
+.rv > .lnv-stats { margin-top: 18px; }
+.lm-nat-src { font-size: 12px; color: var(--encre-3); }

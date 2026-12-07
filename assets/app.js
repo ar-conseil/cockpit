@@ -182,6 +182,8 @@
   // Une seule lecture à la fois (les demandes qui arrivent pendant ce temps en déclenchent une seule de plus) ;
   // la promesse rend true si les données ont changé depuis la dernière fois (sinon, rien à redessiner).
   var chargement = null, rechargerEnsuite = false, dernierChargement = 0, empreinteDonnees = "";
+  // Tâches Evoa : gérées dans Evoalys, plus du tout dans le cockpit (choix d'Antonin, 7 décembre 2026) ; ni affichées ni créées ici
+  var SANS_TACHES = "evoa-courtage";
   function chargerTout() {
     if (chargement) { rechargerEnsuite = true; return chargement; }
     chargement = lireTout().then(function (change) { dernierChargement = Date.now(); return change; });
@@ -197,14 +199,14 @@
       db.from("activites").select("*").order("ordre"),
       db.from("agendas").select("id, nom, activite_id, compte_id, membre_id, ecriture, actif, derniere_synchro, derniere_erreur, nb_evenements").order("nom"),
       db.from("evenements").select("*").gte("fin", debut).lte("debut", fin).order("debut"),
-      db.from("taches").select("*").or("statut.neq.fait,fait_le.gte." + depuis),
+      db.from("taches").select("*").neq("activite_id", SANS_TACHES).or("statut.neq.fait,fait_le.gte." + depuis),   // tâches Evoa : dans Evoalys seulement
       db.from("clients").select("*").order("nom"),
       db.from("suivis").select("*").order("le", { ascending: false }).limit(500),
       db.from("semaine_type").select("*").order("debut"),
       db.from("factures").select("*"),
       db.from("comptes_agenda").select("id, fournisseur, email, usage, droits, derniere_erreur, cree_le").order("cree_le"),
       db.from("briefings").select("*").eq("jour", isoJour(new Date())).maybeSingle(),
-      db.from("propositions").select("*").eq("statut", "proposee").order("cree_le"),
+      db.from("propositions").select("*").eq("statut", "proposee").or("activite_id.is.null,activite_id.neq." + SANS_TACHES).order("cree_le"),
       db.from("recommandations").select("*").order("recue_le", { ascending: false }),
       db.from("production").select("*").order("annee").order("mois").order("cree_le"),
       db.from("reponses").select("*").gte("cree_le", ajouterJours(new Date(), -30).toISOString()).order("cree_le", { ascending: false }),
@@ -579,6 +581,7 @@
     return !p ? ts : ts.filter(function (t) { return p === "personne" ? !t.pour : t.pour === p; });
   }
   function creerTache(t) {
+    if (t.activite_id === SANS_TACHES) { signaler("Les tâches Evoa se notent dans Evoalys, pas dans le cockpit."); return Promise.resolve(); }
     if (S.filtrePour && S.filtrePour !== "personne" && t.pour === undefined) t.pour = S.filtrePour;
     return db.from("taches").insert(t).select().single().then(verifier).then(function (r) {
       S.taches.push(r.data); dessiner(); signaler("Ajoutée : " + t.titre);

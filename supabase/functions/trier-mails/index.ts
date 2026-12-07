@@ -791,8 +791,10 @@ async function creerTaches(ctx: Contexte, b: Boite, decisions: Decision[]) {
       notes: `Mail de ${court(d.mail.de, 120)}${d.sensible ? "" : ` : « ${court(d.mail.objet, 200)} »`}, libellé « ${A_FAIRE} » dans Gmail. ` +
         `Terminer la tâche retire le libellé. https://mail.google.com/mail/u/${b.email}/#all/${d.mail.fil}` });
   }
-  if (lignes.length) { const { error } = await db.from("taches").insert(lignes); if (error) throw new Error(`tâches : ${error.message}`); }
-  return lignes.length;
+  // Tâches Evoa : dans Evoalys seulement (7 décembre 2026) ; le mail garde son libellé « À faire » dans Gmail
+  const gardees = lignes.filter((l) => l.activite_id !== "evoa-courtage");
+  if (gardees.length) { const { error } = await db.from("taches").insert(gardees); if (error) throw new Error(`tâches : ${error.message}`); }
+  return gardees.length;
 }
 
 // ---------- Orchestration ----------

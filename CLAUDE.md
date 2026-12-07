@@ -139,6 +139,11 @@ Clés VAPID : secrets VAPID_PUBLIQUE / VAPID_PRIVEE posés par `outils/notificat
 (npm:web-push) ; `assistant` notifie à la fin de chaque demande venue de Wispr Flow. Fonction `notifications` : GET clé publique, POST test.
 
 ## Evoalys (logiciel du cabinet Evoa) <-> cockpit
+Depuis le 7 décembre 2026 (choix d'Antonin) : AUCUNE tâche Evoa dans le cockpit. Elles se gèrent dans Evoalys. Les tâches du projet
+evoa-courtage ne sont plus lues par le site (`SANS_TACHES`), Victor (contexte, propositions, victor.py), `assistant`, ni le tri ; on ne peut
+plus en créer. `sync-evoalys` ne fait plus rien (sauf `{ relancer: true }`) et le cron `evoalys` est retiré par deployer.sh. Une tâche Evoa
+dictée part directement dans Evoalys (`_partage/evoalys.ts`). L'agenda Evoa et les créneaux « Evoa courtage » de Victor restent.
+Les anciennes lignes Evoa de la table `taches` sont gardées (masquées), rien n'a été effacé. Ancien fonctionnement :
 `sync-evoalys` (cron `evoalys`, toutes les 5 min) : tâches d'Antonin dans Evoalys (GET {EVOALYS_URL}/cockpit/taches, en-tête X-Cle-Cockpit =
 secret EVOALYS_CLE ; côté Evoalys : app/cockpit.py, variable COCKPIT_CLE) -> taches (projet evoa-courtage, colonne externe « evoalys:<id> »,
 lien vers Evoalys). Cochées dans les deux sens (externe_fait = état au dernier passage). Tâches Evoa créées dans le cockpit -> Evoalys.

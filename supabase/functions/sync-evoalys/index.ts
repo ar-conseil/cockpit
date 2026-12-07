@@ -30,6 +30,10 @@ const PROJET = "evoa-courtage";
 
 Deno.serve(async (req) => {
   if (!(Deno.env.get("CLE_SYNCHRO") && req.headers.get("x-cle-synchro") === Deno.env.get("CLE_SYNCHRO"))) return json({ erreur: "non autorisé" }, 401);
+  // Arrêtée le 7 décembre 2026 (choix d'Antonin) : les tâches Evoa se gèrent dans Evoalys seulement, le cockpit n'en reçoit plus.
+  // Une tâche Evoa dictée part directement dans Evoalys (ajouter-tache, _partage/evoalys.ts). Relance volontaire : { relancer: true }.
+  const corps = await req.json().catch(() => ({}));
+  if (!corps?.relancer) return json({ ignore: "synchro des tâches Evoa arrêtée (tâches gérées dans Evoalys)" });
   const URL_E = (Deno.env.get("EVOALYS_URL") || "https://app.evoalys.com").replace(/\/$/, ""), CLE = Deno.env.get("EVOALYS_CLE") ?? "";
   if (!CLE) return json({ ignore: "clé EVOALYS_CLE absente (outils/evoalys-cle.sh)" });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });

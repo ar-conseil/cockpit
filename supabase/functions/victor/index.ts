@@ -37,6 +37,8 @@ const Note = z.object({
 });
 type NoteT = z.infer<typeof Note>;
 
+const SANS_TACHES = "evoa-courtage";   // projet dont les tâches restent dans Evoalys (7 décembre 2026)
+
 const CONSIGNES = `Tu es Victor, l'assistant du matin d'Antonin Rouzier. Tu prépares « Le point de Victor » qui s'affiche sur la page Aujourd'hui de son cockpit. Écris en français, sans émoticônes, en tutoyant Antonin.
 
 Règles :
@@ -50,7 +52,7 @@ Ce que tu rends :
 - resume : 2 à 4 phrases sur ce qui compte aujourd'hui (rendez-vous clés, urgences des mails, retards). Exemple de ton : « Grosse journée Evoa : … Deux mails demandent une réponse avant midi. »
 - priorites : 3 à 6 actions concrètes, les plus importantes d'abord, en combinant mails, tâches du jour ou en retard et préparation des rendez-vous ; activite_id = id d'un projet ou null ; pourquoi = raison courte (échéance, relance, RDV à 10 h…).
 - mails : 10 au maximum, seulement ceux qui comptent ; id = l'id exact du mail, recopié tel quel (gmail:…, outlook:…, ionos:…) : le cockpit ouvre le mail par cet id ; action = ce qu'il faut faire, ou une chaîne vide.
-- propositions : une par mail qui demande une action d'Antonin ; cle = l'id exact du mail (gmail:…, outlook:…, ionos:…) ; jamais une clé de cles_deja_traitees, jamais en double d'une tâche ouverte ; titre = tâche à faire, verbe à l'infinitif ; activite_id = projet le plus probable (mots-clés, expéditeur, boîte : Camp → camp-rouzier-marechal, Evoa → evoa-courtage, Harnes → harnes-volley, Palomano → palomano) ; echeance = AAAA-MM-JJ si une date est donnée, sinon null ; source.recu_le = AAAA-MM-JJ.
+- propositions : une par mail qui demande une action d'Antonin ; cle = l'id exact du mail (gmail:…, outlook:…, ionos:…) ; jamais une clé de cles_deja_traitees, jamais en double d'une tâche ouverte ; jamais pour Evoa Courtage (ses tâches se gèrent dans le logiciel Evoalys, pas dans le cockpit : un mail Evoa important va dans « mails » ou « priorites ») ; titre = tâche à faire, verbe à l'infinitif ; activite_id = projet le plus probable (mots-clés, expéditeur, boîte : Camp → camp-rouzier-marechal, Evoa → evoa-courtage, Harnes → harnes-volley, Palomano → palomano) ; echeance = AAAA-MM-JJ si une date est donnée, sinon null ; source.recu_le = AAAA-MM-JJ.
 - factures : seulement d'après des mails Tiime ; liste vide sinon.`;
 
 // Heure de Paris : décalage (« +01:00 ») d'un instant donné
@@ -187,7 +189,8 @@ async function publier(note: NoteT, ctx: Record<string, unknown>) {
     }
   }
 
-  const lignes = note.propositions.filter((p) => p.cle && p.titre).map((p) => ({
+  // Tâches Evoa : dans Evoalys seulement (7 décembre 2026), jamais proposées ici
+  const lignes = note.propositions.filter((p) => p.cle && p.titre && projet(p.activite_id) !== SANS_TACHES).map((p) => ({
     cle: p.cle, titre: p.titre.slice(0, 200), activite_id: projet(p.activite_id), notes: p.notes, echeance: /^\d{4}-\d{2}-\d{2}$/.test(p.echeance ?? "") ? p.echeance : null,
     priorite: p.priorite, source: p.source }));
   const { data: nouvelles, error: ep } = lignes.length
@@ -200,6 +203,8 @@ async function publier(note: NoteT, ctx: Record<string, unknown>) {
 async function travail(corps: { apercu?: boolean; forcer?: boolean }) {
   const { data: ctx, error } = await db.rpc("victor_contexte");
   if (error) throw new Error(`contexte : ${error.message}`);
+  // deno-lint-ignore no-explicit-any
+  if (Array.isArray(ctx.taches)) ctx.taches = ctx.taches.filter((t: any) => t.projet !== SANS_TACHES);   // tâches Evoa : dans Evoalys, pas dans le point
   const heure = enMinutes(String(ctx.maintenant).slice(11, 16));
   if (!corps.forcer && !corps.apercu && ctx.deja_publie_aujourdhui) return { ignore: "point du jour déjà publié" };
   if (!corps.forcer && !corps.apercu && heure < 6 * 60 + 25) return { ignore: "trop tôt (avant 6 h 25)" };

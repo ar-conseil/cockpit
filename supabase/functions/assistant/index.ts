@@ -83,7 +83,7 @@ async function outil(nom: string, e: Record<string, unknown>, ctx: Ctx): Promise
       return r;
     }
     case "taches": {
-      let q = db.from("taches").select("id, titre, activite_id, echeance, priorite, statut, notes").neq("statut", "fait").order("echeance", { ascending: true, nullsFirst: false }).limit(200);
+      let q = db.from("taches").select("id, titre, activite_id, echeance, priorite, statut, notes").neq("statut", "fait").neq("activite_id", "evoa-courtage").order("echeance", { ascending: true, nullsFirst: false }).limit(200);
       if (e.echeance_au) q = q.lte("echeance", e.echeance_au);
       if (e.echeance_du) q = q.gte("echeance", e.echeance_du);
       if (e.projet) q = q.eq("activite_id", e.projet);
@@ -112,12 +112,13 @@ async function outil(nom: string, e: Record<string, unknown>, ctx: Ctx): Promise
       return { ok: true, invites: emails, rendez_vous: ev.titre };
     }
     case "propositions": {
-      const { data } = await db.from("propositions").select("id, titre, activite_id, echeance, source").eq("statut", "proposee").order("cree_le", { ascending: false }).limit(30);
+      const { data } = await db.from("propositions").select("id, titre, activite_id, echeance, source").eq("statut", "proposee").or("activite_id.is.null,activite_id.neq.evoa-courtage").order("cree_le", { ascending: false }).limit(30);
       return data ?? [];
     }
     case "traiter_proposition": {
       const { data: p } = await db.from("propositions").select("*").eq("id", e.id).maybeSingle();
       if (!p) return { erreur: "proposition introuvable" };
+      if (e.accepter && p.activite_id === "evoa-courtage") return { erreur: "les tâches Evoa se gèrent dans Evoalys, pas dans le cockpit" };
       if (e.accepter) {
         const src = p.source && (p.source.de || p.source.objet) ? `Mail de ${p.source.de || "?"}${p.source.objet ? ` : « ${p.source.objet} »` : ""}` : null;
         const { error } = await db.from("taches").insert({ titre: p.titre, activite_id: p.activite_id, echeance: p.echeance, priorite: p.priorite ?? "moyenne",

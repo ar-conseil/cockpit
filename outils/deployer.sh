@@ -115,12 +115,8 @@ select cron.schedule('wispr', '* * * * *', \$\$ select net.http_post(url := 'htt
     headers := jsonb_build_object('Content-Type', 'application/json',
       'x-cle-synchro', (select decrypted_secret from vault.decrypted_secrets where name = 'cle_synchro')),
     body := '{}'::jsonb, timeout_milliseconds := 60000) \$\$);
--- Tâches Evoa <-> Evoalys : toutes les 5 minutes
+-- Tâches Evoa <-> Evoalys : arrêté le 7 décembre 2026 (tâches Evoa gérées dans Evoalys seulement)
 select cron.unschedule('evoalys') where exists (select 1 from cron.job where jobname = 'evoalys');
-select cron.schedule('evoalys', '*/5 * * * *', \$\$ select net.http_post(url := 'https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/sync-evoalys',
-    headers := jsonb_build_object('Content-Type', 'application/json',
-      'x-cle-synchro', (select decrypted_secret from vault.decrypted_secrets where name = 'cle_synchro')),
-    body := '{}'::jsonb, timeout_milliseconds := 60000) \$\$);
 -- Journal des tâches planifiées : gardé 7 jours (sinon il grossit sans fin et entame les 500 Mo de l'offre gratuite)
 select cron.unschedule('menage-cron') where exists (select 1 from cron.job where jobname = 'menage-cron');
 select cron.schedule('menage-cron', '23 3 * * *', \$\$ delete from cron.job_run_details where end_time < now() - interval '7 days' \$\$);

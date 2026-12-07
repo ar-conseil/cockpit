@@ -67,7 +67,7 @@ def contexte():
             and e.debut < ((j.d + 2)::timestamp at time zone 'Europe/Paris')),
         'taches', (select coalesce(json_agg(json_build_object('titre', t.titre, 'projet', t.activite_id, 'echeance', t.echeance,
             'priorite', t.priorite, 'statut', t.statut) order by t.echeance nulls last), '[]')
-          from taches t, j where t.statut <> 'fait' and (t.echeance is null or t.echeance <= j.d + 7)),
+          from taches t, j where t.statut <> 'fait' and t.activite_id <> 'evoa-courtage' and (t.echeance is null or t.echeance <= j.d + 7)),
         'cles_deja_traitees', (select coalesce(json_agg(cle), '[]') from propositions where cree_le > now() - interval '45 days'),
         'propositions_en_attente', (select count(*) from propositions where statut = 'proposee'),
         'derniere_lecture', (select max(mise_a_jour) from briefings),
@@ -207,8 +207,8 @@ def publier(fichier):
 
     nouvelles = 0
     for p in note.get("propositions", []):
-        if not p.get("cle") or not p.get("titre"):
-            continue
+        if not p.get("cle") or not p.get("titre") or projet(p.get("activite_id")) == "evoa-courtage":
+            continue   # tâches Evoa : dans Evoalys seulement (7 décembre 2026)
         ligne = {"cle": p["cle"], "titre": p["titre"][:200], "activite_id": projet(p.get("activite_id")), "notes": p.get("notes"),
                  "echeance": p.get("echeance") or None, "priorite": p.get("priorite") if p.get("priorite") in ("haute", "moyenne", "basse") else "moyenne",
                  "source": p.get("source") or {}}

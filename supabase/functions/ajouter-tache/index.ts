@@ -18,6 +18,7 @@ import { z } from "npm:zod@4.6.7";
 import { jetonAcces, organisateurAutre, type Compte } from "../_partage/fournisseurs.ts";
 import { deposerBrouillon, dernierMail, rediger, signatureDe } from "../_partage/reponses.ts";
 import { proprietaire } from "../_partage/acces.ts";
+import { PROJET_EVOALYS, tacheVersEvoalys } from "../_partage/evoalys.ts";
 
 const CLE_TACHE = Deno.env.get("CLE_TACHE") ?? "";
 const URL_PROJET = Deno.env.get("SUPABASE_URL")!;
@@ -82,7 +83,7 @@ function parMotsCles(phrase: string, acts: Activite[]) {
 // ---------- Ce qui existe déjà (cibles possibles) ----------
 async function tachesOuvertes(): Promise<TacheOuverte[]> {
   const { data } = await db.from("taches").select("id, titre, activite_id, echeance, priorite").neq("statut", "fait")
-    .order("cree_le", { ascending: false }).limit(250);
+    .neq("activite_id", PROJET_EVOALYS).order("cree_le", { ascending: false }).limit(250);   // tâches Evoa : dans Evoalys seulement
   return (data ?? []) as TacheOuverte[];
 }
 async function rdvDictes(): Promise<RdvDicte[]> { // rendez-vous à venir créés par dictée et toujours présents
@@ -316,6 +317,18 @@ async function creer(c: Comprise, x: Contexte): Promise<Reponse> {
     titreTache = `À caler : ${titre} (${c.heure ? quand.split(", ").pop() : "journée"}${c.lieu ? `, ${c.lieu}` : ""})`.slice(0, 200);
   }
   const resume = [titreTache, nom, c.date ? dire(c.date, x.aujourdhui) : null, c.priorite === "moyenne" ? null : `priorité ${c.priorite}`].filter(Boolean).join(" · ");
+  if (c.activite_id === PROJET_EVOALYS) {
+    // Tâches Evoa : jamais dans le cockpit (7 décembre 2026), envoyées directement dans Evoalys
+    if (x.essai) return { texte: `${pre}tâche envoyée dans Evoalys : ${resume}` };
+    try {
+      const r = await tacheVersEvoalys(titreTache, c.date);
+      if (!r) return { texte: "Tâche Evoa non notée : à ajouter dans Evoalys (liaison avec Evoalys absente)." };
+      return { texte: `Ajoutée dans Evoalys : ${resume}`, status: 201 };
+    } catch (e) {
+      console.error("ajouter-tache : Evoalys", message(e));
+      return { texte: "Evoalys n'a pas répondu : tâche Evoa à ajouter dans Evoalys.", status: 502 };
+    }
+  }
   if (x.essai) return { texte: `${pre}tâche ${resume}` };
   const notes = "Dictée depuis l'iPhone" + (x.phrase.toLowerCase() !== titreTache.toLowerCase() ? ` : « ${x.phrase} »` : "");
   const { data, error } = await db.from("taches").insert({ titre: titreTache, activite_id: c.activite_id, echeance: c.date, priorite: c.priorite, notes, statut: "a-faire" }).select("id").single();

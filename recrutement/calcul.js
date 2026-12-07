@@ -27,7 +27,7 @@
   }
   RC.posteIdLnv = posteIdLnv;
   RC.nomLnv = function (l) { return [l.prenom, l.nom ? l.nom.toLowerCase().replace(/(^|[\s'-])(\S)/g, function (m, a, b) { return a + b.toUpperCase(); }) : ""].filter(Boolean).join(" "); };
-  RC.equipeLnv = function (l) { var e = base.equipes[l.equipe]; return (e && e.nom) || l.club || ""; };
+  RC.equipeLnv = function (l) { if (l.clubCorrige) return l.clubCorrige; var e = base.equipes[l.equipe]; return (e && (e.nom || e.nom_appli)) || l.club || ""; };   // comme le cockpit : club corrigé à la main d'abord
   RC.logoEquipe = function (l) { var e = base.equipes[l.equipe]; return (e && e.logo) || null; };
   var LIGUES = RC.LIGUES = { A: ["France", "Ligue A"], B: ["France", "Ligue B"], DE1: ["Allemagne", "1. Bundesliga"], IT1: ["Italie", "SuperLega"],
     IT2: ["Italie", "Serie A2"], IT3: ["Italie", "Serie A3"], PL1: ["Pologne", "TAURON Liga"], PL2: ["Pologne", "TAURON 1. Liga"],

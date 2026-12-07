@@ -1717,6 +1717,10 @@ img.espace-logo { width: 32px; height: 32px; border-radius: 9px; display: block;
 .redaction-origine-tete span { color: var(--encre-3); }
 .redaction-origine .lect-cadre { height: 220px; }
 .redaction-origine .lecteur-texte { font-size: 14px; padding-top: 0; }
+/* Réponse ou transfert dans le volet : le texte garde sa place, les messages précédents prennent le reste (comme Evoalys) */
+.redaction.dans-volet .redaction-form.transfert > textarea { flex: 0 0 auto; height: 160px; min-height: 120px; resize: vertical; }
+.redaction.dans-volet .redaction-form.transfert > .redaction-origine { flex: 1 1 auto; max-height: none; min-height: 160px; }
+.redaction.dans-volet.plein .redaction-form.transfert > textarea { height: 260px; }
 .redaction-pieces { list-style: none; margin: 0; padding: 0 18px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .redaction-pieces:empty { display: none; }
 .redaction-pieces li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 9px; font-size: 12.5px; background: var(--papier-2); }

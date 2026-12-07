@@ -311,3 +311,13 @@ seulement. Les rendez-vous d'un projet comptent dans ses heures de la semaine (l
 (table `conges`) ni un jour marqué « congé / vacances / absent / repos » toute la journée. Titres « Créneau … » : type `creneau` dans
 `briefings.planning` et pastille en contour dans la frise du point de Victor. Un rendez-vous ajouté après le passage de Victor n'enlève
 pas le créneau déjà posé.
+
+## Messagerie façon Evoalys (7 décembre 2026)
+Modèle voulu par Antonin : la messagerie d'Evoalys. Barre d'actions au-dessus (`#boite-ruban`, `rendreRuban`) qui agit sur les mails
+cochés, sinon sur le mail ouvert ; cases à cocher (`B.coches`, Ctrl/⌘ + clic, Maj + clic, appui long au téléphone) ; `rangerLot` range
+plusieurs mails (4 demandes à la fois) et `signalerAnnulable` offre « Annuler » 8 s (`restaurer`). Clic droit (`menuMail`), « Déplacer
+vers… » avec recherche (`choisirDossierMail`), glisser sur un dossier (`B.glisse`). Filtres (`FILTRES_MAIL`), liste par période
+(`groupeDate`), conversations (`conversation` renvoyé par `messagerie` : threadId Gmail, conversationId Outlook ; `mailsAffiches`,
+`B.deplies`). Choisir un mail ne redessine pas la liste (`majLignes`) : sinon le double-clic ne marche plus. Écriture dans le volet de
+lecture (`dialog.redaction.dans-volet`, non modale, `placerRedaction`, `poserReduit`). Raccourcis de la page Mails prioritaires
+(écouteur en capture) : flèches/j/k, Suppr, e, u, s, r, Maj+r, f, n, /, Entrée, Échap, ⌘A. Ne pas appeler une classe `coche` (déjà prise).

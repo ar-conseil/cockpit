@@ -4315,8 +4315,105 @@
     var p = posteDe(j);
     return p ? el("span", { class: "rc-poste", style: "--p:" + p.c, text: court ? p.court : p.nom }) : el("span", { class: "rc-poste vide", text: "Poste ?" });
   }
+  // Photo choisie à la main (7 décembre 2026) : image réduite à 320 px en JPEG, gardée dans la fiche (pas de stockage de fichiers)
+  var PHOTO_MAIN = "ajoutée à la main dans le cockpit";
+  function imageReduite(fichier) {
+    return new Promise(function (ok, ko) {
+      if (!fichier || !/^image\//.test(fichier.type || "")) return ko(new Error("Choisis une image (JPEG, PNG, HEIC…)."));
+      var url = URL.createObjectURL(fichier), img = new Image();
+      img.onerror = function () { URL.revokeObjectURL(url); ko(new Error("Image illisible.")); };
+      img.onload = function () {
+        var r = Math.min(1, 320 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        var c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.naturalWidth * r)); c.height = Math.max(1, Math.round(img.naturalHeight * r));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = url;
+    });
+  }
+  function choisirPhoto(siChoisie) {
+    var champ = el("input", { type: "file", accept: "image/*", style: "position:fixed;left:-9999px" });
+    champ.addEventListener("change", function () {
+      var f = champ.files && champ.files[0]; champ.remove(); if (!f) return;
+      imageReduite(f).then(siChoisie).catch(function (e) { signaler(e.message); });
+    });
+    document.body.appendChild(champ); champ.click();
+  }
+  // Joueur d'un championnat : la photo va dans capacites_recherche (partagée avec les invités de Harnes)
+  function enregistrerPhotoLnv(l, data) {
+    var avant = l.photo, avantR = l.recherche;
+    l.photo = data || l.photoAppli || null;
+    l.recherche = Object.assign({}, l.recherche || {}, { photo: data, photo_credit: data ? PHOTO_MAIN : null });
+    dessiner();
+    db.from("capacites_recherche").upsert({ joueur_id: l.id, nom: nomLnv(l), photo: data, photo_credit: data ? PHOTO_MAIN : null }, { onConflict: "joueur_id" }).then(function (r) {
+      if (r.error) { l.photo = avant; l.recherche = avantR; signaler("Photo non enregistrée : " + r.error.message); dessiner(); }
+      else signaler(data ? "Photo enregistrée" : "Photo retirée");
+    });
+  }
+  function photoModifiable(src, initiales, choisir, retirer, classe) {
+    return el("div", { class: "lm-photo-cadre" }, [
+      src ? el("img", { class: classe || "lm-photo", src: src, alt: "", referrerpolicy: "no-referrer" }) : el("span", { class: (classe || "lm-photo") + " vide", text: initiales }),
+      el("div", { class: "lm-photo-actions" }, [
+        el("button", { type: "button", class: "lm-photo-btn", text: src ? "Changer la photo" : "Ajouter une photo", onclick: function () { choisirPhoto(choisir); } }),
+        src && retirer ? el("button", { type: "button", class: "lm-photo-btn discret", text: "Retirer", onclick: retirer }) : null])
+    ]);
+  }
+  // Parcours d'un joueur de championnat (7 décembre 2026) : clubs et équipe nationale tirés de la base mondiale (Wikidata),
+  // complétés par la recherche (faits publiés). Lu une fois par joueur.
+  var parcoursLnv = {};
+  function chargerParcours(l) {
+    if (!l.id || (l.id in parcoursLnv)) return;
+    parcoursLnv[l.id] = null;
+    db.from("volley_identites").select("personne_id").eq("source", "appli-club").eq("ref", String(l.id)).limit(1).then(function (r) {
+      var pid = r.data && r.data[0] && r.data[0].personne_id;
+      if (!pid) return [];
+      return db.from("volley_carrieres").select("*").eq("personne_id", pid).then(function (r2) { return r2.data || []; });
+    }).then(function (liste) { parcoursLnv[l.id] = liste || []; }, function () { parcoursLnv[l.id] = []; })
+      .then(function () { if ((S.lnvOuvert || S.joueurOuvert) && !enSaisie()) dessiner(); });
+  }
+  var JEUNES = /(moins de|under|\bu ?\d{2}\b|junior|jeunes|youth|espoir|universit)/i;
+  function blocParcours(l) {
+    var carr = parcoursLnv[l.id], rch = l.recherche || {};
+    if (carr === null || carr === undefined) return el("p", { class: "lnv-intro", text: "Chargement du parcours…" });
+    var annees = function (c) { return c.debut && c.fin ? (c.debut === c.fin ? String(c.debut) : c.debut + "–" + c.fin) : c.debut ? "depuis " + c.debut : c.fin ? "jusqu'en " + c.fin : "—"; };
+    var vus = {}, clubs = carr.filter(function (c) { return !c.selection; }).sort(function (x, y) { return (y.debut || 0) - (x.debut || 0); })
+      .filter(function (c) { var k = sansAccent(c.club) + "|" + (c.debut || ""); if (vus[k]) return false; vus[k] = 1; return true; });
+    var actuel = equipeLnv(l);
+    // Club actuel : celui de son championnat ; une ligne de Wikidata au nom proche (« Grand Nancy » / « Grand Nancy Volley-Ball ») est fondue dedans
+    var proche = function (x, y) { x = sansAccent(x).replace(/[^a-z0-9 ]/g, " ").trim(); y = sansAccent(y).replace(/[^a-z0-9 ]/g, " ").trim(); return !!x && !!y && (x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0); };
+    if (actuel) {
+      clubs = clubs.filter(function (c) { return !(proche(c.club, actuel) && (!c.fin || c.fin >= new Date().getFullYear() - 1)); });
+      clubs.unshift({ club: actuel, debut: null, fin: null, actuel: true });
+    }
+    var selA = carr.filter(function (c) { return c.selection && !JEUNES.test(c.club); });
+    var selJ = carr.filter(function (c) { return c.selection && JEUNES.test(c.club); });
+    // La recherche écrit « Allemagne A : … » pour une sélection en équipe A, et parfois le nombre de sélections
+    var mA = /(^|[;:.] |^)([A-ZÉ][\wÀ-ÿ'-]+(?: [A-Z][\wÀ-ÿ'-]+)?) A\b/.exec(rch.faits || "");
+    var mNb = /(\d+) sélections?\b/.exec(rch.faits || "");
+    // Sélections : la recherche d'abord (chiffre publié et daté), sinon Wikidata (matchs joués avec l'équipe nationale A)
+    var nbWd = selA.reduce(function (t, c) { return t + (c.matchs || 0); }, 0);
+    var nb = rch.selection && rch.selection.nb ? rch.selection.nb : mNb ? +mNb[1] : nbWd || null;
+    var srcNb = rch.selection && rch.selection.nb ? (rch.selection.source || "recherche") : mNb ? "recherche" : nbWd ? "Wikidata" : null;
+    var inter = selA.length || mA || (rch.selection && rch.selection.pays);
+    var pays = rch.selection && rch.selection.pays ? rch.selection.pays : mA ? mA[2] : selA.length ? selA[0].club : null;
+    if (pays && rch.selection && rch.selection.depuis && !selA.length) pays += " · depuis " + rch.selection.depuis;
+    var ligneNat = el("div", { class: "lm-nat" + (inter ? " oui" : "") }, [
+      el("b", { text: inter ? "International" : "Pas international connu" }),
+      el("span", { text: inter ? (pays || "") + (selA.length && selA[0].debut ? " · depuis " + selA[0].debut : "") : selJ.length ? "Sélections jeunes seulement" : "Aucune sélection A trouvée dans nos sources" }),
+      el("em", { title: srcNb ? "Source : " + srcNb : null, text: nb ? nb + " sélection" + (nb > 1 ? "s" : "") : inter ? "Nombre de sélections non publié" : "" }),
+      rch.selection && rch.selection.url ? el("a", { class: "lm-nat-src", href: rch.selection.url, target: "_blank", rel: "noopener noreferrer", text: "source" }) : null
+    ]);
+    return el("div", { class: "lm-parcours" }, [ligneNat,
+      clubs.length ? el("ul", { class: "mo-carriere" }, clubs.map(function (c) {
+        return el("li", {}, [el("b", { text: c.actuel ? "actuel" : annees(c) }), el("span", { text: c.club + (c.pays ? " · " + (PAYS_NOMS[c.pays] || c.pays) : "") }), el("em", { text: c.actuel ? "championnat" : "Wikidata" })]);
+      })) : null,
+      selJ.length ? el("p", { class: "lnv-intro", text: "Sélections jeunes : " + selJ.map(function (c) { return c.club; }).join(", ") + "." }) : null,
+      clubs.length <= 1 ? el("p", { class: "lnv-intro", text: "Anciens clubs inconnus de nos sources ouvertes (Wikidata) pour ce joueur." }) : null
+    ]);
+  }
   function avatarJoueur(j) {
     var p = posteDe(j), init = [j.prenom, j.nom].filter(Boolean).map(function (m) { return m.charAt(0); }).join("").toUpperCase() || "?", l = lnvDe(j);
+    if ((j.donnees || {}).photo) return el("img", { class: "rc-avatar photo", src: j.donnees.photo, alt: "", loading: "lazy", style: "--p:" + (p ? p.c : "#9a968f") });
     if (l && l.photo) return el("img", { class: "rc-avatar photo", src: l.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer", style: "--p:" + (p ? p.c : "#9a968f") });
     return el("span", { class: "rc-avatar", style: "--p:" + (p ? p.c : "#9a968f"), "aria-hidden": "true", text: init });
   }
@@ -4373,7 +4470,13 @@
     };
     page(0).then(function () {
       var par = {}; lignes.forEach(function (x) { par[x.joueur_id] = x; });
-      (baseLnv.joueurs || []).forEach(function (l) { l.recherche = par[l.id] || null; if (l.recherche && l.recherche.photo && !l.photo) l.photo = l.recherche.photo; });
+      (baseLnv.joueurs || []).forEach(function (l) {
+        if (!("photoAppli" in l)) l.photoAppli = l.photo || null;
+        l.recherche = par[l.id] || null;
+        // Une photo choisie à la main passe devant celle de l'appli ; une photo libre trouvée par recherche ne fait que combler
+        var r = l.recherche;
+        l.photo = r && r.photo && (r.photo_credit === PHOTO_MAIN || !l.photoAppli) ? r.photo : l.photoAppli;
+      });
       if (lignes.length && S.rubrique === "recrutement" && !enSaisie()) dessiner();
     }).catch(function () { /* table absente : rien à afficher */ });
   }
@@ -4887,9 +4990,11 @@
       el("a", { class: "btn-contour petit", href: "https://www.youtube.com/results?search_query=" + recherche, target: "_blank", rel: "noopener noreferrer", text: "▶ Vidéos" }),
       lienVB(nom, liensVB["a:" + l.id], "btn-contour petit")
     ];
-    if (l.id) chargerLiensVB([l.id], []);
+    if (l.id) { chargerLiensVB([l.id], []); chargerParcours(l); }
     var tete = el("header", { class: "lm-tete", style: "--p:" + (p ? p.c : "#9a968f") }, [
-      l.photo ? el("img", { class: "lm-photo", src: l.photo, alt: "Photo de " + nom, referrerpolicy: "no-referrer" }) : el("span", { class: "lm-photo vide", text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
+      l.id ? photoModifiable(l.photo, (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0), function (data) { enregistrerPhotoLnv(l, data); },
+        l.recherche && l.recherche.photo_credit === PHOTO_MAIN ? function () { enregistrerPhotoLnv(l, null); } : null)
+        : l.photo ? el("img", { class: "lm-photo", src: l.photo, alt: "Photo de " + nom, referrerpolicy: "no-referrer" }) : el("span", { class: "lm-photo vide", text: (l.prenom || "?").charAt(0) + (l.nom || "").charAt(0) }),
       el("div", { class: "lm-id" }, [
         el("p", { class: "surtitre", text: [equipeLnv(l), champLnv(l), det.numero_fictif ? null : "n° " + l.numero].filter(Boolean).join(" · ") +
           (l.autresClubs && l.autresClubs.length ? " (aussi " + l.autresClubs.map(equipeLnv).join(", ") + ")" : "") }),
@@ -4999,6 +5104,7 @@
       })())]) : null;
     var boite = el("div", { class: "lm", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [tete,
       el("div", { class: "lm-corps" }, [
+        el("h3", { class: "fp-titre", text: "Parcours et équipe nationale" }), l.id ? blocParcours(l) : null,
         el("h3", { class: "fp-titre", text: "Profil de jeu" }), comparer, el("div", { class: "lm-profil" }, [radarLnv(lv, autre), notes]),
         el("h3", { class: "fp-titre" }, ["Capacités", el("small", { text: " de 1 à 20, parmi les joueurs du même poste de sa ligue" })]), capacites,
         el("h3", { class: "fp-titre", text: "Statistiques de la saison" }), s.s ? stats : el("p", { class: "lnv-intro", text: "Pas encore joué cette saison." }),
@@ -5233,7 +5339,7 @@
       db.from("volley_personnes").select("*").eq("id", id).single(),
       db.from("volley_faits").select("champ, source, valeur, vu_le").eq("personne_id", id),
       db.from("volley_identites").select("source, ref, url, nom_source, vu_le").eq("personne_id", id),
-      db.from("volley_carrieres").select("club, pays, debut, fin, selection, source").eq("personne_id", id),
+      db.from("volley_carrieres").select("*").eq("personne_id", id),
       db.from("volley_stats").select("competition, saison, match_ref, equipe, stats, source, maj_le").eq("personne_id", id).order("saison", { ascending: false }),
       db.from("volley_historique").select("champ, avant, apres, le").eq("personne_id", id).order("le", { ascending: false }).limit(30)
     ]).then(function (r) {
@@ -5447,7 +5553,7 @@
       var nouveau = { activite_id: a.id, prenom: mots.length > 1 ? mots[0] : null, nom: mots.length > 1 ? mots.slice(1).join(" ") : mots[0],
         poste: poste && poste !== "aucun" ? poste : null, statut: "repere", donnees: S.filtreSuiviJ && S.filtreSuiviJ !== "personne" ? { suivi_par: S.filtreSuiviJ } : {} };
       db.from("joueurs").insert(nouveau).select().single().then(verifier).then(function (res) {
-        S.joueurs.push(res.data); S.joueurOuvert = res.data.id; S.ongletJoueur = "fiche"; dessiner();
+        S.joueurs.push(res.data); S.joueurOuvert = res.data.id; S.ongletJoueur = "modifier"; dessiner();
       });
     });
 
@@ -5507,7 +5613,7 @@
       var d = j.donnees || {}, age = ageJoueur(j), jr = j.prochaine_action_le ? joursDepuis(lireJour(j.prochaine_action_le)) : null;
       var sous = [age ? age + " ans" : null, d.nationalite, d.taille ? d.taille + " cm" : null].filter(Boolean).join(" · ");
       return el("li", { class: "ligne-part rc-ligne" + (S.joueurOuvert === j.id ? " ouverte" : "") + (j.statut === "ecarte" ? " abandon" : ""), "data-id": j.id }, [
-        el("button", { type: "button", class: "ligne-part-btn", onclick: function () { S.joueurOuvert = j.id; S.ongletJoueur = S.ongletJoueur || "fiche"; dessiner(); } }, [
+        el("button", { type: "button", class: "ligne-part-btn", onclick: function () { S.joueurOuvert = j.id; S.ongletJoueur = "fiche"; dessiner(); } }, [
           avatarJoueur(j),
           el("span", { class: "part-nom" }, [el("span", { class: "part-nom-tete" }, [el("b", { text: nomJoueur(j) }), pastilleSuivi(j)]), el("small", { text: sous || "À compléter" })]),
           el("span", { class: "rc-col-poste" }, [pucePoste(j)]),
@@ -5536,7 +5642,7 @@
         el("div", { class: "rc-colonne-tete" }, [el("b", { text: p.nom }), el("em", { text: String(cs.length) })]),
         el("div", { class: "rc-cartes" }, cs.length ? cs.map(function (j) {
           var d = j.donnees || {}, age = ageJoueur(j);
-          return el("button", { type: "button", class: "rc-carte" + (j.statut === "ecarte" ? " abandon" : ""), onclick: function () { S.joueurOuvert = j.id; S.ongletJoueur = S.ongletJoueur || "fiche"; dessiner(); } }, [
+          return el("button", { type: "button", class: "rc-carte" + (j.statut === "ecarte" ? " abandon" : ""), onclick: function () { S.joueurOuvert = j.id; S.ongletJoueur = "fiche"; dessiner(); } }, [
             el("span", { class: "rc-carte-tete" }, [el("b", { text: nomJoueur(j) }), pastilleSuivi(j)]),
             el("small", { text: [age ? age + " ans" : null, d.taille ? d.taille + " cm" : null, d.equipe].filter(Boolean).join(" · ") || "À compléter" }),
             el("span", { class: "rc-carte-pied" }, [puceStatut(j), etoiles(j.note, true), j.prix ? el("span", { class: "rc-prix", text: eurosJ(j.prix) }) : null])
@@ -5559,7 +5665,7 @@
     ].concat(videos.slice(0, 3).map(function (v, i) {
       return el("a", { class: "btn-contour petit rc-video-lien", href: lienSur(v.url), target: "_blank", rel: "noopener noreferrer", text: "▶ " + (v.titre || "Vidéo " + (i + 1)) });
     })).filter(Boolean);
-    var panneau = el("aside", { class: "panneau-part rc-panneau", role: "dialog", "aria-label": "Fiche " + nomJoueur(j), style: "--c:" + a.couleur + ";--pc:" + couleurPartenaire(j) }, [
+    var panneau = el("aside", { class: "panneau-part rc-panneau" + (onglet === "fiche" ? " rc-large" : ""), role: "dialog", "aria-label": "Fiche " + nomJoueur(j), style: "--c:" + a.couleur + ";--pc:" + couleurPartenaire(j) }, [
       el("header", { class: "panneau-tete teinte-part" }, [
         el("div", {}, [el("p", { class: "surtitre", text: (posteDe(j) || { nom: "Joueur" }).nom }), el("h3", { text: nomJoueur(j) }),
           el("div", { class: "panneau-puces" }, [pastilleSuivi(j), puceStatut(j), etoiles(j.note),
@@ -5570,10 +5676,10 @@
           raccourcis.length ? el("div", { class: "rc-raccourcis" }, raccourcis) : null]),
         el("button", { type: "button", class: "btn-icone fermer-panneau", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
       ]),
-      el("nav", { class: "panneau-onglets" }, [["fiche", "Fiche"], ["echanges", "Échanges" + (echanges.length ? " · " + echanges.length : "")]].map(function (o) {
+      el("nav", { class: "panneau-onglets" }, [["fiche", "Fiche"], ["modifier", "Modifier"], ["echanges", "Échanges" + (echanges.length ? " · " + echanges.length : "")]].map(function (o) {
         return el("button", { type: "button", class: onglet === o[0] ? "actif" : "", "aria-pressed": onglet === o[0] ? "true" : "false", text: o[1], onclick: function () { S.ongletJoueur = o[0]; dessiner(); } });
       })),
-      el("div", { class: "panneau-corps" }, onglet === "echanges" ? echangesJoueur(j) : [lnvDe(j) ? blocStatsLnv(lnvDe(j)) : null, ficheJoueur(j, a)])
+      el("div", { class: "panneau-corps" }, onglet === "echanges" ? echangesJoueur(j) : onglet === "modifier" ? [lnvDe(j) ? blocStatsLnv(lnvDe(j)) : null, ficheJoueur(j, a)] : [vueJoueur(j, a)])
     ]);
     return el("div", { class: "panneau-part-cadre" }, [el("div", { class: "panneau-voile", onclick: fermer }), panneau]);
   }
@@ -5604,6 +5710,63 @@
     };
   }
 
+  // Vue d'un joueur suivi (7 décembre 2026, demande d'Antonin) : la fiche s'ouvre comme celle d'un joueur de championnat
+  // (photo, radar, capacités, parcours) ; « Modifier la fiche » passe au formulaire, qui revient ici une fois enregistré.
+  function vueJoueur(j, a) {
+    var d = j.donnees || {}, ag = d.agent || {}, l = lnvDe(j), p = posteDe(j);
+    if (l && l.id) chargerParcours(l);
+    var lv = l ? notesAvecSuivi(l, j) : null;
+    var photo = d.photo || (l && l.photo) || null, init = ((j.prenom || "?").charAt(0) + (j.nom || "").charAt(0)).toUpperCase();
+    var modifier = function () { S.ongletJoueur = "modifier"; dessiner(); };
+    var info = function (lib, v) { return v == null || v === "" ? null : el("div", {}, [el("dt", { text: lib }), el("dd", { text: String(v) })]); };
+    var age = ageJoueur(j);
+    var infos = [
+      info("Poste", p ? p.nom : null), info("Âge", age ? age + " ans" : null), info("Taille", d.taille ? d.taille + " cm" : null),
+      info("Main", d.main === "gaucher" ? "Gaucher" : d.main === "droitier" ? "Droitier" : null),
+      info("Hauteur d'attaque", d.attaque ? d.attaque + " cm" : null), info("Hauteur au contre", d.contre ? d.contre + " cm" : null),
+      info("Nationalité", d.nationalite || (l && l.nationalite)), info("Formé localement (JFL)", d.jfl === "oui" ? "Oui" : d.jfl === "non" ? "Non" : null),
+      info("Équipe", d.equipe ? d.equipe + (d.division ? " (" + d.division + ")" : "") : l ? equipeLnv(l) + " (" + champLnv(l) + ")" : null),
+      info("Fin de contrat", d.fin_contrat), info("Prix demandé", j.prix ? eurosJ(j.prix) + " net / mois" + (d.mois ? " sur " + d.mois + " mois" : "") : null),
+      info("Avantages demandés", d.avantages), info("Repéré par", d.source)
+    ].filter(Boolean);
+    var haut = el("div", { class: "rv-haut" }, [
+      photo ? el("img", { class: "rv-photo", src: photo, alt: "Photo de " + nomJoueur(j), referrerpolicy: "no-referrer" }) : el("span", { class: "rv-photo vide", style: "--p:" + (p ? p.c : "#9a968f"), text: init }),
+      el("div", { class: "rv-infos" }, [infos.length ? el("dl", { class: "rv-dl" }, infos) : el("p", { class: "lnv-intro", text: "Fiche encore vide : clique sur « Modifier la fiche » pour la remplir." }),
+        el("div", { class: "rv-actions" }, [el("button", { type: "button", class: "btn-plein petit", text: "Modifier la fiche", onclick: modifier }),
+          l ? el("button", { type: "button", class: "btn-contour petit", text: "Fiche de championnat", onclick: function () { S.joueurOuvert = null; S.lnvOuvert = l.equipe + "-" + l.numero; dessiner(); } }) : null])]),
+      lv && lv.notes && lv.notes.gen ? el("div", { class: "lm-note rv-note", title: "Note générale de 50 à 95" + (lv.avecSuivi ? ", avec tes notes" : "") }, [el("b", { text: String(lv.notes.gen) }), el("span", { text: lv.avecSuivi ? "avec tes notes" : lv.avecRecherche ? "avec la recherche" : "note" })]) : null
+    ]);
+    var parties = [haut];
+    var section = function (titre, contenu) { if (contenu && (!Array.isArray(contenu) || contenu.filter(Boolean).length)) parties.push(el("h3", { class: "fp-titre", text: titre })); parties = parties.concat(contenu); };
+    if (l) {
+      var jauges = el("div", { class: "lm-notes" }, axesLnv(l).map(function (ax) {
+        var v = lv.notes && lv.notes[ax.cle];
+        return el("div", { class: "lm-jauge", title: ax.aide }, [el("span", { text: ax.nom }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
+      }));
+      section("Profil de jeu", [el("div", { class: "lm-profil rv-profil" }, [radarLnv(lv, null), jauges])]);
+      section("Capacités", [grilleCapacites(lv, j, null)]);
+      if (l.id) section("Parcours et équipe nationale", [blocParcours(l)]);
+      parties.push(blocStatsLnv(l));
+    } else {
+      var capa = d.capacites || {}, cles = Object.keys(capa).filter(function (k) { return k in CAPACITES; });
+      section("Capacités", cles.length ? [el("ul", { class: "rv-capa" }, cles.map(function (k) { return el("li", {}, [el("span", { text: CAPACITES[k][0] }), el("b", { text: capa[k] + "/20" })]); })),
+        capa.source ? el("p", { class: "lnv-intro", text: "D'où viennent ces notes : " + capa.source }) : null]
+        : [el("p", { class: "lnv-intro", text: "Pas de radar : ce joueur n'est relié à aucun championnat de la base, et aucune note n'a encore été mise dans sa fiche." })]);
+    }
+    if (d.points_forts || d.points_faibles) section("Ce qu'il apporte", [el("div", { class: "rv-deux" }, [
+      d.points_forts ? el("div", { class: "rv-bloc forts" }, [el("h4", { text: "Points forts" }), el("p", { text: d.points_forts })]) : null,
+      d.points_faibles ? el("div", { class: "rv-bloc faibles" }, [el("h4", { text: "Points à travailler" }), el("p", { text: d.points_faibles })]) : null])]);
+    var videos = (d.videos || []).filter(function (v) { return lienSur(v.url); });
+    if (videos.length) section("Vidéos", [el("ul", { class: "rv-videos" }, videos.map(function (v, i) { return el("li", {}, [el("a", { href: lienSur(v.url), target: "_blank", rel: "noopener noreferrer", text: "▶ " + (v.titre || "Vidéo " + (i + 1)) })]); }))]);
+    if ((d.stats || []).length) section("Statistiques notées à la main", [el("div", { class: "lm-saisons" }, [el("table", {}, [
+      el("thead", {}, [el("tr", {}, ["Saison", "Matchs", "Sets", "Points", "Attaque %", "Récep. %", "Aces", "Contres"].map(function (t) { return el("th", { text: t }); }))]),
+      el("tbody", {}, d.stats.map(function (s) { return el("tr", {}, ["saison", "matchs", "sets", "points", "attaque", "reception", "aces", "contres"].map(function (k) { return el("td", { text: s[k] == null ? "—" : String(s[k]) }); })); }))])])]);
+    if (ag.nom || ag.agence || ag.tel || ag.email || ag.frais) section("Agent", [el("dl", { class: "rv-dl" }, [info("Nom", ag.nom), info("Agence", ag.agence), info("Téléphone", ag.tel), info("E-mail", ag.email), info("Commission", ag.frais)].filter(Boolean))]);
+    if (j.prochaine_action || d.notes) section("Suivi", [el("dl", { class: "rv-dl" }, [info("Prochaine action", j.prochaine_action ? j.prochaine_action + (j.prochaine_action_le ? " (" + quand(lireJour(j.prochaine_action_le)) + ")" : "") : null)].filter(Boolean)),
+      d.notes ? el("p", { class: "rv-notes", text: d.notes }) : null]);
+    return el("div", { class: "rv" }, parties);
+  }
+
   function ficheJoueur(j, a) {
     var d = j.donnees || {}, ag = d.agent || {};
     var saisie = function (v, ph, type, extra) { return el("input", Object.assign({ type: type || "text", value: v == null ? "" : v, placeholder: ph || "" }, type === "number" ? { step: "any", inputmode: "decimal" } : {}, extra || {})); };
@@ -5632,6 +5795,15 @@
       action: saisie(j.prochaine_action, "Ex. Rappeler son agent"), actionLe: saisie(j.prochaine_action_le, "", "date")
     };
     f.forts.value = d.points_forts || ""; f.faibles.value = d.points_faibles || ""; f.notes.value = d.notes || "";
+    // Photo (7 décembre 2026) : choisie à la main, sinon celle de son championnat
+    var photoSuivi = d.photo || null, blocPhoto = el("div", { class: "rc-photo-bloc" });
+    var dessinerPhoto = function () {
+      var lp = lnvDe(j);
+      blocPhoto.replaceChildren(photoModifiable(photoSuivi || (lp && lp.photo) || null, ((j.prenom || "?").charAt(0) + (j.nom || "").charAt(0)).toUpperCase(),
+        function (data) { photoSuivi = data; dessinerPhoto(); }, photoSuivi ? function () { photoSuivi = null; dessinerPhoto(); } : null, "rc-photo"),
+        el("p", { class: "aide-champ", text: photoSuivi ? "Photo choisie à la main (enregistrée avec la fiche)." : lp && lp.photo ? "Photo de son championnat." : "Aucune photo pour l'instant." }));
+    };
+    dessinerPhoto();
     // Note : 5 étoiles cliquables (un second clic sur la même étoile remet à zéro)
     var note = +j.note || 0, blocNote = el("div", { class: "rc-noter", role: "radiogroup", "aria-label": "Note" });
     var dessinerNote = function () {
@@ -5670,7 +5842,7 @@
       { cle: "aces", nom: "Aces", type: "number" }, { cle: "contres", nom: "Contres", type: "number" }], false, "+ Ajouter une saison");
     var form = el("form", { class: "fiche fiche-part rc-fiche" }, [
       el("datalist", { id: "rc-divisions" }, DIVISIONS.map(function (x) { return el("option", { value: x }); })),
-      sectionFiche("Joueur", [el("div", { class: "fp-grille" }, [champFiche("Prénom", f.prenom), champFiche("Nom", f.nom),
+      sectionFiche("Joueur", [blocPhoto, el("div", { class: "fp-grille" }, [champFiche("Prénom", f.prenom), champFiche("Nom", f.nom),
         champFiche("Poste", f.poste), champFiche("Statut", f.statut),
         champFiche("Date de naissance", f.naissance), champFiche("Âge (si pas de date)", f.age),
         champFiche("Nationalité", f.nationalite), champFiche("Joueur formé localement (JFL)", f.jfl),
@@ -5719,7 +5891,7 @@
         fin_contrat: v(f.fin_contrat), source: v(f.source), volleybox: lienSur(v(f.volleybox)), mois: n(f.mois), avantages: v(f.avantages),
         agent: { nom: v(f.ag_nom), agence: v(f.ag_agence), tel: v(f.ag_tel), email: v(f.ag_email), frais: v(f.frais) },
         points_forts: v(f.forts), points_faibles: v(f.faibles), notes: v(f.notes),
-        videos: videos.valeur(), stats: stats.valeur()
+        videos: videos.valeur(), stats: stats.valeur(), photo: photoSuivi
       });
       var nCapa = {};
       Object.keys(champsCapa).forEach(function (k) { var x = n(champsCapa[k]); if (x != null) nCapa[k] = Math.max(1, Math.min(20, Math.round(x))); });
@@ -5730,9 +5902,7 @@
       var maj = { prenom: v(f.prenom), nom: v(f.nom) || j.nom, poste: v(f.poste), statut: f.statut.value || "repere", prix: n(f.prix), note: note || null,
         prochaine_action: v(f.action), prochaine_action_le: v(f.actionLe), donnees: donnees };
       enregistrerJoueur(j, maj).then(function () { signaler("Fiche enregistrée"); });
-      S.joueurOuvert = null; dessiner();
-      var ligne = app.querySelector('.rc-ligne[data-id="' + j.id + '"]');
-      if (ligne) { ligne.classList.add("vient-de-bouger"); ligne.scrollIntoView({ block: "center", behavior: mouvementReduit ? "auto" : "smooth" }); }
+      S.ongletJoueur = "fiche"; dessiner();
     });
     return form;
   }

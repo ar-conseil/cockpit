@@ -4973,6 +4973,51 @@
         "« ≈ » : qualité estimée à partir de ses statistiques, en attendant une note observée. Pour un joueur suivi, toutes les notes se modifient dans sa fiche de suivi (« ta note »), et son radar en tient compte." })
     ]);
   }
+  // Comparaison (6 décembre 2026, aussi sur la fiche d'un joueur suivi depuis le 7 décembre) : recherche par nom parmi tous les
+  // joueurs des championnats, toutes ligues ; le joueur choisi se superpose sur le radar.
+  function cleLnv(x) { return x ? x.equipe + "-" + x.numero : null; }
+  function joueurCompare(l) {
+    if (!S.lnvCompare || !baseLnv.joueurs || S.lnvComparePour !== cleLnv(l)) return null;
+    return baseLnv.joueurs.filter(function (x) { return cleLnv(x) === S.lnvCompare; })[0] || null;
+  }
+  function blocComparer(l, autre) {
+    var ligneComp = function (x) {
+      var px = POSTES.filter(function (q) { return q.id === posteIdLnv(x.poste); })[0];
+      return el("li", {}, [el("button", { type: "button", class: "lm-comp-choix", onclick: function () { S.lnvCompare = x.equipe + "-" + x.numero; S.lnvComparePour = cleLnv(l); dessiner(); } }, [
+        x.photo ? el("img", { src: x.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (px ? px.c : "#9a968f"), text: (x.prenom || "?").charAt(0) + (x.nom || "").charAt(0) }),
+        el("span", {}, [el("b", { text: nomLnv(x) }), el("small", { text: [px ? px.nom : x.poste, equipeLnv(x), champLnv(x)].filter(Boolean).join(" · ") })]),
+        el("em", { text: x.notes && x.notes.gen ? String(x.notes.gen) : "—" })])]);
+    };
+    var resultatsComp = el("ul", { class: "lm-comp-liste" });
+    var proposer = function (q) {
+      q = sansAccent(q);
+      var liste;
+      if (!q) liste = baseLnv.joueurs.filter(function (x) { return x !== l && profilIdLnv(x) === profilIdLnv(l) && champLnv(x) === champLnv(l) && aJoue(x); })
+        .sort(function (x, y) { return y.notes.gen - x.notes.gen; }).slice(0, 6);
+      else {
+        var mots = q.split(" ");
+        liste = baseLnv.joueurs.filter(function (x) {
+          if (x === l) return false; var t = sansAccent([x.prenom, x.nom, equipeLnv(x)].join(" "));
+          return mots.every(function (m) { return t.indexOf(m) >= 0; });
+        }).sort(function (x, y) { return (profilIdLnv(y) === profilIdLnv(l)) - (profilIdLnv(x) === profilIdLnv(l)) || ((y.notes || {}).gen || 0) - ((x.notes || {}).gen || 0); }).slice(0, 10);
+      }
+      resultatsComp.replaceChildren.apply(resultatsComp, liste.length ? liste.map(ligneComp) : [el("li", { class: "vide", text: "Aucun joueur trouvé." })]);
+      if (!q) resultatsComp.insertBefore(el("li", { class: "lm-comp-titre", text: "Les meilleurs du poste dans sa ligue" }), resultatsComp.firstChild);
+    };
+    var champComp = el("input", { type: "search", class: "rc-recherche", placeholder: "Comparer avec un joueur : tape un nom ou un club", "aria-label": "Chercher un joueur à comparer", autocomplete: "off" });
+    champComp.addEventListener("input", function () { proposer(champComp.value); resultatsComp.hidden = false; });
+    champComp.addEventListener("focus", function () { proposer(champComp.value); resultatsComp.hidden = false; });
+    champComp.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !resultatsComp.hidden) { ev.stopPropagation(); resultatsComp.hidden = true; } });
+    resultatsComp.hidden = true;
+    var comparer = el("div", { class: "lm-comparer" }, [
+      autre ? el("div", { class: "lm-comp-actuel" }, [el("span", { text: "Comparé à " }), el("b", { text: nomLnv(autre) }), el("small", { text: " · " + equipeLnv(autre) + " · " + champLnv(autre) }),
+        el("button", { type: "button", class: "btn-contour petit", text: "Retirer", onclick: function () { S.lnvCompare = null; dessiner(); } })]) : null,
+      el("div", { class: "lm-comp-cherche" }, [champComp, resultatsComp]),
+      autre && champLnv(autre) !== champLnv(l) ? el("p", { class: "lm-comp-avert", text: "Attention : ces deux joueurs ne sont pas dans la même ligue. Chaque note le classe dans sa propre ligue : un 90 en Ligue B ne vaut pas un 90 en SuperLega." }) : null,
+      autre && profilIdLnv(autre) !== profilIdLnv(l) ? el("p", { class: "lm-comp-avert", text: "Postes différents : seuls les axes communs aux deux postes se superposent." }) : null
+    ]);
+    return comparer;
+  }
   function modaleLnv(a, l, suivi, suivre) {
     var lv = notesAvecSuivi(l, suivi);
     var s = statsLnv(l), c = chiffresLnv(l), nom = nomLnv(l), p = POSTES.filter(function (x) { return x.id === posteIdLnv(l.poste); })[0];
@@ -5016,7 +5061,7 @@
         rang ? el("small", { text: rang + (rang === 1 ? "er" : "e") + " sur " + memePoste.length + (p ? " au poste" : "") }) : null]),
       el("button", { type: "button", class: "btn-icone fermer-panneau lm-fermer", "aria-label": "Fermer", onclick: fermer }, [el("span", { text: "×" })])
     ]);
-    var autre = S.lnvCompare ? baseLnv.joueurs.filter(function (x) { return (x.equipe + "-" + x.numero) === S.lnvCompare; })[0] || null : null;
+    var autre = joueurCompare(l);
     var notes = el("div", { class: "lm-notes" }, axesLnv(l).map(function (ax) {
       var v = lv.notes && lv.notes[ax.cle];
       return el("div", { class: "lm-jauge", title: ax.aide }, [el("span", { text: ax.nom }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
@@ -5060,41 +5105,7 @@
       }))])]) : null;
     // Comparaison (6 décembre 2026) : recherche par nom parmi tous les joueurs de la base, toutes ligues ; le joueur choisi
     // se superpose sur le radar. Sans recherche : les meilleurs du même poste dans sa ligue.
-    var ligneComp = function (x) {
-      var px = POSTES.filter(function (q) { return q.id === posteIdLnv(x.poste); })[0];
-      return el("li", {}, [el("button", { type: "button", class: "lm-comp-choix", onclick: function () { S.lnvCompare = x.equipe + "-" + x.numero; dessiner(); } }, [
-        x.photo ? el("img", { src: x.photo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "rc-avatar", style: "--p:" + (px ? px.c : "#9a968f"), text: (x.prenom || "?").charAt(0) + (x.nom || "").charAt(0) }),
-        el("span", {}, [el("b", { text: nomLnv(x) }), el("small", { text: [px ? px.nom : x.poste, equipeLnv(x), champLnv(x)].filter(Boolean).join(" · ") })]),
-        el("em", { text: x.notes && x.notes.gen ? String(x.notes.gen) : "—" })])]);
-    };
-    var resultatsComp = el("ul", { class: "lm-comp-liste" });
-    var proposer = function (q) {
-      q = sansAccent(q);
-      var liste;
-      if (!q) liste = baseLnv.joueurs.filter(function (x) { return x !== l && profilIdLnv(x) === profilIdLnv(l) && champLnv(x) === champLnv(l) && aJoue(x); })
-        .sort(function (x, y) { return y.notes.gen - x.notes.gen; }).slice(0, 6);
-      else {
-        var mots = q.split(" ");
-        liste = baseLnv.joueurs.filter(function (x) {
-          if (x === l) return false; var t = sansAccent([x.prenom, x.nom, equipeLnv(x)].join(" "));
-          return mots.every(function (m) { return t.indexOf(m) >= 0; });
-        }).sort(function (x, y) { return (profilIdLnv(y) === profilIdLnv(l)) - (profilIdLnv(x) === profilIdLnv(l)) || ((y.notes || {}).gen || 0) - ((x.notes || {}).gen || 0); }).slice(0, 10);
-      }
-      resultatsComp.replaceChildren.apply(resultatsComp, liste.length ? liste.map(ligneComp) : [el("li", { class: "vide", text: "Aucun joueur trouvé." })]);
-      if (!q) resultatsComp.insertBefore(el("li", { class: "lm-comp-titre", text: "Les meilleurs du poste dans sa ligue" }), resultatsComp.firstChild);
-    };
-    var champComp = el("input", { type: "search", class: "rc-recherche", placeholder: "Comparer avec un joueur : tape un nom ou un club", "aria-label": "Chercher un joueur à comparer", autocomplete: "off" });
-    champComp.addEventListener("input", function () { proposer(champComp.value); resultatsComp.hidden = false; });
-    champComp.addEventListener("focus", function () { proposer(champComp.value); resultatsComp.hidden = false; });
-    champComp.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !resultatsComp.hidden) { ev.stopPropagation(); resultatsComp.hidden = true; } });
-    resultatsComp.hidden = true;
-    var comparer = el("div", { class: "lm-comparer" }, [
-      autre ? el("div", { class: "lm-comp-actuel" }, [el("span", { text: "Comparé à " }), el("b", { text: nomLnv(autre) }), el("small", { text: " · " + equipeLnv(autre) + " · " + champLnv(autre) }),
-        el("button", { type: "button", class: "btn-contour petit", text: "Retirer", onclick: function () { S.lnvCompare = null; dessiner(); } })]) : null,
-      el("div", { class: "lm-comp-cherche" }, [champComp, resultatsComp]),
-      autre && champLnv(autre) !== champLnv(l) ? el("p", { class: "lm-comp-avert", text: "Attention : ces deux joueurs ne sont pas dans la même ligue. Chaque note le classe dans sa propre ligue : un 90 en Ligue B ne vaut pas un 90 en SuperLega." }) : null,
-      autre && profilIdLnv(autre) !== profilIdLnv(l) ? el("p", { class: "lm-comp-avert", text: "Postes différents : seuls les axes communs aux deux postes se superposent." }) : null
-    ]);
+    var comparer = blocComparer(l, autre);
     // Détail brut de la source (Bundesliga, Lega Volley, NCAA, PlusLiga), replié
     var detailSource = l.detail ? el("details", { class: "lm-source" }, [el("summary", { text: "Détail de la source" }),
       el("dl", {}, (function () {
@@ -5672,6 +5683,13 @@
     }));
     var horsListe = ["base", "monde", "sources"].indexOf(vue) >= 0;
     var corps = vue === "base" ? vueBaseLnv(a, tous) : vue === "monde" ? vueMonde(a, tous) : vue === "sources" ? vueSourcesMonde(a) : vue === "postes" ? tableauPostes(a, liste) : listeJoueurs(a, liste);
+    // « Fiche de championnat » ouverte depuis la fiche d'un joueur suivi (vue Liste ou Par poste) : la fiche s'ouvre par-dessus.
+    var modaleHors = null;
+    if (vue !== "base" && S.lnvOuvert) {
+      chargerBaseLnv(false);
+      var lo = baseLnv.joueurs && baseLnv.joueurs.filter(function (x) { return cleLnv(x) === S.lnvOuvert; })[0];
+      if (lo) modaleHors = modaleLnv(a, lo, tous.filter(function (x) { return cleLnv(lnvDe(x)) === S.lnvOuvert; })[0], function () {});
+    }
     var panneau = null;
     if (S.joueurOuvert) { var jo = tous.filter(function (j) { return j.id === S.joueurOuvert; })[0]; if (jo) panneau = panneauJoueur(jo, a); }
     return el("section", { class: "section rc", id: "s-recrutement", style: "--c:" + a.couleur }, [
@@ -5680,7 +5698,7 @@
       horsListe ? null : postesBloc, horsListe ? null : barre,
       poste && !horsListe ? el("div", { class: "liste-part-titre" }, [el("button", { type: "button", class: "puce-choix actif", onclick: function () { S.filtrePoste = ""; dessiner(); } },
         [poste === "aucun" ? "Sans poste" : (posteDe({ poste: poste }) || {}).nom, el("em", { text: "×" })])]) : null,
-      horsListe ? null : ajout, corps, panneau
+      horsListe ? null : ajout, corps, panneau, modaleHors
     ]);
   }
 
@@ -5819,7 +5837,8 @@
         var v = lv.notes && lv.notes[ax.cle];
         return el("div", { class: "lm-jauge", title: ax.aide }, [el("span", { text: ax.nom }), el("i", {}, [el("i", { style: "width:" + (v ? Math.max(4, (v - 45) / 50 * 100) : 0) + "%" })]), el("b", { text: v ? String(v) : "—" })]);
       }));
-      section("Profil de jeu", [el("div", { class: "lm-profil rv-profil" }, [radarLnv(lv, null), jauges])]);
+      var autreJ = joueurCompare(l);
+      section("Profil de jeu", [blocComparer(l, autreJ), el("div", { class: "lm-profil rv-profil" }, [radarLnv(lv, autreJ), jauges])]);
       section("Capacités", [grilleCapacites(lv, j, null)]);
       if (l.id) section("Parcours et équipe nationale", [blocParcours(l)]);
       parties.push(blocStatsLnv(l));

@@ -3136,3 +3136,10 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .nat-puce .drapeau { font-size: 15px; line-height: 1; }
 
 @media (max-width: 720px) { .mo-liste .lnv-ligne .mo-note { display: none; } }
+
+/* Espace club (application du club ouverte dans la page Harnes Volley) */
+.section-club { padding-top: 18px; gap: 10px; }
+.club-cadre { border-radius: 16px; overflow: hidden; background: #0a0a0c; box-shadow: 0 0 0 1px rgba(15, 15, 15, .08), 0 18px 50px -20px rgba(0, 0, 0, .35); }
+.club-iframe { display: block; width: 100%; height: calc(100vh - 130px); min-height: 560px; border: 0; }
+.club-lien { margin: 0; font-size: 13px; display: flex; justify-content: flex-end; gap: 18px; } .club-lien a { color: inherit; opacity: .6; }
+@media (max-width: 760px) { .club-iframe { height: calc(100vh - 230px); } .club-cadre { border-radius: 12px; } }

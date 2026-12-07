@@ -3172,3 +3172,8 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .av-actions { display: flex; gap: 8px; align-items: center; }
 @media (max-width: 760px) { .av-carte { grid-template-columns: 1fr; } }
 
+/* Lien vers l'application Recrutement des invités (7 décembre 2026) */
+.rc-lien-appli { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; margin-right: 10px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid var(--filet-fort); background: var(--papier); font-size: 13px; font-weight: 500; color: inherit; text-decoration: none; white-space: nowrap; }
+.rc-lien-appli::after { content: "\2197"; font-size: 12px; opacity: .6; }
+.rc-lien-appli:hover { background: var(--survol); }

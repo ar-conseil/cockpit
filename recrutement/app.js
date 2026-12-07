@@ -856,17 +856,6 @@
         el("button", { type: "submit", class: "btn-principal", text: "Enregistrer" })
       ])
     ]);
-    // Documents analysés par l'IA (même module que le cockpit : assets/documents-ia.js), en haut de la fiche
-    if (window.DocumentsIA) form.querySelector(".edition-corps").prepend(window.DocumentsIA({
-      db: db, capacites: RC.CAPACITES, invite: !S.proprio, classeBouton: { plein: "btn-principal petit", texte: "btn-lien" },
-      qualite: function (cle) { return champsCapa[cle] || null; }, sourceCapa: sourceCapa,
-      champs: { prenom: f.prenom, nom: f.nom, poste: f.poste, nationalite: f.nationalite, date_naissance: f.naissance, age: f.age, taille: f.taille, main: f.main,
-        hauteur_attaque: f.attaque, hauteur_contre: f.contre, club_actuel: f.equipe, division: f.division, fin_contrat: f.fin_contrat, volleybox: f.volleybox,
-        telephone: f.tel, agent_nom: f.ag_nom, agent_agence: f.ag_agence, agent_telephone: f.ag_tel, agent_email: f.ag_email, agent_commission: f.frais,
-        prix_mensuel: f.prix, nombre_mois: f.mois, avantages: f.avantages },
-      textes: { points_forts: f.forts, points_faibles: f.faibles, faits: f.notes },
-      joueur: function () { return { nom: [f.prenom.value, f.nom.value].filter(Boolean).join(" ") || nomJoueur(j), poste: f.poste.value || null, club: f.equipe.value || (l && l.club) || null, annee: l && l.annee || null }; }
-    }));
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       var v = function (i) { var x = i.value.trim(); return x === "" ? null : x; };

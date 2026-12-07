@@ -484,7 +484,8 @@
     ]);
     var sections = [];
     if (l) {
-      sections.push(blocSection("Profil de jeu", profil6(l), "Six axes comparés aux joueurs de sa ligue, saison par saison : 95 = le meilleur. Touche un axe pour voir ses critères. Ne pas comparer deux ligues sur cette échelle."));
+      // Même radar que le cockpit (choix d'Antonin, 7 décembre 2026) : les familles de son poste, avec la moyenne du poste dans sa ligue
+      sections.push(blocSection("Profil de jeu", el("div", { class: "profil" }, [radar(lv, null, false), jauges(lv)]), "Notes de 50 à 95 comparées aux joueurs du même poste de sa ligue : 95 = le meilleur. Ne pas comparer deux ligues sur cette échelle."));
       sections.push(blocSection("Capacités", grilleCapacites(lv, j, null), "Sur 20. Les qualités observées (technique, mental…) se notent dans la fiche ; « ≈ » = estimé d'après ses statistiques."));
       sections.push(blocSection("Saison " + saisonCourante(), statsSaison(l), "Source : " + RC.SOURCES_STATS[RC.statsLnv(l).source] + (l.maj_le ? " · mise à jour " + quand(new Date(l.maj_le)) : "")));
       var sp = RC.saisonsLnv(l);

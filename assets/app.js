@@ -6109,7 +6109,9 @@
     if (S.joueurOuvert) { var jo = tous.filter(function (j) { return j.id === S.joueurOuvert; })[0]; if (jo) panneau = panneauJoueur(jo, a); }
     return el("section", { class: "section rc", id: "s-recrutement", style: "--c:" + a.couleur }, [
       el("div", { class: "volets-part" }, [
-        el("p", { class: "aside", text: nbs["en-cours"] + (nbs["en-cours"] > 1 ? " joueurs suivis" : " joueur suivi") + (nbs.signe ? " · " + nbs.signe + " signé" + (nbs.signe > 1 ? "s" : "") : "") }), vues]),
+        el("p", { class: "aside", text: nbs["en-cours"] + (nbs["en-cours"] > 1 ? " joueurs suivis" : " joueur suivi") + (nbs.signe ? " · " + nbs.signe + " signé" + (nbs.signe > 1 ? "s" : "") : "") }),
+        // Lien vers l'application des invités (Roman, Nicolas) pour vérifier ce qu'ils voient (demande d'Antonin, 7 décembre 2026)
+        el("a", { class: "rc-lien-appli", href: "recrutement/", target: "_blank", rel: "noopener", title: "Ce que voient Roman et Nicolas", text: "Application Recrutement" }), vues]),
       horsListe ? null : postesBloc, horsListe ? null : barre,
       poste && !horsListe ? el("div", { class: "liste-part-titre" }, [el("button", { type: "button", class: "puce-choix actif", onclick: function () { S.filtrePoste = ""; dessiner(); } },
         [poste === "aucun" ? "Sans poste" : (posteDe({ poste: poste }) || {}).nom, el("em", { text: "×" })])]) : null,

@@ -902,6 +902,7 @@ main[data-projet]:not([data-projet=""]) .rubriques button.actif { background: co
 .victor-frise li::before { content: ""; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 .victor-frise time { font: 500 12px var(--mono); color: var(--encre-2); }
 .victor-frise li.orias { font-weight: 600; }
+.victor-frise li.creneau { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent); color: var(--encre-2); }
 .victor-frise li.passe { opacity: .45; }
 .victor-frise li.passe span { text-decoration: line-through; text-decoration-color: var(--encre-3); }
 

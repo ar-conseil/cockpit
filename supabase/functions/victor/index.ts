@@ -2,7 +2,7 @@
 // Déclenché par pg_cron toutes les demi-heures de 6 h à 9 h 30 (UTC 4 h – 7 h 30) ; ne fait rien avant 6 h 25 (Paris)
 // ni si le point du jour est déjà publié. Lit les boîtes par lire-mails (lecture seule), fait rédiger le point par Claude
 // (clé ANTHROPIC_API_KEY posée par outils/claude-cle.sh), puis publie comme outils/victor.py : briefing, tâches proposées,
-// factures Tiime, créneaux ORIAS dans l'agenda Google.
+// factures Tiime, journée organisée dans l'agenda Google (ORIAS, Evoa, Harnes, Palomano : voir journee.ts).
 //  POST {}                      -> en tâche de fond (cron)
 //  POST { attendre: true }      -> attend la fin et renvoie le bilan
 //  POST { apercu: true }        -> rédige sans rien publier (test), renvoie la note
@@ -11,12 +11,13 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import Anthropic from "npm:@anthropic-ai/sdk@1.4.0";
 import { zodOutputFormat } from "npm:@anthropic-ai/sdk@1.4.0/helpers/zod";
 import { z } from "npm:zod@4.6.7";
+import { type Bloc, estCreneau, estOrias, joursFeries, organiserJournee, type RdvJour } from "./journee.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 const CLE_SYNCHRO = Deno.env.get("CLE_SYNCHRO") ?? "";
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
-const ORIAS_MINUTES = 120, DEBUT_JOURNEE = 8 * 60, FIN_JOURNEE = 19 * 60, MARGE = 10, TEXTE_MAX = 1500;
+const TEXTE_MAX = 1500;
 const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json" } });
 const db = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
@@ -64,46 +65,51 @@ const enMinutes = (s: string) => +s.slice(0, 2) * 60 + +s.slice(3, 5);
 // deno-lint-ignore no-explicit-any
 type Ev = { titre: string; d: string; f: string; dj: string; fj: string; journee: boolean; projet: string | null } & Record<string, any>;
 
-// Trous de la journée (8 h – 19 h, en semaine) pour atteindre 2 h d'ORIAS, en complétant ce qui est déjà posé
-function creneauxOrias(evs: Ev[], jour: string, maintenant: number) {
-  const js = new Date(jour + "T12:00:00Z").getUTCDay();
-  if (js === 0 || js === 6) return { blocs: [] as [number, number][], deja: 0 };
-  const occupe: [number, number][] = [];
-  let deja = 0;
-  for (const e of evs.filter((x) => !x.journee)) {
-    const d = e.dj < jour ? 0 : enMinutes(e.d), f = e.fj > jour ? 24 * 60 : enMinutes(e.f);
-    occupe.push([d, f]);
-    if ((e.titre ?? "").toLowerCase().includes("orias")) deja += f - d;
-  }
-  let reste = ORIAS_MINUTES - deja;
-  const blocs: [number, number][] = [];
-  if (reste <= 0) return { blocs, deja };
-  let curseur = Math.max(DEBUT_JOURNEE, Math.ceil((maintenant + 5) / 15) * 15);
-  for (const [d, f] of [...occupe.sort((a, b) => a[0] - b[0]), [FIN_JOURNEE, FIN_JOURNEE] as [number, number]]) {
-    const finTrou = Math.min(d - MARGE, FIN_JOURNEE);
-    if (finTrou - curseur >= Math.min(60, reste) && reste > 0) {
-      const duree = Math.min(reste, Math.floor((finTrou - curseur) / 15) * 15);
-      if (duree >= Math.min(60, reste)) { blocs.push([curseur, curseur + duree]); reste -= duree; }
-    }
-    curseur = Math.max(curseur, f + MARGE);
-    if (curseur >= FIN_JOURNEE || reste <= 0) break;
-  }
-  return { blocs, deja };
+// Journée organisée (journee.ts) : ORIAS, Palomano, Harnes et Evoa posés sur les plages sans rendez-vous.
+// Rien n'est posé pendant un congé, ni un jour marqué « congé / vacances / absent » toute la journée ; un jour férié = week-end.
+const versRdv = (jour: string) => (e: Ev): RdvJour => ({ titre: e.titre ?? "", projet: e.projet,
+  debut: e.dj < jour ? 0 : enMinutes(e.d), fin: e.fj > jour ? 24 * 60 : enMinutes(e.f) });
+const decaler = (jour: string, n: number) => new Date(Date.parse(jour + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+async function journeeAOrganiser(jour: string, evs: Ev[]) {
+  const { data: conge } = await db.from("conges").select("id").eq("actif", true).lte("du", jour).gte("au", jour).limit(1);
+  if ((conge ?? []).length) return "congé";
+  if (evs.some((e) => e.journee && /cong|vacances|absen|repos/i.test(e.titre ?? ""))) return "journée d'absence dans l'agenda";
+  return null;
 }
 
-async function poserOrias(jour: string, blocs: [number, number][]) {
+async function organiser(jour: string, maintenant: number) {
+  const { data: evs } = await db.rpc("victor_evenements", { j: jour });
+  const tous = (evs ?? []) as Ev[];
+  const sauf = await journeeAOrganiser(jour, tous);
+  if (sauf) return { blocs: [] as Bloc[], sauf };
+  const jourSemaine = ((new Date(jour + "T12:00:00Z").getUTCDay() + 6) % 7) + 1;
+  // Heures déjà faites cette semaine (lundi -> hier), rendez-vous et créneaux compris
+  const faitAvant: Record<string, number> = {};
+  for (let n = 1; n < jourSemaine; n++) {
+    const j = decaler(jour, -n);
+    const { data } = await db.rpc("victor_evenements", { j });
+    for (const r of ((data ?? []) as Ev[]).filter((e) => !e.journee).map(versRdv(j)))
+      if (r.projet) faitAvant[r.projet] = (faitAvant[r.projet] ?? 0) + Math.min(r.fin, 24 * 60) - Math.max(r.debut, 0);
+  }
+  const blocs = organiserJournee({ jourSemaine, depart: maintenant + 5, faitAvant, ferie: joursFeries(+jour.slice(0, 4)).includes(jour),
+    rdvs: tous.filter((e) => !e.journee).map(versRdv(jour)) });
+  return { blocs, sauf: null };
+}
+
+async function poserBlocs(jour: string, blocs: Bloc[]) {
   const { data: comptes } = await db.from("comptes_agenda").select("id, email").eq("fournisseur", "google").eq("usage", "agenda");
   const { data: ags } = await db.from("agendas").select("id, compte_id, externe_id").eq("ecriture", true);
   const ag = (ags ?? []).find((g) => (comptes ?? []).some((c) => c.id === g.compte_id && c.email === g.externe_id));
-  if (!ag) { console.error("Victor : pas d'agenda Google modifiable pour l'ORIAS"); return []; }
-  const poses: [number, number][] = [];
-  for (const [d, f] of blocs) {
+  if (!ag) { console.error("Victor : pas d'agenda Google modifiable pour organiser la journée"); return []; }
+  const poses: Bloc[] = [];
+  for (const b of blocs) {
     const iso = (m: number) => { const s = `${jour}T${hhmm(m)}:00`; return s + decalageParis(new Date(s + "Z")); };
     const r = await fetch(`${URL_SB}/functions/v1/agenda-ecrire`, {
       method: "POST", headers: { "x-cle-synchro": CLE_SYNCHRO, "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "creer", agenda_id: ag.id, titre: "Formation ORIAS", lieu: "Courtage Academy", debut: iso(d), fin: iso(f),
-        journee: false, activite_forcee: "evoa-courtage" }) });
-    if (r.ok) poses.push([d, f]); else console.error("Victor : créneau ORIAS non posé", r.status, (await r.text()).slice(0, 200));
+      body: JSON.stringify({ action: "creer", agenda_id: ag.id, titre: b.titre, lieu: b.lieu, debut: iso(b.debut), fin: iso(b.fin),
+        journee: false, activite_forcee: b.projet }) });
+    if (r.ok) poses.push(b); else console.error("Victor : créneau non posé", b.titre, r.status, (await r.text()).slice(0, 200));
   }
   return poses;
 }
@@ -142,20 +148,19 @@ async function rediger(ctx: Record<string, unknown>) {
 
 async function publier(note: NoteT, ctx: Record<string, unknown>) {
   const jour = String(ctx.aujourdhui), maintenant = enMinutes(String(ctx.maintenant).slice(11, 16));
-  const { data: evs } = await db.rpc("victor_evenements", { j: jour });
-  const { blocs, deja } = creneauxOrias((evs ?? []) as Ev[], jour, maintenant);
-  const poses = blocs.length ? await poserOrias(jour, blocs) : [];
-  const orias = deja + poses.reduce((t, [d, f]) => t + f - d, 0);
+  const { blocs, sauf } = await organiser(jour, maintenant);
+  const poses = blocs.length ? await poserBlocs(jour, blocs) : [];
 
-  // Emploi du temps du jour (créneaux ORIAS compris), une ligne par rendez-vous présent dans plusieurs agendas
+  // Emploi du temps du jour (créneaux de Victor compris), une ligne par rendez-vous présent dans plusieurs agendas
   const { data: evs2 } = await db.rpc("victor_evenements", { j: jour });
+  const orias = ((evs2 ?? []) as Ev[]).filter((e) => !e.journee && estOrias(e.titre)).map(versRdv(jour)).reduce((t, r) => t + r.fin - r.debut, 0);
   const vus = new Set<string>(), planning = [];
   for (const e of (evs2 ?? []) as Ev[]) {
     const k = `${e.titre}|${e.d}|${e.f}`;
     if (vus.has(k)) continue;
     vus.add(k);
     planning.push({ debut: e.journee ? "journée" : e.d, fin: e.journee ? "" : e.f, titre: e.titre,
-      type: (e.titre ?? "").toLowerCase().includes("orias") ? "orias" : "rdv", activite_id: e.projet });
+      type: estOrias(e.titre) ? "orias" : estCreneau(e.titre) ? "creneau" : "rdv", activite_id: e.projet });
   }
   const { data: acts } = await db.from("activites").select("id");
   const projets = new Set((acts ?? []).map((a) => a.id));
@@ -188,7 +193,7 @@ async function publier(note: NoteT, ctx: Record<string, unknown>) {
   const { data: nouvelles, error: ep } = lignes.length
     ? await db.from("propositions").upsert(lignes, { onConflict: "cle", ignoreDuplicates: true }).select("id") : { data: [], error: null };
   if (ep) console.error("Victor : propositions", ep.message);
-  return { jour, orias_minutes: orias, creneaux_poses: poses.map(([d, f]) => `${hhmm(d)}-${hhmm(f)}`),
+  return { jour, orias_minutes: orias, creneaux_poses: poses.map((b) => `${hhmm(b.debut)}-${hhmm(b.fin)} ${b.titre}`), ...(sauf ? { journee_libre: sauf } : {}),
     propositions_nouvelles: (nouvelles ?? []).length, factures: note.factures.length, mails: note.mails.length };
 }
 

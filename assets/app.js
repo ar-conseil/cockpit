@@ -1070,7 +1070,7 @@
       return fin > d0 && deb < d1 && !e.journee && fin - deb < 10 * 3600e3;
     }).map(function (e) {
       return { debut: hm(new Date(e.debut)), fin: hm(new Date(e.fin)), titre: e.titre, activite_id: actEv(e),
-        type: /orias/i.test(e.titre || "") ? "orias" : "rdv", passe: new Date(e.fin) < maintenant };
+        type: /orias/i.test(e.titre || "") ? "orias" : /^Créneau /.test(e.titre || "") ? "creneau" : "rdv", passe: new Date(e.fin) < maintenant };
     });
   }
   // Boîtes du point de Victor : projet (couleur) et adresse, pour ouvrir un mail sans référence enregistrée
@@ -1121,7 +1121,7 @@
     var tete = el("header", { class: "victor-tete" }, [
       el("span", { class: "victor-avatar", "aria-hidden": "true", text: "V" }),
       el("div", {}, [el("h2", { text: "Le point de Victor" }),
-        el("p", { text: b ? "Préparé à " + hm(new Date(b.mise_a_jour)) + (b.orias_minutes ? " · " + Math.round(b.orias_minutes / 6) / 10 + " h d'ORIAS dans l'agenda" : "") : "Victor passe chaque matin à 6 h 30 : il lit vos mails, prépare la journée et place 2 h d'ORIAS." })])
+        el("p", { text: b ? "Préparé à " + hm(new Date(b.mise_a_jour)) + (b.orias_minutes ? " · " + Math.round(b.orias_minutes / 6) / 10 + " h d'ORIAS dans l'agenda" : "") : "Victor passe chaque matin à 6 h 30 : il lit vos mails et organise la journée entre les rendez-vous (ORIAS, Evoa, Harnes, Palomano)." })])
     ]);
     var parties = [tete];
     if (b) {
@@ -1129,8 +1129,8 @@
       // Emploi du temps : une frise d'une ligne (le calendrier détaillé est juste en dessous)
       var planning = planningDuJour(), maintenant = Date.now();
       if (planning.length) parties.push(el("ol", { class: "victor-frise", "aria-label": "Emploi du temps" }, planning.map(function (x) {
-        return el("li", { class: (x.type === "orias" ? "orias" : "") + (x.passe ? " passe" : ""), style: "--c:" + couleur(x.activite_id) }, [
-          el("time", { text: x.debut }), el("span", { text: x.titre || "(sans titre)" })]);
+        return el("li", { class: (x.type === "orias" ? "orias" : x.type === "creneau" ? "creneau" : "") + (x.passe ? " passe" : ""), style: "--c:" + couleur(x.activite_id) }, [
+          el("time", { text: x.debut }), el("span", { text: x.type === "creneau" ? x.titre.replace(/^Créneau /, "") : x.titre || "(sans titre)" })]);
       })));
       var colonnes = [];
       if ((b.priorites || []).length) colonnes.push(el("div", { class: "victor-col priorites" }, [

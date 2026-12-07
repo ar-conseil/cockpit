@@ -351,6 +351,7 @@ contreparties), Finances (Budget global, Financements publics, Comptabilité), T
 classe `mode-club` sur body. Les invités « recrutement » seuls (Roman) n'ont que le recrutement. Aucune nouvelle table :
 les droits existants (`peut_voir`) suffisent. Règles de calcul (estSigne, saisons, financements publics, dépenses,
 renouvellements, relances) recopiées d'app.js : si une règle change dans app.js, la reporter dans club.js.
-Dans le cockpit, la page Harnes Volley a une rubrique « Espace club » (`#harnes-volley/club`) qui ouvre cette application dans
-un cadre (même adresse, donc même session), demandée par Antonin pour l'avoir dans son espace.
+Dans le cockpit, la page Harnes Volley (`#harnes-volley`, `vueEspaceClub`) ouvre directement cette application dans un cadre
+(même adresse, donc même session) : elle remplace les anciennes rubriques Harnes (choix d'Antonin, 7 décembre 2026) ; seule la
+rubrique Mails reste (`#harnes-volley/mails`, lien sous le cadre). Le code des anciennes rubriques est gardé dans app.js.
 Cache : changer le ?v= de calcul.js, club.js, app.js et style.css dans recrutement/index.html à chaque modification.

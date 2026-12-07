@@ -5857,7 +5857,7 @@
       });
     };
     var liste = aValider.liste;
-    if (!liste.length) return el("div", { class: "lnv-vide" }, [el("p", { text: "Rien à valider. Les changements de Roman, Nicolas, Yannick et Arnaud sur les fiches de joueurs arrivent ici avant de s'appliquer." })]);
+    if (!liste.length) return el("div", { class: "lnv-vide" }, [el("p", { text: "Rien à valider. Les changements de tes collaborateurs sur les fiches de joueurs arrivent ici avant de s'appliquer." })]);
     var ACT = { ajout: "Ajout", modification: "Modification", suppression: "Suppression" };
     var OU = { joueurs: "Joueur suivi", capacites_recherche: "Fiche de championnat" };
     return el("div", { class: "av" }, [

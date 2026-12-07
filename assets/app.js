@@ -5531,11 +5531,24 @@
     });
     var carr = f.carrieres.slice().sort(function (x, y) { return (y.debut || 0) - (x.debut || 0) || (y.fin || 0) - (x.fin || 0); });
     var annees = function (c) { return c.debut && c.fin ? (c.debut === c.fin ? String(c.debut) : c.debut + "–" + c.fin) : c.debut ? "depuis " + c.debut : c.fin ? "jusqu'en " + c.fin : "années inconnues"; };
-    var s = f.stats.filter(function (x) { return !x.match_ref; });
+    // Même joueur vu deux fois par la même source (ancienne et nouvelle liste de l'appli du club) : une seule ligne.
+    var vuStat = {};
+    var s = f.stats.filter(function (x) {
+      if (x.match_ref) return false;
+      var t = x.stats || {}, k = [x.saison, x.source, t.m, t.s, t.pts].join("|");
+      if (vuStat[k]) return false; vuStat[k] = 1; return true;
+    });
+    var vuId = {};
+    var idsUniques = f.ids.filter(function (x) { if (vuId[x.source]) return false; vuId[x.source] = 1; return true; });
+    // Fiche de championnat du même joueur (appli du club) : photo et accès à la fiche complète (radar, capacités, stats).
+    chargerBaseLnv(false);
+    var lnv = null;
+    f.ids.forEach(function (x) { if (!lnv && x.source === "appli-club" && /^\d+-\d+$/.test(x.ref || "") && baseLnv.joueurs) lnv = baseLnv.joueurs.filter(function (l) { return l.id === x.ref || cleLnv(l) === x.ref; })[0] || null; });
+    var photoM = p.photo ? p.photo + (p.photo.indexOf("?") < 0 && p.photo.indexOf("wikimedia") >= 0 ? "?width=300" : "") : lnv && lnv.photo ? lnv.photo : null;
     var pc = function (a, b) { return b ? Math.round(a / b * 100) + " %" : "—"; };
     var boite = el("div", { class: "lm mo-fiche", role: "dialog", "aria-modal": "true", "aria-label": "Fiche de " + nom }, [
       el("header", { class: "lm-tete", style: "--p:" + (po ? po.c : "#9a968f") }, [
-        p.photo ? el("img", { class: "lm-photo", src: p.photo + (p.photo.indexOf("?") < 0 ? "?width=300" : ""), alt: "Photo de " + nom, referrerpolicy: "no-referrer" })
+        photoM ? el("img", { class: "lm-photo", src: photoM, alt: "Photo de " + nom, referrerpolicy: "no-referrer" })
           : el("span", { class: "lm-photo vide", text: (p.prenom || "?").charAt(0) + (p.nom || "").charAt(0) }),
         el("div", { class: "lm-id" }, [
           el("p", { class: "surtitre", text: p.club || "Club actuel inconnu" }),
@@ -5545,7 +5558,8 @@
             p.nationalite ? natPuce(p.nationalite) : null, suivi ? puceStatut(suivi) : null,
             p.a_verifier ? el("span", { class: "rc-statut st-observe", text: "Homonyme possible : à vérifier" }) : null]),
           el("div", { class: "rc-raccourcis" }, [suivi ? el("button", { type: "button", class: "btn-plein petit", text: "Ouvrir sa fiche de suivi", onclick: function () { S.mondeOuvert = null; S.joueurOuvert = suivi.id; S.ongletJoueur = "fiche"; dessiner(); } })
-            : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { suivre(p); } })].concat(f.ids.filter(function (x) { return lienSur(x.url); }).map(function (x) {
+            : el("button", { type: "button", class: "btn-plein petit", text: "+ Suivre ce joueur", onclick: function () { suivre(p); } }),
+            lnv ? el("button", { type: "button", class: "btn-contour petit", text: "Fiche complète (radar, capacités)", onclick: function () { S.mondeOuvert = null; monde.ficheId = null; S.lnvOuvert = cleLnv(lnv); dessiner(); } }) : null].concat(idsUniques.filter(function (x) { return lienSur(x.url); }).map(function (x) {
               return el("a", { class: "btn-contour petit", href: x.url, target: "_blank", rel: "noopener noreferrer", text: nomSource(x.source) });
             })))
         ]),
@@ -5565,7 +5579,7 @@
         f.histo.length ? el("details", { class: "mo-histo" }, [el("summary", { text: "Historique des modifications (" + f.histo.length + ")" }), el("ul", {}, f.histo.map(function (h) {
           return el("li", { text: quand(new Date(h.le)) + " · " + h.champ + " : " + (h.avant || "vide") + " → " + (h.apres || "vide") });
         }))]) : null,
-        el("p", { class: "lnv-intro", text: "Sources : " + f.ids.map(function (x) { return nomSource(x.source) + " (vu " + quand(new Date(x.vu_le)) + ")"; }).join(", ") + ". La valeur retenue est celle de la source la plus fiable ; une ligne surlignée = les sources ne sont pas d'accord." })
+        el("p", { class: "lnv-intro", text: "Sources : " + idsUniques.map(function (x) { return nomSource(x.source) + " (vu " + quand(new Date(x.vu_le)) + ")"; }).join(", ") + ". La valeur retenue est celle de la source la plus fiable ; une ligne surlignée = les sources ne sont pas d'accord." })
       ])
     ]);
     teteFixe(boite);

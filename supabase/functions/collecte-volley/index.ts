@@ -246,6 +246,8 @@ export function lienVolleybox(id: string | null, nom: string) {
 const CHAMP_URL = Deno.env.get("HVB_JOUEURS_URL")
   ?? (Deno.env.get("HVB_COCKPIT_URL") ?? "").replace(/cockpit-partenaires\/?$/, "cockpit-joueurs");
 const CHAMP_CLE = Deno.env.get("HVB_COCKPIT_CLE") ?? "";
+// Colonnes lues pour les listes : sans qualites ni saisons_detail (lues par la fiche seulement)
+export const COLONNES_LISTE = "id, id_club, club, ligue, numero, prenom, nom, poste, annee, nationalite, photo, stats, detail, notes, maj_le, vu_le, actif";
 const LOT_CHAMP = 700;   // fiches de la base mondiale rapprochées par passage (le reste au passage suivant, 5 min plus tard)
 export const LIGUES: Record<string, { nom: string; pays: string }> = {
   B: { nom: "France, Ligue B", pays: "FRA" }, A: { nom: "France, Ligue A", pays: "FRA" },
@@ -266,14 +268,29 @@ async function appelChamp(corps: unknown) {
   if (!Array.isArray(d?.clubs) || !Array.isArray(d?.joueurs)) throw new Error("réponse inattendue de cockpit-joueurs");
   return d;
 }
-async function lireChampionnats(): Promise<{ clubs: any[]; joueurs: any[]; coupees: string[] }> {
+// Synchro complète (saisons passées et leurs qualités) une fois par semaine, le lundi après 8 h (Paris) : la bande
+// passante de l'appli (forfait gratuit) est surveillée. Les autres passages demandent { saisons: false } (les qualités de
+// la saison en cours suivent toujours). Voir docs/CONSIGNE-COCKPIT-JOUEURS.md de l'appli, § 5.
+function heureParis(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", weekday: "short", hour: "2-digit", year: "numeric", month: "2-digit", day: "2-digit", hourCycle: "h23" })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  return { lundi: p.weekday === "Mon", heure: +p.hour, jour: `${p.year}-${p.month}-${p.day}` };
+}
+export function completDu(curseur: any, d = new Date()): boolean {
+  const h = heureParis(d);
+  if (!curseur?.complet_le) return true;                       // jamais faite : la première passe est complète
+  if (!h.lundi || h.heure < 8) return false;
+  return heureParis(new Date(curseur.complet_le)).jour !== h.jour; // pas encore faite ce lundi
+}
+async function lireChampionnats(complet = true): Promise<{ clubs: any[]; joueurs: any[]; coupees: string[] }> {
   if (!CHAMP_URL || !CHAMP_CLE) throw new Error("adresse ou clé de l'appli du club absente (secrets HVB_COCKPIT_URL et HVB_COCKPIT_CLE)");
-  const tout = await appelChamp({});
+  const leger = complet ? {} : { saisons: false };
+  const tout = await appelChamp(leger);
   const ligues = [...new Set([...tout.clubs.map((c: any) => c.ligue), ...tout.joueurs.map((j: any) => j.ligue)].filter(Boolean))] as string[];
   const parId = new Map<string, any>();
   const coupees: string[] = [];
   for (const l of ligues) {
-    const d = await appelChamp({ ligue: l });
+    const d = await appelChamp({ ligue: l, ...leger });
     if (d.joueurs.length >= 1000) coupees.push(l);
     for (const j of d.joueurs) if (j?.id) parId.set(String(j.id), j);
   }
@@ -282,13 +299,17 @@ async function lireChampionnats(): Promise<{ clubs: any[]; joueurs: any[]; coupe
 }
 // Détail : statistiques brutes de la source, plus tout champ que l'appli ajoute (ex. saisons passées, 6 décembre 2026),
 // gardé tel quel pour que le cockpit l'affiche sans attendre une nouvelle version de cette fonction.
+// Les qualités détaillées (§ 4 quater, environ 1 ko par joueur et par saison) vont dans leurs colonnes (qualites,
+// saisons_detail) ; le détail garde les saisons passées allégées (notes et stats), lues par les listes.
 const CHAMPS_CONNUS = new Set(["id", "club", "id_club_lnv", "ligue", "numero", "prenom", "nom", "poste", "annee_naissance", "nationalite", "photo",
-  "stats", "stats_vbl", "stats_lega", "stats_ncaa", "stats_pls", "notes", "maj_le"]);
+  "stats", "stats_vbl", "stats_lega", "stats_ncaa", "stats_pls", "notes", "maj_le", "qualites"]);
 const detailDe = (j: any) => {
   const d: any = { ...(j.stats_vbl ?? j.stats_lega ?? j.stats_ncaa ?? j.stats_pls ?? {}) };
   for (const k of Object.keys(j ?? {})) if (!CHAMPS_CONNUS.has(k) && j[k] != null && !(k in d)) d[k] = j[k];
+  if (Array.isArray(d.saisons)) d.saisons = d.saisons.map((x: any) => { if (!x || typeof x !== "object") return x; const { qualites: _q, ...reste } = x; return reste; });
   return Object.keys(d).length ? d : null;
 };
+const saisonsCompletes = (j: any) => Array.isArray(j?.saisons) && j.saisons.some((x: any) => x && x.qualites) ? j.saisons : null;
 // Saisons passées envoyées par l'appli : liste [{ saison, ligue?, club?, stats }] ou objet { "2025-2026": {…} }
 function saisonsDe(j: any): any[] {
   const d = j.detail ?? {};
@@ -321,9 +342,9 @@ function entreeChamp(j: any): Entree | null {
   } as Entree;
 }
 // Lecture complète : copie locale à jour, joueurs absents marqués inactifs (jamais effacés).
-async function copierChampionnats(db: any) {
+async function copierChampionnats(db: any, complet = true) {
   const debut = new Date().toISOString();
-  const { clubs, joueurs, coupees } = await lireChampionnats();
+  const { clubs, joueurs, coupees } = await lireChampionnats(complet);
   const lots = async (table: string, lignes: any[], conflit: string) => {
     for (let i = 0; i < lignes.length; i += 500) {
       const { error } = await db.from(table).upsert(lignes.slice(i, i + 500), { onConflict: conflit });
@@ -348,14 +369,20 @@ async function copierChampionnats(db: any) {
     if (!a || (d && Array.isArray(d.saisons) && d.saisons.length)) return d;
     return { ...(d ?? {}), saisons: a };
   };
-  await lots("ligue_joueurs", [...vus.values()].map((j: any) => ({
+  const ligne = (j: any) => ({
     id: String(j.id), id_club: j.id_club_lnv ?? null, club: j.club ?? nomClub.get(j.id_club_lnv) ?? null, ligue: j.ligue,
     numero: j.numero ?? null, prenom: j.prenom ?? null, nom: j.nom ?? null, poste: j.poste ?? null, annee: j.annee_naissance ?? null,
     nationalite: j.nationalite ?? null, photo: j.photo ?? null, stats: j.stats ?? null, detail: detailGarde(j), notes: j.notes ?? null,
-    maj_le: j.maj_le ?? null, vu_le: debut, actif: true })), "id");
+    qualites: j.qualites ?? null, maj_le: j.maj_le ?? null, vu_le: debut, actif: true });
+  // Saisons passées complètes : seulement quand l'appli les envoie (lundi) ; sinon la colonne n'est pas touchée
+  // (deux envois séparés : un upsert écrit toutes les colonnes nommées, même vides).
+  const tous = [...vus.values()];
+  const avec = tous.filter(saisonsCompletes), sans = tous.filter((j) => !saisonsCompletes(j));
+  await lots("ligue_joueurs", avec.map((j: any) => ({ ...ligne(j), saisons_detail: saisonsCompletes(j) })), "id");
+  await lots("ligue_joueurs", sans.map(ligne), "id");
   const { error, count } = await db.from("ligue_joueurs").update({ actif: false }, { count: "exact" }).eq("actif", true).lt("vu_le", debut);
   if (error) throw error;
-  return { debut, clubs: clubs.length, joueurs: vus.size, inactifs: count ?? 0, ligues_coupees: coupees };
+  return { debut, complet, clubs: clubs.length, joueurs: vus.size, avec_saisons_completes: avec.length, inactifs: count ?? 0, ligues_coupees: coupees };
 }
 // Fin d'une lecture complète : les fiches de la base mondiale dont le joueur n'est plus dans aucun de ces championnats
 // perdent leur club « appli-club » (elles ne sont plus « en activité » par cette source).
@@ -393,8 +420,8 @@ async function passage(db: any, source: any, recommencer = false) {
     // Premier passage : lecture complète et copie locale ; puis la base mondiale par lots de LOT_CHAMP joueurs
     let offset = 0, debut = curseur.debut, copie: any = curseur.copie;
     if (curseur.en_cours && debut) offset = curseur.offset ?? 0;
-    else { copie = await copierChampionnats(db); debut = copie.debut; }
-    const { data, error } = await db.from("ligue_joueurs").select("*").eq("actif", true).order("id").range(offset, offset + LOT_CHAMP - 1);
+    else { copie = await copierChampionnats(db, recommencer || completDu(curseur)); debut = copie.debut; }
+    const { data, error } = await db.from("ligue_joueurs").select(COLONNES_LISTE).eq("actif", true).order("id").range(offset, offset + LOT_CHAMP - 1);
     if (error) throw error;
     const entrees = (data ?? []).map(entreeChamp).filter((e: Entree | null): e is Entree => !!e);
     bilan = await integrer(db, "appli-club", entrees);
@@ -402,7 +429,8 @@ async function passage(db: any, source: any, recommencer = false) {
     for (const k of Object.keys(bilan)) total[k] = (total[k] ?? 0) + bilan[k];
     const fini = (data ?? []).length < LOT_CHAMP;
     if (fini) total.plus_en_activite = await retirerAnciensClubs(db, debut);
-    suite = fini ? { en_cours: false, termine_le: new Date().toISOString(), total, copie } : { en_cours: true, offset: offset + LOT_CHAMP, debut, total, copie };
+    const complet_le = copie?.complet && copie?.debut ? copie.debut : curseur.complet_le ?? null;
+    suite = fini ? { en_cours: false, termine_le: new Date().toISOString(), total, copie, complet_le } : { en_cours: true, offset: offset + LOT_CHAMP, debut, total, copie, complet_le };
     bilan = { ...bilan, offset, fini, copie };
   } else throw new Error(`pas de lecteur pour la source « ${source.id} »`);
   await db.from("sources_joueurs").update({ curseur: suite, bilan: { ...bilan, le: new Date().toISOString() },
@@ -456,7 +484,7 @@ Deno.serve(async (req) => {
       if (corps.essai) {
         // Lecture sans rien écrire : ce que la source donne vraiment (5 exemples)
         if (s.id === "appli-club") {
-          const d = await lireChampionnats();
+          const d = await lireChampionnats(!!corps.complet);   // essai léger par défaut (bande passante de l'appli)
           const parLigue: Record<string, number> = {};
           for (const j of d.joueurs) parLigue[j.ligue] = (parLigue[j.ligue] ?? 0) + 1;
           const champs: Record<string, number> = {};

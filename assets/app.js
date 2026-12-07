@@ -4458,7 +4458,7 @@
     baseLnv.enCours = true;
     var lignes = [];
     var page = function (n) {
-      return db.from("ligue_joueurs").select("*").eq("actif", true).order("id").range(n * 1000, n * 1000 + 999).then(function (r) {
+      return db.from("ligue_joueurs").select("id, id_club, club, ligue, numero, prenom, nom, poste, annee, nationalite, photo, stats, detail, notes, maj_le, vu_le, actif").eq("actif", true).order("id").range(n * 1000, n * 1000 + 999).then(function (r) {
         if (r.error) throw r.error;
         lignes = lignes.concat(r.data || []);
         return (r.data || []).length === 1000 ? page(n + 1) : null;

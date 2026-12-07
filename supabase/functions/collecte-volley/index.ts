@@ -48,7 +48,7 @@ const main = (v: string | null | undefined) => { const s = sansAccent(v ?? ""); 
 type Entree = {
   ref: string; url?: string | null; nom_source: string; prenom: string | null; nom: string;
   faits: Record<string, string | number | null | undefined>;      // naissance (AAAA-MM-JJ), annee, nationalite, taille, poste, main, photo, club
-  carrieres?: { club: string; club_ref?: string | null; pays?: string | null; debut?: number | null; fin?: number | null; selection?: boolean }[];
+  carrieres?: { club: string; club_ref?: string | null; pays?: string | null; debut?: number | null; fin?: number | null; selection?: boolean; matchs?: number | null }[];
   stats?: { competition: string; saison: string; match_ref?: string; equipe?: string | null; stats: Record<string, number> }[];
   liens?: { source: string; ref: string; url: string | null; nom_source: string }[];   // identifiants chez d'autres sources (ex. Volleybox)
 };
@@ -101,7 +101,7 @@ async function integrer(db: any, source: string, entrees: Entree[]) {
       if (v == null || v === "") continue;
       faits.push({ personne_id: id, champ, source, valeur: String(v), vu_le: maintenant });
     }
-    for (const c of e.carrieres ?? []) carrieres.push({ personne_id: id, source, club: c.club, club_ref: c.club_ref ?? c.club, pays: c.pays ?? null, debut: c.debut ?? null, fin: c.fin ?? null, selection: !!c.selection });
+    for (const c of e.carrieres ?? []) carrieres.push({ personne_id: id, source, club: c.club, club_ref: c.club_ref ?? c.club, pays: c.pays ?? null, debut: c.debut ?? null, fin: c.fin ?? null, selection: !!c.selection, matchs: c.matchs ?? null });
     for (const s of e.stats ?? []) stats.push({ personne_id: id, source, competition: s.competition, saison: s.saison, match_ref: s.match_ref ?? "", equipe: s.equipe ?? null, stats: s.stats, maj_le: maintenant });
   }
   const lots = async (table: string, lignes: any[], conflit?: string) => {
@@ -179,10 +179,11 @@ SELECT ?p ?pLabel ?prenomLabel ?famLabel ?naiss ?prec ?genre ?h ?natSport ?nat ?
   for (let i = 0; i < ordre.length; i += 250) {
     const valeurs = ordre.slice(i, i + 250).map((q) => `wd:${q}`).join(" ");
     const cs = await sparql(`
-SELECT ?p ?club ?clubLabel ?pays ?debut ?fin ?sel WHERE {
+SELECT ?p ?club ?clubLabel ?pays ?debut ?fin ?sel ?matchs WHERE {
   VALUES ?p { ${valeurs} }
   ?p p:P54 ?st . ?st ps:P54 ?club .
   OPTIONAL { ?st pq:P580 ?debut } OPTIONAL { ?st pq:P582 ?fin }
+  OPTIONAL { ?st pq:P1350 ?matchs }                                   # matchs joués (sélections, pour une équipe nationale)
   OPTIONAL { ?club wdt:P17/wdt:P298 ?pays }
   OPTIONAL { ?club wdt:P31 ?type . FILTER(?type IN (wd:Q1194951, wd:Q6979593)) }
   BIND(BOUND(?type) AS ?sel)
@@ -193,6 +194,7 @@ SELECT ?p ?club ?clubLabel ?pays ?debut ?fin ?sel WHERE {
       carr.set(q, [...(carr.get(q) ?? []), {
         club: val(c, "clubLabel"), club_ref: qid(val(c, "club")), pays: val(c, "pays"),
         debut: an(val(c, "debut")), fin: an(val(c, "fin")), selection: val(c, "sel") === "true",
+        matchs: val(c, "matchs") && /^\d+$/.test(String(val(c, "matchs"))) ? Number(val(c, "matchs")) : null,
       }]);
     }
   }

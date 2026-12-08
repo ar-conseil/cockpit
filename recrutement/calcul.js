@@ -323,7 +323,7 @@
     MRI: "MU|Maurice", MUS: "MU|Maurice", HAI: "HT|Haïti", HTI: "HT|Haïti", GUA: "GT|Guatemala", ECU: "EC|Équateur", COD: "CD|RD Congo",
     CGO: "CG|Congo", COG: "CG|Congo", GAB: "GA|Gabon", MAD: "MG|Madagascar", MDG: "MG|Madagascar", TPE: "TW|Taïwan", TWN: "TW|Taïwan",
     MGL: "MN|Mongolie", MNG: "MN|Mongolie", UZB: "UZ|Ouzbékistan", ARM: "AM|Arménie", LBN: "LB|Liban", LIB: "LB|Liban", JOR: "JO|Jordanie",
-    KSA: "SA|Arabie saoudite", SAU: "SA|Arabie saoudite", ANT: "AG|Antigua-et-Barbuda", ESA: "SV|Salvador" };
+    KSA: "SA|Arabie saoudite", SAU: "SA|Arabie saoudite", ANT: "AG|Antigua-et-Barbuda", ESA: "SV|Salvador", AND: "AD|Andorre", ANG: "AO|Angola", AGO: "AO|Angola", CPV: "CV|Cap-Vert", LCA: "LC|Sainte-Lucie", ROM: "RO|Roumanie", TRI: "TT|Trinité-et-Tobago", TTO: "TT|Trinité-et-Tobago", ZIM: "ZW|Zimbabwe", ZWE: "ZW|Zimbabwe" };
   var NATIONALITES = { francais: "FRA", italien: "ITA", polonais: "POL", espagnol: "ESP", portugais: "PRT", belge: "BEL", allemand: "DEU",
     suisse: "CHE", turc: "TUR", grec: "GRC", neerlandais: "NLD", hollandais: "NLD", tcheque: "CZE", autrichien: "AUT", slovene: "SVN",
     serbe: "SRB", russe: "RUS", ukrainien: "UKR", bresilien: "BRA", americain: "USA", croate: "HRV", bulgare: "BGR", argentin: "ARG",

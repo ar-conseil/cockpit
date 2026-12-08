@@ -261,7 +261,8 @@ export const LIGUES: Record<string, { nom: string; pays: string }> = {
   PT1: { nom: "Portugal, 1re division", pays: "PRT" }, BE1: { nom: "Belgique, Volley League", pays: "BEL" },
   SRB1: { nom: "Serbie, Superliga", pays: "SRB" },
   CZ1: { nom: "Extraliga (CZE)", pays: "CZE" },
-  AR1: { nom: "Superliga (ARG)", pays: "ARG" },   // 8 décembre 2026   // 7 décembre 2026 : effectifs seulement, statistiques de la saison non publiées
+  AR1: { nom: "Superliga (ARG)", pays: "ARG" },   // 8 décembre 2026
+  FI1: { nom: "Mestaruusliiga (FIN)", pays: "FIN" },   // 8 décembre 2026 : comme la Belgique (Data Project, lml)   // 7 décembre 2026 : effectifs seulement, statistiques de la saison non publiées
 };
 // L'appli ne renvoie pas plus de 1 000 joueurs par appel (plafond de lecture Supabase) : la liste des clubs, toujours
 // complète, donne les ligues, puis une lecture par ligue ({ ligue }) ; une ligue qui touche encore le plafond est signalée.

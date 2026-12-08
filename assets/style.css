@@ -2805,6 +2805,15 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-vide { padding: 30px 0; color: var(--encre-3); display: grid; gap: 10px; justify-items: start; }
 .lnv-liste { border: 1px solid var(--filet); border-radius: 14px; background: var(--blanc); overflow: hidden; }
 .lnv-ligne { display: grid; grid-template-columns: 30px 38px minmax(170px, 1.8fr) 160px 52px 64px 66px 66px 66px 44px 84px 210px; align-items: center; gap: 10px; padding: 9px 16px; }
+/* Noms des colonnes, un clic trie (8 décembre 2026) */
+.lnv-ligne.lnv-entete { padding-top: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--filet); background: var(--survol); }
+.lnv-col-txt, .lnv-col { font: 600 10.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--encre-3); white-space: nowrap; }
+.lnv-col { display: inline-flex; align-items: center; gap: 3px; justify-self: start; min-height: 28px; margin: 0 -6px; padding: 0 6px; border: 0; border-radius: 7px;
+  background: none; cursor: pointer; transition: color .12s, background .12s; }
+.lnv-col i { font-style: normal; font-size: 8px; opacity: 0; transition: opacity .12s; }
+.lnv-col:hover { color: var(--encre); background: var(--survol); } .lnv-col:hover i { opacity: .5; }
+.lnv-col.actif { color: var(--encre); } .lnv-col.actif i { opacity: 1; color: #c0392b; }
+.lnv-col-note { justify-self: center; } .lnv-col-rang { justify-self: start; }
 .lnv-photo { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--survol); }
 .lnv-n { font: 500 13px var(--mono); white-space: nowrap; color: var(--encre); }
 .lnv-n em { font: 500 11px var(--sans); font-style: normal; color: var(--encre-3); }
@@ -2822,6 +2831,8 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
   .lnv-ligne > .lnv-rang { grid-area: rg; align-self: start; margin-top: 8px; }
   .lnv-ligne > :nth-child(2) { grid-area: ph; align-self: start; } .lnv-ligne .part-nom { grid-area: nom; } .lnv-note { grid-area: note; }
   .lnv-ligne .lnv-n { display: none; } .lnv-ligne .lnv-pts { display: inline; grid-area: chiffres; }
+  .lnv-entete { grid-template-areas: "rg ph nom note"; } .lnv-entete > * { display: none; }
+  .lnv-entete .lnv-col-nom { display: block; grid-area: nom; } .lnv-entete .lnv-col-note { display: inline-flex; grid-area: note; }
   .lnv-barre .rc-recherche { flex: 1 1 100%; }
   .lnv-barre .groupe-choix { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
   .lnv-barre .rc-tri { flex: 1 1 0; max-width: none; }

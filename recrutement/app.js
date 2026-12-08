@@ -447,11 +447,26 @@
             ["aces", "Tri : aces"], ["contres", "Tri : contres"], ["defense", "Tri : défenses"], ["passes", "Tri : passes décisives"], ["jeunes", "Tri : plus jeunes"]], "Trier")])
       ]),
       el("p", { class: "compte muet", text: fmt.format(js.length) + " joueurs" }),
+      enteteBase(tri, function (t) { f.tri = t; S.nbVus = 60; router(); }),
       el("ul", { class: "base" }, vus.map(ligneBase)),
       js.length > vus.length ? el("div", { class: "plus" }, [el("button", { type: "button", class: "btn-secondaire", text: "Afficher " + Math.min(120, js.length - vus.length) + " de plus", onclick: function () { S.nbVus += 120; router(); } })]) : null
     ]);
   }
   function tetePage(sur, titre, texte) { return el("header", { class: "page-tete" }, [el("div", {}, [el("p", { class: "surtitre", text: sur }), el("h1", { text: titre }), texte ? el("p", { class: "page-texte", text: texte }) : null])]); }
+  // Noms des colonnes au-dessus de la liste (8 décembre 2026, demande d'Antonin, comme le cockpit) : un appui trie la liste
+  // du meilleur au moins bon sur cette colonne (même tri que le menu « Tri »). Joueur et club ne trient pas.
+  var COLONNES_BASE = [["sets", "Sets"], ["pps", "Pts/set"], ["attaque", "Att."], ["reception", "Réc."], ["aces", "Aces"]];
+  function enteteBase(tri, choisir) {
+    var bouton = function (cle, lib, aide) {
+      return el("button", { type: "button", class: "base-col" + (tri === cle ? " actif" : ""), "aria-pressed": tri === cle ? "true" : "false",
+        title: "Trier du meilleur au moins bon : " + aide, onclick: function () { choisir(cle); } }, [lib, el("i", { "aria-hidden": "true", text: "▼" })]);
+    };
+    return el("div", { class: "base-entete", role: "toolbar", "aria-label": "Trier la liste" }, [
+      el("span"), el("span"), el("span", { class: "base-col-txt", text: "Joueur" }), el("span", { class: "base-col-txt", text: "Club" }),
+      el("span", { class: "base-stats" }, COLONNES_BASE.map(function (x) { return bouton(x[0], x[1], x[1]); })),
+      bouton("note", "Note", "note générale")
+    ]);
+  }
   function ligneBase(l) {
     var c = RC.chiffres(l), p = posteL(l), suivi = suiviDe(l);
     var stat = function (lib, v) { return el("span", { class: "stat" }, [el("b", { text: v == null ? "—" : String(v) }), el("small", { text: lib })]); };

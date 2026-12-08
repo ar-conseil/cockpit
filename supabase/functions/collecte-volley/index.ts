@@ -243,6 +243,7 @@ export function lienVolleybox(id: string | null, nom: string) {
 // Réponse : { mis_a_jour, clubs: [{ id_lnv, nom, nom_court, ligue, logo }], joueurs: [{ id, club, id_club_lnv, ligue,
 // numero, prenom, nom, poste, annee_naissance, nationalite, photo, stats, stats_vbl|stats_lega|stats_ncaa|stats_pls|stats_cvf, notes, maj_le }] }.
 // stats_cvf (Tchéquie, CZ1) : { taille, clubs_cvf: [clubs tchèques avec dates d’arrivée et de départ, pret] }, sans statistiques de la saison.
+// AR1 (Argentine, 8 décembre 2026) : comme la Belgique (Data Project, aclav) ; noms publiés en capitales, découpés nom d'abord.
 // Lecture seule, aucune donnée de contact. Copie locale : ligue_clubs et ligue_joueurs (lues par le site).
 const CHAMP_URL = Deno.env.get("HVB_JOUEURS_URL")
   ?? (Deno.env.get("HVB_COCKPIT_URL") ?? "").replace(/cockpit-partenaires\/?$/, "cockpit-joueurs");
@@ -259,7 +260,8 @@ export const LIGUES: Record<string, { nom: string; pays: string }> = {
   ES1: { nom: "Espagne, Superliga", pays: "ESP" }, ES2: { nom: "Espagne, Superliga 2", pays: "ESP" },
   PT1: { nom: "Portugal, 1re division", pays: "PRT" }, BE1: { nom: "Belgique, Volley League", pays: "BEL" },
   SRB1: { nom: "Serbie, Superliga", pays: "SRB" },
-  CZ1: { nom: "Extraliga (CZE)", pays: "CZE" },   // 7 décembre 2026 : effectifs seulement, statistiques de la saison non publiées
+  CZ1: { nom: "Extraliga (CZE)", pays: "CZE" },
+  AR1: { nom: "Superliga (ARG)", pays: "ARG" },   // 8 décembre 2026   // 7 décembre 2026 : effectifs seulement, statistiques de la saison non publiées
 };
 // L'appli ne renvoie pas plus de 1 000 joueurs par appel (plafond de lecture Supabase) : la liste des clubs, toujours
 // complète, donne les ligues, puis une lecture par ligue ({ ligue }) ; une ligue qui touche encore le plafond est signalée.

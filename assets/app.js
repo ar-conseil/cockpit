@@ -4708,10 +4708,12 @@
     IT2: ["Italie", "Serie A2"], IT3: ["Italie", "Serie A3"], PL1: ["Pologne", "TAURON Liga"], PL2: ["Pologne", "TAURON 1. Liga"],
     US1: ["États-Unis", "NCAA Div. I-II"], US3: ["États-Unis", "NCAA Div. III"], ES1: ["Espagne", "Superliga"], ES2: ["Espagne", "Superliga 2"],
     RS1: ["Serbie", "Superliga"], SRB1: ["Serbie", "Superliga"], SR1: ["Serbie", "Superliga"],
-    PT1: ["Portugal", "1re division"], BE1: ["Belgique", "Volley League"], CZ1: ["Tchéquie", "Extraliga"] };
-  var ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "CZ1", "RS1", "SRB1", "SR1", "PL1", "PL2", "US1", "US3"];
-  // Tchéquie (7 décembre 2026) : affichée « Extraliga (CZE) », y compris dans les saisons passées des autres joueurs
-  var NOM_LIGUE_FIXE = { CZ1: "Extraliga (CZE)" };
+    PT1: ["Portugal", "1re division"], BE1: ["Belgique", "Volley League"], CZ1: ["Tchéquie", "Extraliga"],
+    AR1: ["Argentine", "Superliga"] };
+  var ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "CZ1", "RS1", "SRB1", "SR1", "PL1", "PL2", "AR1", "US1", "US3"];
+  // Tchéquie (7 décembre 2026) : affichée « Extraliga (CZE) », y compris dans les saisons passées des autres joueurs.
+  // Argentine (8 décembre 2026) : « Superliga (ARG) », comme la Belgique (statistiques Data Project, notes, saisons 2022-23 à 2025-26).
+  var NOM_LIGUE_FIXE = { CZ1: "Extraliga (CZE)", AR1: "Superliga (ARG)" };
   function nomLigue(code) { if (NOM_LIGUE_FIXE[code]) return NOM_LIGUE_FIXE[code]; var x = LIGUES[code]; return x ? x[0] + ", " + x[1] : String(code || ""); }
   // Ligues dont la source ne publie pas les statistiques de la saison (Tchéquie : effectifs seulement) : jamais classées
   var LIGUES_SANS_STATS = { CZ1: true };

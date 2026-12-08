@@ -335,7 +335,20 @@
       return true;
     });
     var ordre = ["offre", "negociation", "contacte", "observe", "repere", "signe", "ecarte"];
-    liste.sort(function (x, y) { return ordre.indexOf(x.statut) - ordre.indexOf(y.statut) || (+y.note || 0) - (+x.note || 0) || nomJoueur(x).localeCompare(nomJoueur(y)); });
+    // Tri choisi par un appui sur le nom d'une colonne de la vue Liste (8 décembre 2026, comme le cockpit) : du meilleur au moins bon
+    var triS = S.filtres.triSuivis || "statut";
+    var noteDe = function (j) { var l = lnvDe(j), lv = l ? RC.notesAvecSuivi(l, j) : null; return lv && lv.notes && lv.notes.gen ? 100 + lv.notes.gen : (+j.note || 0); };
+    var parStatut = function (x, y) { return ordre.indexOf(x.statut) - ordre.indexOf(y.statut) || (+y.note || 0) - (+x.note || 0) || nomJoueur(x).localeCompare(nomJoueur(y)); };
+    var clubDe = function (j) { var l = lnvDe(j); return ((j.donnees || {}).equipe || (l ? RC.equipeLnv(l) : "") || "").trim(); };
+    liste.sort(function (x, y) {
+      if (triS === "nom") return (x.nom || "").localeCompare(y.nom || "") || nomJoueur(x).localeCompare(nomJoueur(y));
+      if (triS === "poste") { var ix = RC.POSTES.indexOf(posteJ(x)), iy = RC.POSTES.indexOf(posteJ(y)); return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || noteDe(y) - noteDe(x); }
+      if (triS === "equipe") { var ex = clubDe(x), ey = clubDe(y); return (!ex) - (!ey) || ex.localeCompare(ey); }
+      if (triS === "note") return noteDe(y) - noteDe(x) || parStatut(x, y);
+      if (triS === "prix") return (x.prix == null ? 1e12 : +x.prix) - (y.prix == null ? 1e12 : +y.prix) || parStatut(x, y);
+      if (triS === "action") { var ax = x.prochaine_action_le || "9999", ay = y.prochaine_action_le || "9999"; return ax < ay ? -1 : ax > ay ? 1 : (!x.prochaine_action) - (!y.prochaine_action); }
+      return parStatut(x, y);
+    });
     var champ = el("input", { type: "search", class: "champ-recherche", placeholder: "Nom, équipe, agent…", value: S.filtres.qSuivis || "", "aria-label": "Chercher dans les joueurs suivis" });
     champ.addEventListener("input", function () { S.filtres.qSuivis = champ.value; clearTimeout(S.m); S.m = setTimeout(function () { router(); var c = page.querySelector(".champ-recherche"); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } }, 180); });
     var ajout = el("form", { class: "ajout-rapide" }, [el("input", { type: "text", name: "nom", placeholder: "Ajouter un joueur : prénom et nom", "aria-label": "Prénom et nom du nouveau joueur" }), el("button", { type: "submit", class: "btn-principal petit", text: "Ajouter" })]);
@@ -380,7 +393,14 @@
     ]);
   }
   function listeSuivis(liste) {
-    return el("div", { class: "tableau" }, [el("div", { class: "tableau-tete" }, ["", "Joueur", "Poste", "Équipe", "Note", "Prix / mois", "Prochaine action", "Statut"].map(function (t) { return el("span", { text: t }); })),
+    var triS = S.filtres.triSuivis || "statut";
+    var col = function (cle, lib, aide) {
+      return el("button", { type: "button", class: "base-col tableau-col" + (triS === cle ? " actif" : ""), "aria-pressed": triS === cle ? "true" : "false",
+        title: "Trier : " + aide, onclick: function () { S.filtres.triSuivis = cle; router(); } }, [lib, el("i", { "aria-hidden": "true", text: "▼" })]);
+    };
+    return el("div", { class: "tableau" }, [el("div", { class: "tableau-tete", role: "toolbar", "aria-label": "Trier la liste" }, [el("span"), col("nom", "Joueur", "nom, de A à Z"),
+      col("poste", "Poste", "par poste"), col("equipe", "Équipe", "équipe, de A à Z"), col("note", "Note", "la meilleure note d'abord"), col("prix", "Prix / mois", "le moins cher d'abord"),
+      col("action", "Prochaine action", "la plus proche d'abord"), col("statut", "Statut", "le plus avancé d'abord")]),
       el("ul", {}, liste.map(function (j) {
         var d = j.donnees || {}, l = lnvDe(j), lv = l ? RC.notesAvecSuivi(l, j) : null;
         return el("li", {}, [el("a", { href: "#/j/" + j.id }, [avatar(photoJ(j), initiales(j.prenom, j.nom), posteJ(j), "petit"),

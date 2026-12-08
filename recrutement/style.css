@@ -227,6 +227,7 @@ select option, select optgroup { background: #17171b; color: var(--encre); }
 .tableau { border-radius: var(--r); overflow: hidden; box-shadow: inset 0 0 0 1px var(--filet); background: rgba(255, 255, 255, .02); }
 .tableau-tete, .tableau li a { display: grid; grid-template-columns: 44px 2fr 70px 1.4fr 70px 100px 1.6fr 120px; gap: 14px; align-items: center; padding: 10px 16px; }
 .tableau-tete { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); border-bottom: 1px solid var(--filet); }
+.tableau-tete .tableau-col { justify-content: flex-start; font-size: 11px; margin: 0 -4px; }
 .tableau ul { list-style: none; margin: 0; padding: 0; }
 .tableau li + li { border-top: 1px solid var(--filet); }
 .tableau li a:hover { background: rgba(255, 255, 255, .04); }

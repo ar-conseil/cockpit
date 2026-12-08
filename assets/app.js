@@ -5474,7 +5474,7 @@
         return f;
       })(),
       barre,
-      el("ul", { class: "liste-part lnv-liste" }, lignes.length ? lignes : [el("li", { class: "vide", text: "Aucun joueur pour cette recherche." })]),
+      el("ul", { class: "liste-part lnv-liste" }, lignes.length ? [enteteLnv(tri, function (t) { S.triLnv = t; S.nbLnv = 0; dessiner(); })].concat(lignes) : [el("li", { class: "vide", text: "Aucun joueur pour cette recherche." })]),
       js.length > nbVus ? el("div", { class: "lnv-plus" }, [el("span", { text: fmtN.format(nbVus) + " joueurs affichés sur " + fmtN.format(js.length) }),
         el("button", { type: "button", class: "btn-contour petit", text: "Voir " + Math.min(300, js.length - nbVus) + " de plus", onclick: function () { S.nbLnv = nbVus + 300; dessiner(); } }),
         el("button", { type: "button", class: "btn-contour petit", text: "Tout afficher", onclick: function () { S.nbLnv = js.length; dessiner(); } })]) : null,
@@ -5700,6 +5700,21 @@
   // « la même barre de recherche avec notes, âges, etc. pour les deux »). o.k : noms des réglages dans S.
   var AGES_RC = [["", "Tous âges"], ["-23", "23 ans et moins"], ["24-29", "24 à 29 ans"], ["30+", "30 ans et plus"]];
   var TRANCHES_RC = [["", "Toutes notes"], ["85", "Note 85 et plus"], ["75", "Note 75 à 84"], ["65", "Note 65 à 74"], ["0", "Note sous 65"], ["aucune", "Pas encore de note"]];
+  // Noms des colonnes au-dessus de la liste des championnats (8 décembre 2026, demande d'Antonin, comme l'application) :
+  // un clic trie du meilleur au moins bon sur cette colonne (même tri que le menu « Tri »).
+  function enteteLnv(tri, choisir) {
+    var col = function (cle, lib, aide, cls) {
+      return el("button", { type: "button", class: "lnv-col" + (cls ? " " + cls : "") + (tri === cle ? " actif" : ""), "aria-pressed": tri === cle ? "true" : "false",
+        title: "Trier du meilleur au moins bon : " + aide, onclick: function () { choisir(cle); } }, [lib, el("i", { "aria-hidden": "true", text: "▼" })]);
+    };
+    var txt = function (lib, cls) { return el("span", { class: "lnv-col-txt" + (cls ? " " + cls : ""), text: lib || "" }); };
+    return el("li", { class: "lnv-ligne lnv-entete", role: "toolbar", "aria-label": "Trier la liste" }, [
+      col("note", "Rg", "rang (note générale)", "lnv-col-rang"), txt(""), txt("Joueur", "lnv-col-nom"), txt("Poste", "rc-col-poste"),
+      col("sets", "M/S", "sets joués"), col("points", "Pts", "points"), col("attaque", "Att", "attaque %"), col("reception", "Réc", "réception %"),
+      col("aces", "A/C", "aces"), col("note", "Note", "note générale", "lnv-col-note"),
+      VALEUR_ESTIMEE ? col("valeur", "Valeur", "valeur estimée") : txt(""), txt("")
+    ]);
+  }
   function trisLnv() {
     return [["note", "Tri : note générale"]].concat(VALEUR_ESTIMEE ? [["valeur", "Tri : valeur"]] : []).concat([["points", "Tri : points"], ["sets", "Tri : sets"], ["pps", "Tri : points par set"], ["attaque", "Tri : attaque %"],
       ["reception", "Tri : réception %"], ["aces", "Tri : aces"], ["contres", "Tri : contres"], ["defense", "Tri : défenses"], ["passes", "Tri : passes décisives"], ["age", "Tri : plus jeunes"]])

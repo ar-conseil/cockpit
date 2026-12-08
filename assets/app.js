@@ -5344,7 +5344,7 @@
       baseLnv.erreur ? el("button", { type: "button", class: "btn-contour petit", text: "Réessayer", onclick: function () { chargerBaseLnv(true); } }) : null]);
     var q = sansAccent(S.chercheLnv || ""), poste = S.posteLnv || "", equipe = S.equipeLnv || "", tri = S.triLnv || "note";
     // Filtres (6 décembre 2026) : championnat (si l'appli du club en donne plusieurs), nationalité, âge
-    var champ = S.champLnv || "", nat = S.natLnv || "", ages = S.ageLnv || "";
+    var champ = S.champLnv || "", nat = S.natLnv ? natCle(S.natLnv) : "", ages = S.ageLnv || "";
     var champDe = champLnv;
     var champs = {}, nats = {};
     baseLnv.joueurs.forEach(function (l) { champs[champDe(l)] = 1; if (l.nationalite) nats[l.nationalite] = (nats[l.nationalite] || 0) + 1; });
@@ -5361,7 +5361,7 @@
     suivis.forEach(function (j) { var l = lnvDe(j); if (l) suiviDe[l.equipe + "-" + l.numero] = j; });
     var js = baseLnv.joueurs.filter(function (l) {
       return (!poste || posteIdLnv(l.poste) === poste) && (!equipe || String(l.equipe) === equipe)
-        && dansChamp(l) && (!nat || l.nationalite === nat) && dansAge(l) && dansTranche(l)
+        && dansChamp(l) && (!nat || natCle(l.nationalite) === nat) && dansAge(l) && dansTranche(l)
         && (!q || sansAccent([l.prenom, l.nom, equipeLnv(l), l.nationalite].join(" ")).indexOf(q) >= 0);
     });
     var cle = cleTriLnv(tri, a);
@@ -5404,7 +5404,7 @@
       recherche: recherche, choixChamp: choixChamp(),
       clubs: Object.keys(clubsVus).map(function (id) { return baseLnv.equipes[id] || { id: id, nom: (baseLnv.joueurs.filter(function (l) { return String(l.equipe) === id; })[0] || {}).club || id }; })
         .sort(function (x, y) { return String(x.nom).localeCompare(String(y.nom)); }).map(function (e) { return [String(e.id), e.nom]; }),
-      nats: Object.keys(nats).sort(function (x, y) { return nats[y] - nats[x] || x.localeCompare(y); }).map(function (n) { return [n, (PAYS_NOMS[n] || n) + " (" + nats[n] + ")"]; }),
+      nats: optionsNats(nats, true),
       tris: trisLnv(), defautTri: "note", change: function () { dessiner(); }
     });
     var suivre = function (l) {
@@ -5531,6 +5531,21 @@
     var p = code && PAYS_ISO2[code] ? PAYS_ISO2[code].split("|") : null;
     return p ? { iso2: p[0], nom: p[1], code: code, texte: t } : { iso2: null, nom: t, code: null, texte: t };
   }
+  // Un pays = une seule entrée dans les filtres (8 décembre 2026) : GER et DEU, NED et NLD… donnent la même clé (code à 2 lettres).
+  function natCle(v) { var p = paysDe(v); return p ? (p.iso2 || sansAccent(p.nom).toLowerCase()) : ""; }
+  function nomNat(cle) { for (var k in PAYS_ISO2) { var x = PAYS_ISO2[k].split("|"); if (x[0] === cle) return x[1]; } return cle; }
+  // Toutes les écritures connues d'un pays, pour la lecture en base (nationalite in (...)).
+  function codesNat(cle) {
+    var l = Object.keys(PAYS_ISO2).filter(function (k) { return PAYS_ISO2[k].split("|")[0] === cle; });
+    return l.length ? l : [cle];
+  }
+  // Liste d'options [clé, libellé] sans doublon, à partir de valeurs brutes ({ valeur: nombre } ; nombre 0 = sans compte).
+  function optionsNats(comptes, avecNombre) {
+    var g = {};
+    Object.keys(comptes).forEach(function (v) { var c = natCle(v); if (!c) return; if (!g[c]) g[c] = { n: 0, nom: paysDe(v).iso2 ? nomNat(c) : paysDe(v).nom }; g[c].n += comptes[v] || 0; });
+    return Object.keys(g).sort(function (x, y) { return avecNombre ? (g[y].n - g[x].n || g[x].nom.localeCompare(g[y].nom)) : g[x].nom.localeCompare(g[y].nom); })
+      .map(function (c) { return [c, g[c].nom + (avecNombre ? " (" + g[c].n + ")" : "")]; });
+  }
   // Drapeau en caractères Unicode (lettres régionales) : aucune image à charger.
   function drapeauDe(v) {
     var p = paysDe(v);
@@ -5629,7 +5644,7 @@
     if (mots) mots.split(" ").forEach(function (m) { if (m) q = q.like("cle", "%" + m + "%"); });
     q = q.eq("genre", "M");   // hommes seulement (choix d'Antonin, 6 décembre 2026)
     if (S.posteMonde) q = q.eq("poste", S.posteMonde);
-    if (S.natMonde) q = q.eq("nationalite", S.natMonde);
+    if (S.natMonde) q = q.in("nationalite", codesNat(natCle(S.natMonde)));
     var an = new Date().getFullYear();
     if (S.ageMonde === "-23") q = q.gte("annee", an - 23); else if (S.ageMonde === "24-29") q = q.gte("annee", an - 29).lte("annee", an - 24); else if (S.ageMonde === "30+") q = q.lte("annee", an - 30);
     var clubs = S.clubMonde ? [S.clubMonde] : clubsDuChamp(S.champMonde);
@@ -5787,7 +5802,7 @@
     var tri = S.triMonde || "taille", cle = cleTriLnv(tri === "jeunes" ? "age" : tri, a);
     var t = mondeLigues.liste.filter(function (p) {
       if (S.posteMonde && p.poste !== S.posteMonde) return false;
-      if (S.natMonde && p.nationalite !== S.natMonde) return false;
+      if (S.natMonde && natCle(p.nationalite) !== natCle(S.natMonde)) return false;
       if (dans && !dans[p.club]) return false;
       if (p.annee && p.annee < an - 42) return false;
       if (!dansAgeChoisi(S.ageMonde || "", agePersonne(p))) return false;
@@ -5840,7 +5855,7 @@
       recherche: recherche,
       choixChamp: choixChampionnat(S.champMonde || "", function (v) { S.champMonde = v; S.clubMonde = ""; S.pageMonde = 0; dessiner(); }),
       clubs: clubsMonde.slice().sort(function (x, y) { return x.localeCompare(y); }).map(function (c) { return [c, c]; }),
-      nats: Object.keys(PAYS_NOMS).sort(function (x, y) { return PAYS_NOMS[x].localeCompare(PAYS_NOMS[y]); }).map(function (k) { return [k, PAYS_NOMS[k]]; }),
+      nats: optionsNats(Object.keys(PAYS_NOMS).reduce(function (o, k) { o[k] = 0; return o; }, {}), false),
       tris: trisLnv().concat([["taille", "Tri : taille"], ["nom", "Tri : nom"]]), defautTri: "taille",
       change: function () { S.pageMonde = 0; dessiner(); }
     });

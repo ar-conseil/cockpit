@@ -345,6 +345,17 @@
     var p = code && PAYS_ISO2[code] ? PAYS_ISO2[code].split("|") : null;
     return p ? { iso2: p[0], nom: p[1], code: code, texte: t } : { iso2: null, nom: t, code: null, texte: t };
   };
+  // Un pays = une seule entrée dans les filtres (8 décembre 2026, comme le cockpit) : GER et DEU, NED et NLD… même clé.
+  var natCle = RC.natCle = function (v) { var p = paysDe(v); return p ? (p.iso2 || sansAccent(p.nom)) : ""; };
+  var nomNat = RC.nomNat = function (cle) { for (var k in PAYS_ISO2) { var x = PAYS_ISO2[k].split("|"); if (x[0] === cle) return x[1]; } return cle; };
+  RC.codesNat = function (cle) { var l = Object.keys(PAYS_ISO2).filter(function (k) { return PAYS_ISO2[k].split("|")[0] === cle; }); return l.length ? l : [cle]; };
+  // Options [clé, libellé] sans doublon ({ valeur brute: nombre } ; avecNombre : tri par nombre et « (n) »).
+  RC.optionsNats = function (comptes, avecNombre) {
+    var g = {};
+    Object.keys(comptes).forEach(function (v) { var c = natCle(v); if (!c) return; var p = paysDe(v); if (!g[c]) g[c] = { n: 0, nom: p.iso2 ? nomNat(c) : p.nom, v: v }; g[c].n += comptes[v] || 0; });
+    return Object.keys(g).sort(function (x, y) { return avecNombre ? (g[y].n - g[x].n || g[x].nom.localeCompare(g[y].nom)) : g[x].nom.localeCompare(g[y].nom); })
+      .map(function (c) { var d = RC.drapeau(g[c].v); return [c, (d ? d + " " : "") + g[c].nom + (avecNombre ? " (" + g[c].n + ")" : "")]; });
+  };
   RC.drapeau = function (v) {
     var p = paysDe(v);
     if (!p || !p.iso2 || !/^[A-Z]{2}$/.test(p.iso2)) return "";

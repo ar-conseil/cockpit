@@ -414,7 +414,7 @@
   // ---------- Championnats ----------
   function vueChampionnats() {
     if (!S.ligue) return el("div", {}, [tetePage("Base de données", "Championnats"), chargementBloc()]);
-    var f = S.filtres, poste = f.poste || "", ligue = f.ligue || "", nat = f.nat || "", age = f.age || "", tri = f.tri || "note", q = RC.sansAccent(f.q || "");
+    var f = S.filtres, poste = f.poste || "", ligue = f.ligue || "", nat = f.nat ? RC.natCle(f.nat) : "", age = f.age || "", tri = f.tri || "note", q = RC.sansAccent(f.q || "");
     var club = f.club || "", tranche = f.note || "";   // même barre que le cockpit (7 décembre 2026) : club et note en plus
     var dansLigue = function (l) { return !ligue || (ligue.indexOf("pays:") === 0 ? (RC.LIGUES[l.ligue] || [])[0] === ligue.slice(5) : l.ligue === ligue); };
     var clubs = {}; S.ligue.forEach(function (l) { if (dansLigue(l)) clubs[RC.equipeLnv(l)] = 1; });
@@ -423,7 +423,7 @@
     var js = S.ligue.filter(function (l) {
       if (poste && RC.posteIdLnv(l.poste) !== poste) return false;
       if (ligue && (ligue.indexOf("pays:") === 0 ? (RC.LIGUES[l.ligue] || [])[0] !== ligue.slice(5) : l.ligue !== ligue)) return false;
-      if (nat && l.nationalite !== nat) return false;
+      if (nat && RC.natCle(l.nationalite) !== nat) return false;
       if (age) { var a = RC.ageLnv(l); if (!a || (age === "-23" ? a > 23 : age === "24-29" ? a < 24 || a > 29 : a < 30)) return false; }
       if (q && RC.sansAccent([l.prenom, l.nom, RC.equipeLnv(l), l.nationalite].join(" ")).indexOf(q) < 0) return false;
       if (club && RC.equipeLnv(l) !== club) return false;
@@ -460,7 +460,7 @@
         el("div", { class: "filtres-droite" }, [champ,
           choix("ligue", optionsLigues, "Ligue"),
           choix("club", [["", "Tous les clubs"]].concat(Object.keys(clubs).filter(Boolean).sort(function (a, b) { return a.localeCompare(b); }).map(function (c) { return [c, c]; })), "Club"),
-          choix("nat", [["", "Toutes nationalités"]].concat(Object.keys(nats).sort(function (a, b) { return nats[b] - nats[a]; }).map(function (n) { var p = RC.paysDe(n); return [n, (RC.drapeau(n) ? RC.drapeau(n) + " " : "") + (p ? p.nom : n) + " (" + nats[n] + ")"]; })), "Nationalité"),
+          choix("nat", [["", "Toutes nationalités"]].concat(RC.optionsNats(nats, true)), "Nationalité"),
           choix("age", [["", "Tous âges"], ["-23", "23 ans et moins"], ["24-29", "24 à 29 ans"], ["30+", "30 ans et plus"]], "Âge"),
           choix("note", [["", "Toutes notes"], ["85", "Note 85 et plus"], ["75", "Note 75 à 84"], ["65", "Note 65 à 74"], ["0", "Note sous 65"], ["aucune", "Pas encore de note"]], "Note"),
           choix("tri", [["note", "Tri : note générale"], ["points", "Tri : points"], ["sets", "Tri : sets"], ["pps", "Tri : points par set"], ["attaque", "Tri : attaque %"], ["reception", "Tri : réception %"],
@@ -546,7 +546,7 @@
     var mots = RC.sansAccent(f.q || "");
     if (mots) mots.split(" ").forEach(function (m) { if (m) q = q.like("cle", "%" + m + "%"); });
     if (f.poste) q = q.eq("poste", f.poste);
-    if (f.nat) q = q.eq("nationalite", f.nat);
+    if (f.nat) q = q.in("nationalite", RC.codesNat(RC.natCle(f.nat)));
     var an = new Date().getFullYear();
     if (f.age === "-23") q = q.gte("annee", an - 23); else if (f.age === "24-29") q = q.gte("annee", an - 29).lte("annee", an - 24); else if (f.age === "30+") q = q.lte("annee", an - 30);
     var clubs = f.club ? [f.club] : clubsDuChoix(f.ligue);
@@ -585,7 +585,7 @@
     var val = valeurTri(f.tri || "note");
     var t = M.tous.filter(function (p) {
       if (f.poste && p.poste !== f.poste) return false;
-      if (f.nat && p.nationalite !== f.nat) return false;
+      if (f.nat && RC.natCle(p.nationalite) !== RC.natCle(f.nat)) return false;
       if (dans && !dans[p.club]) return false;
       if (p.annee && p.annee < an - 42) return false;
       var g = agePersonne(p);
@@ -635,7 +635,6 @@
     champ.addEventListener("input", function () { f.q = champ.value; S.nbMonde = 60; clearTimeout(S.mm); S.mm = setTimeout(function () { chargerMonde(); redessinerMonde(); }, 300); });
     var liste = M.liste, total = M.total;
     if (modeNote()) { var tn = S.ligue ? listeMondeNotes() : null; liste = tn ? tn.slice(0, S.nbMonde || 60) : null; total = tn ? tn.length : 0; }
-    var natsTous = Object.keys(nats);
     return el("div", { class: "championnats monde" }, [
       tetePage("Base de données", "Base mondiale", "Joueurs en activité dans le monde (club actuel connu), hommes seulement. Sources : Wikidata et les championnats de l'appli du club. Un joueur aussi présent dans un championnat lu a sa note et sa fiche complète ; une valeur absente reste « inconnue », rien n'est deviné."),
       el("div", { class: "filtres" }, [
@@ -645,7 +644,7 @@
         el("div", { class: "filtres-droite" }, [champ,
           choix("ligue", optionsLigues(codes), "Ligue"),
           choix("club", [["", "Tous les clubs"]].concat(clubs.filter(Boolean).sort(function (a, b) { return a.localeCompare(b); }).map(function (c) { return [c, c]; })), "Club"),
-          choix("nat", [["", "Toutes nationalités"]].concat(natsTous.map(function (n) { var p = RC.paysDe(n); return [n, (RC.drapeau(n) ? RC.drapeau(n) + " " : "") + (p ? p.nom : n)]; }).sort(function (a, b) { return a[1].replace(/^\S+ /, "").localeCompare(b[1].replace(/^\S+ /, "")); })), "Nationalité"),
+          choix("nat", [["", "Toutes nationalités"]].concat(RC.optionsNats(nats, false)), "Nationalité"),
           choix("age", [["", "Tous âges"], ["-23", "23 ans et moins"], ["24-29", "24 à 29 ans"], ["30+", "30 ans et plus"]], "Âge"),
           choix("note", [["", "Toutes notes"], ["85", "Note 85 et plus"], ["75", "Note 75 à 84"], ["65", "Note 65 à 74"], ["0", "Note sous 65"], ["aucune", "Pas encore de note"]], "Note"),
           choix("tri", TRIS_LIGUE.concat([["taille", "Tri : taille"], ["nom", "Tri : nom"]]), "Trier")])

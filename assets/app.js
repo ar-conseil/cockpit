@@ -5532,7 +5532,8 @@
     return p ? { iso2: p[0], nom: p[1], code: code, texte: t } : { iso2: null, nom: t, code: null, texte: t };
   }
   // Un pays = une seule entrée dans les filtres (8 décembre 2026) : GER et DEU, NED et NLD… donnent la même clé (code à 2 lettres).
-  function natCle(v) { var p = paysDe(v); return p ? (p.iso2 || sansAccent(p.nom).toLowerCase()) : ""; }
+  var ISO2_CONNUS = Object.keys(PAYS_ISO2).reduce(function (o, k) { o[PAYS_ISO2[k].split("|")[0]] = 1; return o; }, {});
+  function natCle(v) { if (/^[A-Z]{2}$/.test(v || "") && ISO2_CONNUS[v]) return v; var p = paysDe(v); return p ? (p.iso2 || sansAccent(p.nom).toLowerCase()) : ""; }
   function nomNat(cle) { for (var k in PAYS_ISO2) { var x = PAYS_ISO2[k].split("|"); if (x[0] === cle) return x[1]; } return cle; }
   // Toutes les écritures connues d'un pays, pour la lecture en base (nationalite in (...)).
   function codesNat(cle) {

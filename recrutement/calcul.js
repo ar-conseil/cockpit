@@ -34,9 +34,9 @@
     US1: ["États-Unis", "NCAA Div. I-II"], US3: ["États-Unis", "NCAA Div. III"], ES1: ["Espagne", "Superliga"], ES2: ["Espagne", "Superliga 2"],
     RS1: ["Serbie", "Superliga"], SRB1: ["Serbie", "Superliga"], SR1: ["Serbie", "Superliga"],
     PT1: ["Portugal", "1re division"], BE1: ["Belgique", "Volley League"], CZ1: ["Tchéquie", "Extraliga"],
-    AR1: ["Argentine", "Superliga"] };
-  RC.ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "CZ1", "RS1", "SRB1", "SR1", "PL1", "PL2", "AR1", "US1", "US3"];
-  var NOM_LIGUE_FIXE = RC.NOM_LIGUE_FIXE = { CZ1: "Extraliga (CZE)", AR1: "Superliga (ARG)" };
+    AR1: ["Argentine", "Superliga"], FI1: ["Finlande", "Mestaruusliiga"] };
+  RC.ORDRE_LIGUES = ["A", "B", "DE1", "IT1", "IT2", "IT3", "ES1", "ES2", "PT1", "BE1", "CZ1", "RS1", "SRB1", "SR1", "PL1", "PL2", "FI1", "AR1", "US1", "US3"];
+  var NOM_LIGUE_FIXE = RC.NOM_LIGUE_FIXE = { CZ1: "Extraliga (CZE)", AR1: "Superliga (ARG)", FI1: "Mestaruusliiga (FIN)" };
   RC.nomLigue = function (code) { if (NOM_LIGUE_FIXE[code]) return NOM_LIGUE_FIXE[code]; var x = LIGUES[code]; return x ? x[0] + ", " + x[1] : String(code || ""); };
   // Ligues dont la source ne publie pas les statistiques de la saison (Tchéquie : effectifs seulement) : jamais classées (comme le cockpit)
   var LIGUES_SANS_STATS = RC.LIGUES_SANS_STATS = { CZ1: true };

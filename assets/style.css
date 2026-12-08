@@ -2813,7 +2813,8 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .lnv-col i { font-style: normal; font-size: 8px; opacity: 0; transition: opacity .12s; }
 .lnv-col:hover { color: var(--encre); background: var(--survol); } .lnv-col:hover i { opacity: .5; }
 .lnv-col.actif { color: var(--encre); } .lnv-col.actif i { opacity: 1; color: #c0392b; }
-.lnv-col-note { justify-self: center; } .lnv-col-rang { justify-self: start; }
+.lnv-col-note { justify-self: center; }
+.rc-entete-tri .lnv-col.nb { justify-self: end; } .lnv-col-rang { justify-self: start; }
 .lnv-photo { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--survol); }
 .lnv-n { font: 500 13px var(--mono); white-space: nowrap; color: var(--encre); }
 .lnv-n em { font: 500 11px var(--sans); font-style: normal; color: var(--encre-3); }

@@ -6139,6 +6139,10 @@
       if (tri === "prix") return (x.prix == null ? 1e12 : +x.prix) - (y.prix == null ? 1e12 : +y.prix);
       if (tri === "age") return (ageJoueur(x) || 99) - (ageJoueur(y) || 99);
       if (tri === "nom") return (x.nom || "").localeCompare(y.nom || "");
+      // Tris des noms de colonnes de la vue Liste (8 décembre 2026)
+      if (tri === "poste") { var ix = POSTES.indexOf(posteDe(x)), iy = POSTES.indexOf(posteDe(y)); return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || (+y.note || 0) - (+x.note || 0); }
+      if (tri === "equipe") { var ex = ((x.donnees || {}).equipe || "").trim(), ey = ((y.donnees || {}).equipe || "").trim(); return (!ex) - (!ey) || ex.localeCompare(ey); }
+      if (tri === "action") { var ax = x.prochaine_action_le || "9999", ay = y.prochaine_action_le || "9999"; return ax < ay ? -1 : ax > ay ? 1 : (!x.prochaine_action) - (!y.prochaine_action); }
       return ordreStatut.indexOf(x.statut) - ordreStatut.indexOf(y.statut) || (+y.note || 0) - (+x.note || 0) || nomJoueur(x).localeCompare(nomJoueur(y));
     });
 
@@ -6164,7 +6168,7 @@
       S.chercheJoueur = recherche.value; clearTimeout(S.minuterieJoueurs);
       S.minuterieJoueurs = setTimeout(function () { dessiner(); var r = app.querySelector(".rc-recherche"); if (r) { r.focus(); r.setSelectionRange(r.value.length, r.value.length); } }, 200);
     });
-    var choixTri = el("select", { class: "rc-tri", "aria-label": "Trier par" }, [["statut", "Tri : avancement"], ["note", "Tri : note"], ["prix", "Tri : prix"], ["age", "Tri : âge"], ["nom", "Tri : nom"]].map(function (x) {
+    var choixTri = el("select", { class: "rc-tri", "aria-label": "Trier par" }, [["statut", "Tri : avancement"], ["note", "Tri : note"], ["prix", "Tri : prix"], ["age", "Tri : âge"], ["nom", "Tri : nom"], ["poste", "Tri : poste"], ["equipe", "Tri : équipe"], ["action", "Tri : prochaine action"]].map(function (x) {
       return el("option", { value: x[0], selected: tri === x[0], text: x[1] });
     }));
     choixTri.addEventListener("change", function () { S.triJoueurs = choixTri.value; dessiner(); });
@@ -6196,7 +6200,7 @@
       ]);
     }));
     var horsListe = ["base", "monde", "sources", "valider"].indexOf(vue) >= 0;
-    var corps = vue === "base" ? vueBaseLnv(a, tous) : vue === "monde" ? vueMonde(a, tous) : vue === "sources" ? vueSourcesMonde(a) : vue === "valider" ? (S.invite ? listeJoueurs(a, liste) : vueAValider()) : vue === "postes" ? tableauPostes(a, liste) : listeJoueurs(a, liste);
+    var corps = vue === "base" ? vueBaseLnv(a, tous) : vue === "monde" ? vueMonde(a, tous) : vue === "sources" ? vueSourcesMonde(a) : vue === "valider" ? (S.invite ? listeJoueurs(a, liste, tri) : vueAValider()) : vue === "postes" ? tableauPostes(a, liste) : listeJoueurs(a, liste, tri);
     // « Fiche de championnat » ouverte depuis la fiche d'un joueur suivi (vue Liste ou Par poste) : la fiche s'ouvre par-dessus.
     var modaleHors = null;
     if (vue !== "base" && S.lnvOuvert) {
@@ -6218,7 +6222,7 @@
     ]);
   }
 
-  function listeJoueurs(a, js) {
+  function listeJoueurs(a, js, tri) {
     var lignes = js.map(function (j) {
       var d = j.donnees || {}, age = ageJoueur(j), jr = j.prochaine_action_le ? joursDepuis(lireJour(j.prochaine_action_le)) : null;
       var sous = [age ? age + " ans" : null, natTexte(d.nationalite), d.taille ? d.taille + " cm" : null].filter(Boolean).join(" · ");
@@ -6237,8 +6241,16 @@
       ]);
     });
     return el("div", { class: "liste-part-cadre rc-liste" }, [
-      el("div", { class: "entete-part", "aria-hidden": "true" }, [el("span"), el("span", { text: "Joueur" }), el("span", { text: "Poste" }), el("span", { text: "Équipe actuelle" }),
-        el("span", { class: "nb", text: "Prix / mois" }), el("span", { text: "Note" }), el("span", { text: "Prochaine action" }), el("span", { text: "Statut" })]),
+      // Noms des colonnes : un clic trie du meilleur au moins bon (8 décembre 2026, comme les championnats et l'application)
+      (function () {
+        var col = function (cle, lib, aide, cls) {
+          return el("button", { type: "button", class: "lnv-col" + (cls ? " " + cls : "") + ((tri || "statut") === cle ? " actif" : ""), "aria-pressed": (tri || "statut") === cle ? "true" : "false",
+            title: "Trier : " + aide, onclick: function () { S.triJoueurs = cle; dessiner(); } }, [lib, el("i", { "aria-hidden": "true", text: "▼" })]);
+        };
+        return el("div", { class: "entete-part rc-entete-tri", role: "toolbar", "aria-label": "Trier la liste" }, [el("span"), col("nom", "Joueur", "nom, de A à Z"), col("poste", "Poste", "par poste"),
+          col("equipe", "Équipe actuelle", "équipe, de A à Z"), col("prix", "Prix / mois", "le moins cher d'abord", "nb"), col("note", "Note", "la meilleure note d'abord"),
+          col("action", "Prochaine action", "la plus proche d'abord"), col("statut", "Statut", "le plus avancé d'abord")]);
+      })(),
       el("ul", { class: "liste-part" }, lignes.length ? lignes : [el("li", { class: "vide", text: "Aucun joueur pour ce filtre. Ajoute le premier ci-dessus." })])
     ]);
   }

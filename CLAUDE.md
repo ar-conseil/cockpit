@@ -353,6 +353,8 @@ pour lui, Arnaud et Yannick. club.js n'est plus chargé ni démarré (`demarrerC
 « recrutement » (Roman, Nicolas). Synchro : l'application et la rubrique `#harnes-volley/recrutement` du cockpit lisent et écrivent la
 même table `joueurs` (projet harnes-volley) ; le cockpit l'écoute en temps réel, donc ce que font Roman et Nicolas y apparaît tout seul.
 Cache : changer le ?v= de calcul.js, app.js et style.css dans recrutement/index.html à chaque modification.
+« Suivi par » d'un joueur (filtre et fiche du cockpit, 8 décembre 2026) : `membresRecrutement` ajoute aux membres du projet les invités
+« recrutement » (`membres.espaces`), pour leur confier des joueurs ; simple nom dans la liste, aucun droit de plus dans le cockpit.
 
 ## Documents analysés par l'IA dans « Modifier la fiche » (7 décembre 2026)
 Module partagé `assets/documents-ia.js` + `assets/documents-ia.css` (`window.DocumentsIA(o)`), chargé par le cockpit (fenêtre

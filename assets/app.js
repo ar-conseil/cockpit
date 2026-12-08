@@ -562,6 +562,12 @@
   function membresDuProjet(activiteId) {
     return (S.membres || []).filter(function (m) { return m.role === "proprietaire" || !activiteId || (m.activites || []).indexOf(activiteId) >= 0; });
   }
+  // Recrutement (8 décembre 2026) : les invités de l'application Recrutement (Roman, Nicolas) peuvent aussi « suivre » un joueur.
+  // Simple nom dans la liste : cela ne leur ouvre rien de plus dans le cockpit.
+  function membresRecrutement(activiteId) {
+    var ms = membresDuProjet(activiteId);
+    return ms.concat((S.membres || []).filter(function (m) { return ms.indexOf(m) < 0 && (m.espaces || []).indexOf("recrutement") >= 0; }));
+  }
   function pastillePour(t) {
     if (!t.pour || !((S.membres || []).length > 1) || !nomMembre(t.pour)) return null;
     var nom = nomMembre(t.pour);
@@ -6145,7 +6151,7 @@
       return el("option", { value: x[0], selected: tri === x[0], text: x[1] });
     }));
     choixTri.addEventListener("change", function () { S.triJoueurs = choixTri.value; dessiner(); });
-    var membres = membresDuProjet(a.id);
+    var membres = membresRecrutement(a.id);
     var barre = el("div", { class: "barre-partenaires rc-barre" }, [
       el("div", { class: "groupe-choix" }, [["en-cours", "En cours"], ["signe", "Signés"], ["ecarte", "Écartés"], ["tous", "Tous"]].map(function (x) {
         return bouton(etat === x[0], [x[1], el("em", { text: String(nbs[x[0]]) })], function () { S.filtreJoueurs = x[0]; dessiner(); });
@@ -6411,7 +6417,7 @@
       });
     };
     dessinerNote();
-    var membres = membresDuProjet(a.id);
+    var membres = membresRecrutement(a.id);
     var suivi = membres.length > 1 ? choix(membres.map(function (m) { return [m.user_id, m.nom || "Membre"]; }), suiviPar(j) || "", "Personne") : null;
     var videos = editeurLignes(d.videos, [{ cle: "titre", nom: "Titre", ph: "Ex. Match contre Tourcoing" }, { cle: "url", nom: "Lien", ph: "https://youtube.com/…", type: "url" }], true, "+ Ajouter une vidéo");
     // Capacités sur 20 (6 décembre 2026) : toutes modifiables pour un joueur suivi ; vide = valeur calculée sur ses statistiques

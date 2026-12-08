@@ -5539,10 +5539,23 @@
   }
 
   // Haut de fiche (photo, nom, poste, note) gardé en haut quand on fait défiler la fiche, en plus petit (7 décembre 2026).
+  // 8 décembre 2026 : le grand haut défile normalement ; une petite barre séparée (photo, nom, note) apparaît par-dessus
+  // une fois qu'il est passé. Rien ne change de taille pendant le défilement : plus de saut ni de clignement sur iPhone.
   function teteFixe(boite) {
+    var tete = boite.querySelector(".lm-tete");
+    if (!tete) return;
+    var photo = tete.querySelector(".lm-photo"), h2 = tete.querySelector(".lm-id h2"), note = tete.querySelector(".lm-note b"),
+      fermerBtn = tete.querySelector(".lm-fermer");
+    var mini = el("div", { class: "lm-mini" }, [el("div", { class: "lm-mini-barre", style: tete.getAttribute("style") || "" }, [
+      photo ? photo.cloneNode(true) : null,
+      el("strong", { text: h2 ? h2.textContent : "" }),
+      note ? el("b", { class: "lm-mini-note", text: note.textContent }) : null,
+      fermerBtn ? el("button", { type: "button", class: "btn-icone fermer-panneau", "aria-label": "Fermer", onclick: function () { fermerBtn.click(); } }, [el("span", { text: "×" })]) : null
+    ])]);
+    boite.insertBefore(mini, boite.firstChild);
     var maj = function () {
-      var y = boite.scrollTop, r = boite.classList.contains("lm-replie");
-      if (!r && y > 110) boite.classList.add("lm-replie"); else if (r && y < 12) boite.classList.remove("lm-replie");
+      var y = boite.scrollTop, seuil = Math.max(60, tete.offsetHeight - 50), r = boite.classList.contains("lm-replie");
+      if (!r && y > seuil) boite.classList.add("lm-replie"); else if (r && y <= seuil) boite.classList.remove("lm-replie");
     };
     boite.addEventListener("scroll", maj, { passive: true });
     requestAnimationFrame(maj);

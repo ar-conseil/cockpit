@@ -3113,26 +3113,20 @@ img.rc-avatar.photo { object-fit: cover; object-position: top; padding: 0; backg
 .rv > .lnv-stats { margin-top: 18px; }
 .lm-nat-src { font-size: 12px; color: var(--encre-3); }
 
-/* Haut de fiche fixe quand on fait défiler (7 décembre 2026) : la photo, le nom, le poste et la note restent visibles, en plus petit. */
-.lm-tete { position: sticky; top: 0; z-index: 4; transition: padding .18s ease; }
-.lm-tete .lm-photo, .lm-tete .lm-note b, .lm-tete .lm-id h2 { transition: width .18s ease, height .18s ease, font-size .18s ease; }
-.lm-replie .lm-tete { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 14px; padding: 10px 22px 10px 18px; box-shadow: 0 6px 18px rgb(0 0 0 / .08); }
-.lm-replie .lm-tete .lm-photo { width: 56px; height: 56px; border-radius: 14px; }
-.lm-replie .lm-tete .lm-photo.vide { font-size: 18px; }
-.lm-replie .lm-tete .lm-photo-actions, .lm-replie .lm-tete .lm-id .surtitre { display: none; }
-.lm-replie .lm-tete .lm-id { gap: 5px; }
-.lm-replie .lm-tete .lm-id h2 { font-size: 21px; }
-.lm-replie .lm-tete .rc-raccourcis { margin-top: 0; }
-.lm-replie .lm-tete .lm-note { min-width: 0; padding: 6px 10px; grid-template-columns: auto auto; align-items: center; gap: 6px; }
-.lm-replie .lm-tete .lm-note b { font-size: 24px; }
-.lm-replie .lm-tete .lm-note small { display: none; }
-.lm-replie .lm-tete .lm-fermer { top: 50%; transform: translateY(-50%); }
-@media (max-width: 720px) {
-  .lm-replie .lm-tete { grid-template-columns: 44px minmax(0, 1fr); padding: 8px 14px; }
-  .lm-replie .lm-tete .lm-photo { width: 44px; height: 44px; border-radius: 12px; }
-  .lm-replie .lm-tete .lm-id h2 { font-size: 18px; }
-  .lm-replie .lm-tete .rc-raccourcis, .lm-replie .lm-tete .panneau-puces, .lm-replie .lm-tete .lm-note { display: none; }
-}
+/* Haut de fiche quand on fait défiler (8 décembre 2026) : le grand haut défile normalement ; une petite barre (photo, nom, note)
+   glisse par-dessus quand il est passé. Hauteur nulle dans la page : rien ne bouge, donc pas de saut sur iPhone. */
+.lm-mini { position: sticky; top: 0; z-index: 6; height: 0; }
+.lm-mini-barre { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--p) 16%, var(--papier)), var(--papier) 70%), var(--papier);
+  border-bottom: 1px solid var(--filet); box-shadow: 0 6px 18px rgb(0 0 0 / .10);
+  transform: translateY(-105%); opacity: 0; visibility: hidden; transition: transform .2s ease, opacity .2s ease, visibility 0s linear .2s; }
+.lm-replie .lm-mini-barre { transform: none; opacity: 1; visibility: visible; transition: transform .2s ease, opacity .2s ease; }
+.lm-mini-barre .lm-photo { width: 44px; height: 44px; flex: none; border-radius: 12px; box-shadow: 0 0 0 2px var(--papier), 0 0 0 3px color-mix(in srgb, var(--p) 55%, transparent); }
+.lm-mini-barre .lm-photo.vide { font-size: 15px; }
+.lm-mini-barre strong { flex: 1; min-width: 0; font: 700 18px/1.15 var(--sans); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-mini-note { flex: none; padding: 4px 10px; border-radius: 10px; font: 800 20px/1 var(--sans); color: #9a6c00;
+  background: color-mix(in srgb, #e0a100 14%, var(--papier)); border: 1px solid color-mix(in srgb, #e0a100 35%, transparent); }
+.lm-mini-barre .fermer-panneau { position: static; flex: none; }
 /* Nationalité avec drapeau */
 .nat-puce { display: inline-flex; align-items: center; gap: 6px; font-family: var(--sans); }
 .nat-puce .drapeau { font-size: 15px; line-height: 1; }
